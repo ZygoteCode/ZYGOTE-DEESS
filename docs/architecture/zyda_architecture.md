@@ -500,9 +500,10 @@ La presenza è la confidenza dell'evento ritardata della latenza, quindi allinea
 modi Mid e Side la sonda mono è copiata su entrambi i canali. Listen non viene salvato nei preset
 (`ParameterLayout.cpp`).
 
-> **Nota sullo stato del codice.** Nei modi STFT le riduzioni usate da Preserved, e il picco che
-> centra le sonde, sono allineati al centro del frame (ritardo `c.lookahead`), cioè $N/2$ campioni
-> prima dell'uscita; Sibilance Only e Residual usano invece la presenza allineata all'uscita.
+Le riduzioni usate da Preserved sono allineate al lookahead; una linea di ritardo (`guardDelay`) le
+porta all'uscita con `c.latency - c.lookahead` campioni (0 nei modi IIR, $N/2$ nei modi STFT). Il
+picco che centra le sonde è letto con ritardo pari alla latenza. Nella prima versione entrambi erano
+$N/2$ campioni prima dell'uscita nei modi STFT.
 
 ### 5.4 Mix, Output e Auto Gain
 

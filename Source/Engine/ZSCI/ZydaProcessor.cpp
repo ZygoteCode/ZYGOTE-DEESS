@@ -98,6 +98,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         l.preDelay.prepare (maxLook);
         for (auto* d : { &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay })
             d->prepare (maxLook + maxFft);
+        l.guardDelay.prepare (maxFft);
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->prepare (fs, maxLook + maxFft, maxHold);
         l.cutS.prepare (fs);
@@ -137,7 +138,7 @@ void ZydaProcessor::reset() noexcept
     }
     for (auto& l : lanes)
     {
-        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay })
+        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.guardDelay })
             d->reset();
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->reset();
@@ -200,6 +201,7 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     Config& c = config;
     const bool wasAuto = c.autoLookahead;
     const int previousLookahead = c.lookahead, previousRamp = c.rampSamples;
+    const bool stage2Was = c.dynamics.stage2, preservedWas = c.p.listen == ListenMode::Preserved;
     c.p = p;
     c.strategy = strategyFor (p.mode);
     const ModeStrategy& s = c.strategy;
@@ -284,6 +286,20 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     w.harmonic *= gs;
     d.weights = w;
     d.stage2 = p.stage2 || s.forceStage2;
+    // Optional shapers do not run while unused (processLane): restart them from rest when they
+    // come back, instead of from the state they had when they stopped.
+    const bool preservedNow = p.listen == ListenMode::Preserved;
+    for (auto& l : lanes)
+    {
+        if (d.stage2 && ! stage2Was)
+            l.shapeStage2.reset();
+        if (preservedNow && ! preservedWas)
+        {
+            l.shapeReqS.reset();
+            l.shapeReqSh.reset();
+            l.guardDelay.reset();
+        }
+    }
     d.stage2OffsetDb = p.stage2ThresholdDb;
     d.stage2RangeDb = std::max (0.0, p.stage2RangeDb);
     d.lowHz = std::clamp (std::min (p.freqLowHz, p.freqHighHz * 0.8), 1000.0, 12000.0);
@@ -496,8 +512,10 @@ void ZydaProcessor::controlStep() noexcept
         l.cutSh.setBand (centreSh, 0.8 * qS);
         l.cutStage2.setBand (std::clamp (peakAligned, lo, hi), 4.0);
         l.split.setFrequency (std::max (lo, std::min (peakAligned, typicalS) * std::pow (2.0, -c.splitShelfOct)));
-        l.probeIn.setParameters (std::clamp (peakAligned, lo, hi), 1.4, fs);
-        l.probeOut.setParameters (std::clamp (peakAligned, lo, hi), 1.4, fs);
+        // Monitor probes listen to the output, which the STFT modes delay by N/2 more than the gains.
+        const double peakOut = std::clamp (l.peakDelay.read (c.latency), lo, hi);
+        l.probeIn.setParameters (peakOut, 1.4, fs);
+        l.probeOut.setParameters (peakOut, 1.4, fs);
     }
 
     if (learning)
@@ -636,7 +654,12 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         const double gReq = dbToAmplitude (-std::max (reqS * gate, reqSh * gate));
         switch (lm)
         {
-            case ListenMode::Preserved: probeInOut = (gGuard - gReq) * bandIn; break;
+            case ListenMode::Preserved:
+                // The gains are aligned with the lookahead; the output (and bandIn) is c.latency -
+                // c.lookahead later: 0 in the IIR modes, N/2 in the STFT modes.
+                l.guardDelay.push (gGuard - gReq);
+                probeInOut = l.guardDelay.read (c.latency - c.lookahead) * bandIn;
+                break;
             case ListenMode::SibilanceOnly: probeInOut = bandIn * presA; break;
             default: probeInOut = bandOut * presA; break;
         }

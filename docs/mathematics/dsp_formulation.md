@@ -914,9 +914,11 @@ con $a_2=a(2\ \text{s},f_s)$ e $a_{0{,}5}=a(0{,}5\ \text{s},f_s)$; solo nell'asc
 **Sonde degli ascolti.** $\mathrm{BP}$ = SVF passa-banda normalizzato a $\operatorname{clamp}(f_{ev},f_{lo},f_{hi})$
 con $Q$ = 1,4; Preserved $=(10^{-\max(GR_s,GR_{sh})/20}-10^{-\max(r_s,r_{sh})\cdot\text{gate}/20})\,\mathrm{BP}(x_d)$,
 Sibilance Only $=\mathrm{BP}(x_d)\cdot c_d$, Residual $=\mathrm{BP}(y)\cdot c_d$, Removed $=x_d-y$, con
-$c_d$ la presenza (confidenza della lane) ritardata della latenza, quindi allineata all'uscita. Le
-riduzioni di Preserved e il centro delle sonde sono allineati con ritardo `c.lookahead`, che nei
-modi STFT precede l'uscita di $N/2$ campioni.
+$c_d$ la presenza (confidenza della lane) ritardata della latenza, quindi allineata all'uscita. Il
+termine tra parentesi di Preserved, calcolato con le riduzioni allineate al lookahead, è ritardato
+della differenza tra latenza e lookahead dello shaper (0 nei modi IIR, $N/2$ nei modi STFT, §7.1);
+$f_{ev}$ delle sonde è letto con ritardo pari alla latenza. Tutti gli ascolti sono quindi allineati
+all'uscita.
 
 **Declick dei cambi di topologia.** Il guadagno di commutazione $g_{sw}$ scende di $1/(0{,}005f_s)$ a
 campione fino a 0; allora si applica la nuova configurazione, si azzerano shaper e STFT e si riparte da

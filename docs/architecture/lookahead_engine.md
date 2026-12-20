@@ -249,9 +249,10 @@ $$
   centro del frame; la presenza usata dagli ascolti Sibilance Only e Residual è letta con ritardo pari
   alla latenza, cioè allineata all'uscita.
 
-> **Nota sullo stato del codice.** L'ascolto Preserved usa le riduzioni modellate, allineate al
-> centro del frame: nei modi STFT è in anticipo di $N/2$ campioni rispetto al segnale ascoltato. Anche
-> il centro delle sonde degli ascolti segue il picco allineato al centro del frame.
+- L'ascolto Preserved usa le riduzioni modellate, allineate al centro del frame, e le ritarda di
+  $N/2$ campioni (linea `guardDelay`, ritardo `c.latency - c.lookahead`), così resta allineato al
+  segnale ascoltato. Il centro delle sonde degli ascolti segue il picco letto con ritardo pari alla
+  latenza. Nella prima versione entrambi erano in anticipo di $N/2$ campioni nei modi STFT.
 
 ## 7. Tabella delle latenze
 

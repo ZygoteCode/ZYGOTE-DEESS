@@ -107,6 +107,7 @@ private:
     {
         DelayLine audioDelay, preDelay;
         DelayLine peakDelay, transDelay, presenceDelay, severityDelay;
+        DelayLine guardDelay;      // Preserved monitor: guard minus request gain, aligned with the output
         GainShaper shapeS, shapeSh, shapeStage2, shapeBroadband, shapeReqS, shapeReqSh;
         DynamicBandCut cutS, cutSh, cutStage2;
         DynamicSplit split;
