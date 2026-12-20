@@ -4,7 +4,7 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
-## [0.1.0] — 2026-12-20
+## [0.1.0] — 2026-12-21
 
 First public release (early development).
 
