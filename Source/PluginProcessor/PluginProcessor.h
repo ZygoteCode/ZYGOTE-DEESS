@@ -1,0 +1,107 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "DSP/Core/DelayLine.h"
+#include "Engine/ZSCI/ZydaProcessor.h"
+#include "Parameters/ParameterLayout.h"
+#include "Presets/PresetManager.h"
+
+#include <array>
+#include <atomic>
+#include <vector>
+
+namespace zygote
+{
+/** ZYGOTE DEESS plugin processor: wraps the JUCE-independent ZYDA engine.
+    Main bus mono or stereo (in == out) plus an optional mono/stereo sidechain bus. The engine
+    runs every block (also while bypassed, so switching back is seamless); bypass crossfades to
+    the input delayed by the reported latency. Latency changes (performance mode, lookahead) are
+    computed on the audio thread and reported to the host from the message thread. Meters and
+    scope samples reach the editor through lock-free FIFOs. */
+class ZygoteDeessProcessor final : public juce::AudioProcessor, private juce::Timer
+{
+public:
+    ZygoteDeessProcessor();
+    ~ZygoteDeessProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "ZYGOTE DEESS"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+    juce::AudioProcessorParameter* getBypassParameter() const override;
+
+    juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
+    presets::PresetManager& getPresetManager() noexcept { return presetManager; }
+
+    /** Editor: pulls the meter frames written since the last call (one per audio block). */
+    int popMeters (dsp::ZydaMeters* dest, int maxFrames) noexcept;
+    /** Editor: pulls scope samples (mono input before / output after processing). */
+    int popScope (float* in, float* out, int maxSamples) noexcept;
+    [[nodiscard]] double currentSampleRate() const noexcept { return sampleRateValue.load(); }
+
+    /** Sibilance Profile learning (any thread; carried out on the audio thread). */
+    void requestLearn (double seconds) noexcept { learnRequest.store (seconds); }
+    [[nodiscard]] bool hasCustomProfile() const noexcept { return customAvailable.load(); }
+
+    /** Measured DSP load of the audio callback (0..1 of the real-time budget). */
+    [[nodiscard]] double cpuLoad() const noexcept { return loadMeasurer.getLoadAsProportion(); }
+
+    /** Message thread: reports the latency of the current settings to the host if it changed
+        (called by the 20 Hz timer; public so tests can drive it without a message loop). */
+    void syncLatencyToHost();
+
+    /** Latency the host has been told about (message thread). */
+    [[nodiscard]] int reportedLatency() const noexcept { return getLatencySamples(); }
+
+private:
+    void timerCallback() override;
+    void publishCustomProfile() noexcept;
+
+    juce::AudioProcessorValueTreeState state;
+    params::ParameterReader reader;
+    presets::PresetManager presetManager;
+    dsp::ZydaProcessor engine;
+    juce::AudioProcessLoadMeasurer loadMeasurer;
+
+    std::atomic<int> desiredLatency { 0 };
+    std::atomic<double> sampleRateValue { 48000.0 };
+
+    static constexpr int kMeterCapacity = 256;
+    juce::AbstractFifo meterFifo { kMeterCapacity };
+    std::array<dsp::ZydaMeters, kMeterCapacity> meterRing {};
+
+    static constexpr int kScopeCapacity = 1 << 15;
+    juce::AbstractFifo scopeFifo { kScopeCapacity };
+    std::vector<float> scopeIn, scopeOut;
+    std::vector<float> preProcess;
+
+    std::array<dsp::DelayLine, 2> bypassDelay;
+    double bypassMix = 0.0, bypassStep = 0.0;
+
+    std::atomic<double> learnRequest { 0.0 };
+    std::atomic<bool> customAvailable { false }, customRestorePending { false };
+    std::atomic<double> customS { 6500.0 }, customSh { 3500.0 }, customRel { -8.0 }, customRise { 15.0 }, customDuration { 120.0 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteDeessProcessor)
+};
+
+} // namespace zygote

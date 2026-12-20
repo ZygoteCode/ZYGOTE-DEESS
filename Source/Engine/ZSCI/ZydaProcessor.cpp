@@ -1,0 +1,922 @@
+#include "Engine/ZSCI/ZydaProcessor.h"
+
+#include <cmath>
+
+namespace zygote::dsp
+{
+namespace
+{
+int fftSizeFor (PerformanceMode mode, double fs) noexcept
+{
+    int scale = 1;
+    while (fs / (48000.0 * scale) > 1.5 && scale < 8)
+        scale *= 2; // 44.1/48 kHz -> 1, 88.2/96 -> 2, 176.4/192 -> 4: the window stays ~10.7 / 21.3 ms
+    return (mode == PerformanceMode::Ultra ? 1024 : 512) * scale;
+}
+
+bool highQuality (PerformanceMode m) noexcept { return m == PerformanceMode::HighQuality || m == PerformanceMode::Ultra; }
+
+Processing effectiveProcessing (const ZydaParameters& p) noexcept
+{
+    const Processing proc = p.processing == Processing::Auto ? strategyFor (p.mode).processing : p.processing;
+    if (proc == Processing::Spectral && ! highQuality (p.performance))
+        return Processing::Multiband;
+    return proc;
+}
+
+bool spectralFor (const ZydaParameters& p) noexcept
+{
+    if (! highQuality (p.performance))
+        return false;
+    const Processing proc = effectiveProcessing (p);
+    return proc == Processing::Spectral || proc == Processing::Hybrid || p.phase == PhaseMode::Linear;
+}
+
+int lookaheadSamplesFor (const ZydaParameters& p, double fs) noexcept
+{
+    const double ms = std::min (lookaheadMilliseconds (p.lookahead, p.lookaheadCustomMs), maxLookaheadMilliseconds (p.performance));
+    return (int) std::lround (std::max (0.0, ms) * 1.0e-3 * fs);
+}
+
+double bandwidthOctaves (double q) noexcept
+{
+    return 2.0 * std::asinh (1.0 / (2.0 * std::max (q, 0.05))) / std::log (2.0);
+}
+} // namespace
+
+int ZydaProcessor::latencyFor (const ZydaParameters& p, double sampleRate) noexcept
+{
+    const int look = lookaheadSamplesFor (p, sampleRate);
+    if (spectralFor (p))
+    {
+        const int n = fftSizeFor (p.performance, sampleRate);
+        const int shaped = std::max (n / 2, look);
+        return (shaped - n / 2) + n;
+    }
+    return look;
+}
+
+void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannels)
+{
+    fs = sampleRate;
+    channels = std::clamp (numChannels, 1, kMaxChannels);
+    maxBlock = std::max (1, maxBlockSize);
+
+    const int maxLook = (int) std::ceil (kMaxLookaheadMs * 1.0e-3 * fs) + 8;
+    const int maxFft = fftSizeFor (PerformanceMode::Ultra, fs);
+    const int maxLatency = maxLook + maxFft + 8;
+    const int maxHold = (int) std::ceil (0.05 * fs) + 2;
+
+    for (auto& a : analyses)
+    {
+        a.features.prepare (fs);
+        const double controlRate = fs / a.features.controlInterval();
+        a.tracker.prepare (controlRate);
+        a.zcfm.prepare (controlRate);
+        a.dynamics.prepare (a.features.filterbank());
+        a.detectorDelay.prepare (maxLatency);
+    }
+    for (auto& l : lanes)
+    {
+        l.audioDelay.prepare (maxLook);
+        l.preDelay.prepare (maxLook);
+        for (auto* d : { &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay })
+            d->prepare (maxLook + maxFft);
+        for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+            s->prepare (fs, maxLook + maxFft, maxHold);
+        l.cutS.prepare (fs);
+        l.cutSh.prepare (fs);
+        l.cutStage2.prepare (fs);
+        l.split.prepare (fs);
+        l.stftHq.prepare (fs, fftSizeFor (PerformanceMode::HighQuality, fs));
+        l.stftUltra.prepare (fs, fftSizeFor (PerformanceMode::Ultra, fs));
+    }
+    for (auto& d : dryDelay)
+        d.prepare (maxLatency);
+
+    aCoherence = onePoleCoefficient (0.03, fs);
+    aLoud = onePoleCoefficient (2.0, fs);
+    aAutoGain = onePoleCoefficient (0.5, fs);
+    profile.reset();
+    learnProfile.reset();
+    prepared = true;
+    applyConfig (pendingValid ? pending : config.p);
+    pendingValid = false;
+    reset();
+}
+
+void ZydaProcessor::reset() noexcept
+{
+    for (auto& a : analyses)
+    {
+        a.features.reset();
+        a.tracker.reset();
+        a.zcfm.reset();
+        a.scLowCut.reset();
+        a.scHighCut.reset();
+        a.detectorDelay.reset();
+        a.probs = {};
+        a.demands = {};
+        a.target = a.hfSignal = 0.0;
+    }
+    for (auto& l : lanes)
+    {
+        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay })
+            d->reset();
+        for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+            s->reset();
+        l.cutS.reset();
+        l.cutSh.reset();
+        l.cutStage2.reset();
+        l.split.reset();
+        l.probeIn.reset();
+        l.probeOut.reset();
+        l.stftHq.reset();
+        l.stftUltra.reset();
+        l.demandS = l.demandSh = l.demandStage2 = l.demandBroadband = l.requestS = l.requestSh = 0.0;
+        l.trans = l.presence = l.severity = 0.0;
+        l.peakHz = typicalS;
+        l.releaseScale = 1.0;
+        l.grS = l.grSh = l.grStage2 = l.grBroadband = 0.0;
+    }
+    for (auto& d : dryDelay)
+        d.reset();
+    coLR = coLL = coRR = 0.0;
+    coherence = 1.0;
+    pDry = pOut = 0.0;
+    autoGainDb = 0.0;
+    corrXY = corrXX = corrYY = 0.0;
+    switchGain = 1.0;
+    switchStep = 0.0;
+    switching = false;
+    telCounter = 0;
+    blockMeters = {};
+}
+
+void ZydaProcessor::setParameters (const ZydaParameters& p) noexcept
+{
+    pending = p;
+    pendingValid = true;
+}
+
+void ZydaProcessor::startLearning (double seconds) noexcept
+{
+    learnProfile.reset();
+    learnProfile.setDecay (1.0);
+    learnTotal = std::max (1.0, seconds);
+    learnRemaining = learnTotal;
+    learning = true;
+}
+
+void ZydaProcessor::cancelLearning() noexcept { learning = false; }
+
+void ZydaProcessor::setTelemetry (float* data, int maxRows, int decimation) noexcept
+{
+    telData = data;
+    telMax = data != nullptr ? std::max (0, maxRows) : 0;
+    telDecimation = std::max (1, decimation);
+    telRows = 0;
+    telCounter = 0;
+}
+
+void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
+{
+    Config& c = config;
+    c.p = p;
+    c.strategy = strategyFor (p.mode);
+    const ModeStrategy& s = c.strategy;
+
+    const Processing requested = p.processing == Processing::Auto ? s.processing : p.processing;
+    c.spectralUnavailable = (requested == Processing::Spectral || p.phase == PhaseMode::Linear) && ! highQuality (p.performance);
+    c.processing = effectiveProcessing (p);
+    c.spectral = spectralFor (p);
+    c.linearPhase = c.spectral;
+    c.ultra = p.performance == PerformanceMode::Ultra;
+    c.fftSize = fftSizeFor (p.performance, fs);
+
+    const int look = lookaheadSamplesFor (p, fs);
+    c.autoLookahead = p.lookahead == LookaheadChoice::Auto && look > 0;
+    if (c.spectral)
+    {
+        c.lookahead = std::max (c.fftSize / 2, look);
+        c.extra = c.lookahead - c.fftSize / 2;
+        c.latency = c.extra + c.fftSize;
+    }
+    else
+    {
+        c.lookahead = look;
+        c.extra = 0;
+        c.latency = look;
+    }
+
+    // Profile priors (spec 9.1): frequency priors shift with Vocal Character.
+    c.vocalCharacter = std::clamp (p.vocalCharacter / 100.0, -1.0, 1.0);
+    double durationScale = 1.0, persistenceScale = 1.0, releaseScale = 1.0, adaptiveScale = 1.0;
+    c.profileThresholdOffset = 0.0;
+    c.sPrior = 6500.0 * std::pow (2.0, 0.25 * c.vocalCharacter);
+    c.shPrior = 3500.0 * std::pow (2.0, 0.15 * c.vocalCharacter);
+    c.relPrior = -8.0;
+    c.risePrior = 15.0;
+    switch (p.profile)
+    {
+        case SibilanceProfileType::Generic: break;
+        case SibilanceProfileType::Bright: c.sPrior = 8000.0; c.shPrior = 4000.0; break;
+        case SibilanceProfileType::Dark: c.sPrior = 5000.0; c.shPrior = 3000.0; break;
+        case SibilanceProfileType::StrongSibilance: c.profileThresholdOffset = -3.0; adaptiveScale = 0.6; c.relPrior = -4.0; break;
+        case SibilanceProfileType::SoftSibilance: c.profileThresholdOffset = 3.0; adaptiveScale = 1.3; c.relPrior = -12.0; break;
+        case SibilanceProfileType::LongSibilance: durationScale = 1.5; persistenceScale = 2.0; releaseScale = 1.4; break;
+        case SibilanceProfileType::ShortSibilance: durationScale = 0.7; persistenceScale = 0.5; releaseScale = 0.7; break;
+        case SibilanceProfileType::Custom:
+            if (customValid)
+            {
+                c.sPrior = custom.sPeakHz;
+                c.shPrior = custom.shPeakHz;
+                c.relPrior = custom.typicalRelDb;
+                c.risePrior = custom.riseMs;
+            }
+            break;
+    }
+
+    // ZTPE
+    c.tracker.onThreshold = std::clamp (0.2 + 0.6 * p.confidenceThreshold / 100.0 + s.onThresholdOffset, 0.1, 0.9);
+    c.tracker.offThreshold = 0.6 * c.tracker.onThreshold;
+    c.tracker.minDurationMs = std::max (1.0, p.eventDurationMs * s.durationScale * durationScale);
+    c.tracker.persistenceMs = std::max (0.0, p.persistenceMs * s.persistenceScale * persistenceScale);
+    c.tracker.transientSensitivity = clamp01 (p.transientSensitivity / 100.0);
+
+    // ZDCE + ZIG
+    auto& d = c.dynamics;
+    d.thresholdDb = p.thresholdDb + s.thresholdOffsetDb + c.profileThresholdOffset;
+    d.relative = ! p.absoluteThreshold;
+    d.ratio = std::max (1.0, p.ratio);
+    d.kneeDb = std::max (0.0, p.kneeDb);
+    d.rangeDb = std::clamp (p.rangeDb, 0.0, s.rangeLimitDb);
+    d.maxReductionDb = std::max (d.rangeDb, std::min (p.maxReductionDb, s.rangeLimitDb + 12.0));
+    d.adaptiveReduction = clamp01 (p.adaptiveReduction / 100.0 * s.adaptiveScale * adaptiveScale);
+    d.focus = std::clamp (p.focus / 100.0, -1.0, 1.0);
+    d.naturalDb = s.naturalFloorEnabled ? p.naturalSibilanceDb + s.naturalOffsetDb : -200.0;
+    d.brightness = clamp01 (p.vocalBrightness / 100.0 + 0.2 * std::max (0.0, c.vocalCharacter));
+    auto w = IntelligibilityGuard::weightsFromControls (p.intelligibilityGuard / 100.0, p.consonantProtection / 100.0,
+                                                        p.fricativeProtection / 100.0, p.transientProtection / 100.0,
+                                                        p.harmonicPreservation / 100.0);
+    const double gs = s.guardEnabled ? s.guardScale : 0.0;
+    w.natural *= s.naturalFloorEnabled ? gs : 0.0;
+    w.fricative *= gs;
+    w.transient *= gs;
+    w.harmonic *= gs;
+    d.weights = w;
+    d.stage2 = p.stage2 || s.forceStage2;
+    d.stage2OffsetDb = p.stage2ThresholdDb;
+    d.stage2RangeDb = std::max (0.0, p.stage2RangeDb);
+    d.lowHz = std::clamp (std::min (p.freqLowHz, p.freqHighHz * 0.8), 1000.0, 12000.0);
+    d.highHz = std::clamp (std::max (p.freqHighHz, d.lowHz * 1.25), 2000.0, 20000.0);
+    d.splitHz = std::clamp (splitHz, d.lowHz * 1.1, d.highHz * 0.8);
+
+    // ZLPE
+    c.attackS = std::max (0.0, p.attackMs) * 1.0e-3;
+    c.releaseS = std::max (0.5, p.releaseMs) * 1.0e-3 * s.releaseScale * releaseScale;
+    c.holdSamples = (int) std::lround (std::clamp (p.holdMs, 0.0, 50.0) * 1.0e-3 * fs);
+    if (c.autoLookahead)
+        c.rampSamples = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, c.lookahead);
+    else
+        c.rampSamples = std::min (c.lookahead, std::max (1, (int) std::lround (c.attackS * fs)));
+
+    // detection controls
+    c.sensitivityBias = 4.0 * (clamp01 (p.sensitivity / 100.0) - 0.5);
+    c.selectivity = clamp01 (p.selectivity / 100.0);
+    c.transientGate = s.guardEnabled ? clamp01 (p.transientProtection / 100.0) : 0.0;
+    const double character = clamp01 (p.characterPreservation / 100.0);
+    c.characterQScale = std::pow (2.0, 1.0 - 2.0 * character);
+    c.splitShelfOct = 0.6 + 0.8 * character;
+    c.broadbandAssist = s.broadbandAssist;
+    c.floorGain = dbToAmplitude (std::clamp (p.gainFloorDb, -60.0, -3.0));
+    c.harmonicProtection = clamp01 (p.harmonicPreservation / 100.0);
+    c.outputGain = dbToAmplitude (std::clamp (p.outputDb, -24.0, 24.0));
+    c.mix = clamp01 (p.mix / 100.0);
+
+    const bool stereo = channels == 2;
+    const bool midSide = stereo && (p.stereo == StereoMode::MidOnly || p.stereo == StereoMode::SideOnly);
+    numAnalyses = stereo && ! midSide ? 2 : 1;
+    numLanes = numAnalyses;
+
+    for (auto& a : analyses)
+    {
+        a.features.setDetectionRange (d.lowHz, d.highHz);
+        a.dynamics.configureBands (a.features.filterbank(), d.lowHz, d.splitHz, d.highHz);
+        a.scLowCut.setParameters (std::clamp (p.scLowCutHz, 20.0, 0.4 * fs), 0.70710678, fs);
+        a.scHighCut.setParameters (std::clamp (p.scHighCutHz, 200.0, 0.45 * fs), 0.70710678, fs);
+    }
+    for (auto& l : lanes)
+        configureShapers (l);
+    updateProfileDerived();
+}
+
+void ZydaProcessor::configureShapers (Lane& l) noexcept
+{
+    const Config& c = config;
+    for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+        s->configure (c.lookahead, c.rampSamples, c.holdSamples, c.attackS, c.releaseS);
+}
+
+void ZydaProcessor::updateProfileDerived() noexcept
+{
+    const Config& c = config;
+    if (c.p.profile == SibilanceProfileType::Custom && customValid)
+    {
+        typicalS = custom.sPeakHz;
+        typicalSh = custom.shPeakHz;
+        typicalRel = custom.typicalRelDb;
+        typicalRise = custom.riseMs;
+    }
+    else
+    {
+        const double w = std::min (1.0, profile.eventCount() / 20.0);
+        const double ws = std::min (1.0, profile.sEventCount() / 10.0);
+        const double wsh = std::min (1.0, profile.shEventCount() / 10.0);
+        typicalS = (1.0 - ws) * c.sPrior + ws * profile.medianSPeakHz (c.sPrior);
+        typicalSh = (1.0 - wsh) * c.shPrior + wsh * profile.medianShPeakHz (c.shPrior);
+        typicalRel = (1.0 - w) * c.relPrior + w * profile.medianLevelRelDb (c.relPrior);
+        typicalRise = (1.0 - w) * c.risePrior + w * profile.medianRiseMs (c.risePrior);
+    }
+    const double newSplit = std::clamp (std::sqrt (typicalS * typicalSh), 3000.0, 6500.0);
+    if (std::abs (newSplit - splitHz) > 0.03 * splitHz)
+    {
+        splitHz = newSplit;
+        auto& d = config.dynamics;
+        d.splitHz = std::clamp (splitHz, d.lowHz * 1.1, d.highHz * 0.8);
+        for (auto& a : analyses)
+            a.dynamics.configureBands (a.features.filterbank(), d.lowHz, d.splitHz, d.highHz);
+    }
+    if (config.autoLookahead)
+    {
+        const int ramp = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, config.lookahead);
+        bool idle = true;
+        for (int i = 0; i < numLanes; ++i)
+            idle = idle && lanes[(std::size_t) i].grS < 0.05 && lanes[(std::size_t) i].grSh < 0.05;
+        if (ramp != config.rampSamples && idle)
+        {
+            config.rampSamples = ramp;
+            for (auto& l : lanes)
+                configureShapers (l);
+        }
+    }
+}
+
+void ZydaProcessor::controlStep() noexcept
+{
+    const Config& c = config;
+    for (int ai = 0; ai < numAnalyses; ++ai)
+    {
+        Analysis& a = analyses[(std::size_t) ai];
+        const SibilanceFeatures& f = a.features.current();
+        ClassProbabilities probs = a.classifier.classify (f);
+        if (c.sensitivityBias != 0.0)
+        {
+            probs[kClassSibilant] *= std::exp (c.sensitivityBias);
+            double sum = 0.0;
+            for (const double v : probs)
+                sum += v;
+            for (auto& v : probs)
+                v /= sum;
+        }
+        a.probs = probs;
+        // Spectral Selectivity: high = only compact-spectrum sibilants; low = any high-band frication.
+        const double compact = smoothstep (f.contrastDb, 10.0, 22.0);
+        a.target = clamp01 (probs[kClassSibilant] * (1.0 - c.selectivity * (1.0 - compact))
+                            + std::max (0.0, 0.5 - c.selectivity) * probs[kClassNonSibilant]);
+        ClassProbabilities trackerInput = probs;
+        trackerInput[kClassSibilant] = a.target;
+        a.tracker.update (trackerInput, f, c.tracker);
+        a.zcfm.update (probs, f);
+        if (a.tracker.justFinished())
+        {
+            profile.addEvent (a.tracker.summary(), splitHz);
+            if (learning)
+                learnProfile.addEvent (a.tracker.summary(), splitHz);
+            updateProfileDerived();
+        }
+    }
+
+    // Voice reference: shared by linked channels, own in Dual Mono.
+    const double voice0 = analyses[0].features.current().voiceDb;
+    const double voice1 = numAnalyses > 1 ? analyses[1].features.current().voiceDb : voice0;
+    sharedVoice = std::max (voice0, voice1);
+    for (int ai = 0; ai < numAnalyses; ++ai)
+    {
+        Analysis& a = analyses[(std::size_t) ai];
+        const double voice = (c.p.stereo == StereoMode::DualMono || numAnalyses == 1) ? a.features.current().voiceDb : sharedVoice;
+        a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.confidence(), a.tracker.eventPeakHz(),
+                                        a.zcfm.vector(), a.features.filterbank(), typicalRel, voice, c.dynamics);
+    }
+
+    double link = 0.0;
+    switch (c.p.stereo)
+    {
+        case StereoMode::Linked: link = clamp01 (c.p.stereoLink / 100.0); break;
+        case StereoMode::AdaptiveLink: link = clamp01 (c.p.stereoLink / 100.0) * smoothstep (coherence, 0.2, 0.7); break;
+        default: link = 0.0; break;
+    }
+
+    const double floorDb = -amplitudeToDb (c.floorGain);
+    const double ar = clamp01 (c.p.adaptiveRelease / 100.0);
+    const double aa = clamp01 (c.p.adaptiveAttack / 100.0);
+    for (int li = 0; li < numLanes; ++li)
+    {
+        Lane& l = lanes[(std::size_t) li];
+        const Analysis& own = analyses[(std::size_t) li];
+        const Analysis& other = analyses[(std::size_t) (numAnalyses > 1 ? 1 - li : li)];
+        const auto mixLink = [link] (double mine, double theirs) { return link * std::max (mine, theirs) + (1.0 - link) * mine; };
+        const RegionDemands& dm = own.demands;
+        const RegionDemands& dt = other.demands;
+        l.demandS = std::min (mixLink (dm.s, dt.s), floorDb);
+        l.demandSh = std::min (mixLink (dm.sh, dt.sh), floorDb);
+        l.demandStage2 = std::min (mixLink (dm.stage2, dt.stage2), floorDb);
+        l.demandBroadband = std::min (mixLink (dm.broadband, dt.broadband), c.dynamics.maxReductionDb);
+        l.requestS = std::min (mixLink (dm.requestS, dt.requestS), floorDb);
+        l.requestSh = std::min (mixLink (dm.requestSh, dt.requestSh), floorDb);
+
+        const bool otherDominates = link > 0.5 && std::max (dt.s, dt.sh) > std::max (dm.s, dm.sh);
+        const Analysis& lead = otherDominates ? other : own;
+        l.peakHz = lead.tracker.isActive() || lead.tracker.confidence() > 0.05 ? lead.tracker.eventPeakHz() : l.peakHz;
+        l.trans = std::max (own.zcfm.vector().trans, link * other.zcfm.vector().trans);
+        l.presence = std::max (own.tracker.confidence(), link * other.tracker.confidence());
+        l.severity = std::max (dm.severity, link * dt.severity);
+
+        // Adaptive release: faster into the next vowel, slower inside long sibilants.
+        double r = 1.0;
+        const EventTracker& t = lead.tracker;
+        if (t.isActive())
+        {
+            if (t.currentPhase() == EventPhase::Transition || t.currentPhase() == EventPhase::Decay)
+                r *= 1.0 - 0.6 * ar;
+            if (t.ageMilliseconds() > 150.0)
+                r *= c.strategy.longEventRelease * (1.0 + 0.5 * ar);
+        }
+        else
+        {
+            r *= 1.0 - 0.5 * ar * lead.probs[kClassVoiced];
+        }
+        l.releaseScale = r;
+
+        // Adaptive attack (no-lookahead path): sharper onsets are met faster.
+        const double attackScale = 1.0 - 0.7 * aa * smoothstep (lead.features.current().onsetDb, 4.0, 12.0);
+        for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+            s->setAttackScale (attackScale);
+
+        // Filter geometry follows the event peak aligned with the output.
+        const double peakAligned = l.peakDelay.read (c.lookahead);
+        const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz;
+        const double centreS = std::clamp (peakAligned >= splitHz ? peakAligned : typicalS, lo, hi);
+        const double centreSh = std::clamp (peakAligned < splitHz ? peakAligned : typicalSh, lo, hi);
+        const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
+        l.cutS.setBand (centreS, qS);
+        l.cutSh.setBand (centreSh, 0.8 * qS);
+        l.cutStage2.setBand (std::clamp (peakAligned, lo, hi), 4.0);
+        l.split.setFrequency (std::max (lo, std::min (peakAligned, typicalS) * std::pow (2.0, -c.splitShelfOct)));
+        l.probeIn.setParameters (std::clamp (peakAligned, lo, hi), 1.4, fs);
+        l.probeOut.setParameters (std::clamp (peakAligned, lo, hi), 1.4, fs);
+    }
+
+    if (learning)
+    {
+        const SibilanceFeatures& f = analyses[0].features.current();
+        if (f.levelDb > f.hfFloorDb + 10.0)
+            learnRemaining -= analyses[0].features.controlPeriodSeconds();
+        if (learnRemaining <= 0.0)
+        {
+            custom.sPeakHz = learnProfile.medianSPeakHz (typicalS);
+            custom.shPeakHz = learnProfile.medianShPeakHz (typicalSh);
+            custom.typicalRelDb = learnProfile.medianLevelRelDb (typicalRel);
+            custom.riseMs = learnProfile.medianRiseMs (typicalRise);
+            custom.durationMs = learnProfile.medianDurationMs (120.0);
+            customValid = true;
+            learning = false;
+            updateProfileDerived();
+        }
+    }
+}
+
+double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double& probeInOut, double& probeOutOut) noexcept
+{
+    const Config& c = config;
+    double grS = l.shapeS.process (l.demandS, l.releaseScale);
+    double grSh = l.shapeSh.process (l.demandSh, l.releaseScale);
+    double gr2 = l.shapeStage2.process (l.demandStage2, l.releaseScale);
+    double grBb = l.shapeBroadband.process (l.demandBroadband, l.releaseScale);
+    const double reqS = l.shapeReqS.process (l.requestS, l.releaseScale);
+    const double reqSh = l.shapeReqSh.process (l.requestSh, l.releaseScale);
+
+    l.peakDelay.push (l.peakHz);
+    l.transDelay.push (l.trans);
+    l.presenceDelay.push (l.presence);
+    l.severityDelay.push (l.severity);
+    const double transA = l.transDelay.read (c.lookahead);
+    const double presA = l.presenceDelay.read (c.lookahead);
+    const double sevA = l.severityDelay.read (c.lookahead);
+
+    // Transient protection: a burst aligned with the output passes even under a lookahead ramp.
+    const double gate = 1.0 - c.transientGate * clamp01 (transA);
+    grS *= gate;
+    grSh *= gate;
+    gr2 *= gate;
+    grBb *= gate;
+    l.grS = grS;
+    l.grSh = grSh;
+    l.grStage2 = gr2;
+    l.grBroadband = grBb;
+
+    double y = 0.0;
+    if (c.spectral)
+    {
+        l.preDelay.push (x);
+        const double xin = l.preDelay.read (c.extra);
+        SpectralEngine::Mask mask;
+        mask.harmonicProtection = c.harmonicProtection;
+        mask.floorGain = c.floorGain;
+        const double peakA = l.peakDelay.read (c.lookahead);
+        const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
+        const double widthS = 2.0 * bandwidthOctaves (qS), widthSh = 2.0 * bandwidthOctaves (0.8 * qS);
+        const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz;
+        double assist = 0.0;
+        switch (c.processing)
+        {
+            case Processing::WideBand:
+                mask.bands[0] = { dbToAmplitude (-(grBb + gr2)), std::sqrt (20.0 * 20000.0), 40.0 };
+                mask.numBands = 1;
+                mask.harmonicProtection = 0.0;
+                break;
+            case Processing::SplitBand:
+            {
+                const double edge = std::max (lo, std::min (peakA, typicalS) * std::pow (2.0, -c.splitShelfOct));
+                mask.bands[0] = { dbToAmplitude (-(std::max (grS, grSh) + gr2)), std::sqrt (edge * 24000.0),
+                                  2.0 * std::log2 (24000.0 / edge) + 1.0 };
+                mask.numBands = 1;
+                break;
+            }
+            default:
+            {
+                if (c.processing == Processing::Hybrid)
+                    assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
+                const double cS = std::clamp (peakA >= splitHz ? peakA : typicalS, lo, hi);
+                const double cSh = std::clamp (peakA < splitHz ? peakA : typicalSh, lo, hi);
+                mask.bands[0] = { dbToAmplitude (-std::max (0.0, grS - assist)), cS, widthS };
+                mask.bands[1] = { dbToAmplitude (-std::max (0.0, grSh - assist)), cSh, widthSh };
+                mask.bands[2] = { dbToAmplitude (-gr2), std::clamp (peakA, lo, hi), 0.6 };
+                mask.numBands = 3;
+                if (assist > 0.0) // broadband part inside the frame, so it stays time-aligned
+                    mask.bands[mask.numBands++] = { dbToAmplitude (-assist), std::sqrt (20.0 * 20000.0), 40.0 };
+                break;
+            }
+        }
+        SpectralEngine& engine = c.ultra ? l.stftUltra : l.stftHq;
+        y = engine.process (xin, mask);
+    }
+    else
+    {
+        l.audioDelay.push (x);
+        const double xd = l.audioDelay.read (c.lookahead);
+        switch (c.processing)
+        {
+            case Processing::WideBand:
+                y = xd * dbToAmplitude (-std::min (grBb + gr2, c.dynamics.maxReductionDb));
+                break;
+            case Processing::SplitBand:
+                y = l.split.process (xd, dbToAmplitude (-std::min (std::max (grS, grSh) + gr2, c.dynamics.maxReductionDb)));
+                break;
+            default:
+            {
+                double assist = 0.0;
+                if (c.processing == Processing::Hybrid)
+                    assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
+                y = l.cutS.process (xd, dbToAmplitude (-std::max (0.0, grS - assist)));
+                y = l.cutSh.process (y, dbToAmplitude (-std::max (0.0, grSh - assist)));
+                y = l.cutStage2.process (y, dbToAmplitude (-gr2));
+                if (assist > 0.0)
+                    y *= dbToAmplitude (-assist);
+                break;
+            }
+        }
+    }
+
+    // Monitors (band probes around the aligned event peak).
+    const ListenMode lm = c.p.listen;
+    if (lm == ListenMode::Preserved || lm == ListenMode::SibilanceOnly || lm == ListenMode::Residual)
+    {
+        const double bandIn = l.probeIn.process (dryAligned).bpNormalised;
+        const double bandOut = l.probeOut.process (y).bpNormalised;
+        const double gGuard = dbToAmplitude (-std::max (grS, grSh));
+        const double gReq = dbToAmplitude (-std::max (reqS * gate, reqSh * gate));
+        switch (lm)
+        {
+            case ListenMode::Preserved: probeInOut = (gGuard - gReq) * bandIn; break;
+            case ListenMode::SibilanceOnly: probeInOut = bandIn * presA; break;
+            default: probeInOut = bandOut * presA; break;
+        }
+        probeOutOut = bandOut;
+    }
+    return y;
+}
+
+void ZydaProcessor::writeTelemetry (double input, double output) noexcept
+{
+    if (telData == nullptr || telRows >= telMax)
+        return;
+    if (++telCounter < telDecimation)
+        return;
+    telCounter = 0;
+    const Analysis& a = analyses[0];
+    const Lane& l = lanes[0];
+    const SibilanceFeatures& f = a.features.current();
+    const ConsonantVector& cv = a.zcfm.vector();
+    float* r = telData + (std::size_t) telRows * kTelNumColumns;
+    const double v[kTelNumColumns] = {
+        f.levelDb, f.lfDb, f.hfDb, f.hfRatioDb, f.centroidHz, f.spreadHz, f.skewness, f.kurtosis,
+        f.flatness, f.peakHz, f.contrastDb, f.sRatioDb, f.zcrHz, f.periodicity, f.onsetDb, f.voiceDb,
+        f.relHfDb, f.snrHfDb, f.runMs, f.preRunDb,
+        a.probs[0], a.probs[1], a.probs[2], a.probs[3], a.probs[4], a.probs[5],
+        a.tracker.isActive() ? 1.0 : 0.0, (double) (int) a.tracker.currentPhase(), a.tracker.confidence(), a.tracker.eventPeakHz(),
+        cv.sib, cv.fric, cv.trans, cv.harm, a.demands.guardS.intelligibility,
+        a.demands.requestS, a.demands.requestSh, l.demandS, l.demandSh, l.demandStage2, a.demands.severity,
+        a.demands.guardS.cost + a.demands.guardSh.cost,
+        l.grS, l.grSh, l.grStage2, l.grBroadband, l.cutS.centreHz(), l.cutSh.centreHz(), splitHz,
+        input, output
+    };
+    for (int i = 0; i < kTelNumColumns; ++i)
+        r[i] = (float) v[i];
+    ++telRows;
+}
+
+void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, const float* const* sidechain,
+                             int numSidechainChannels) noexcept
+{
+    if (! prepared || numSamples <= 0)
+        return;
+    const int nc = std::clamp (numChannels, 1, channels);
+
+    if (pendingValid && ! switching)
+    {
+        const ZydaParameters& p = pending;
+        const bool topology = latencyFor (p, fs) != config.latency || spectralFor (p) != config.spectral
+                              || effectiveProcessing (p) != config.processing || p.performance != config.p.performance
+                              || p.stereo != config.p.stereo;
+        if (topology)
+        {
+            switchTarget = p;
+            switching = true;
+            switchStep = -1.0 / (0.005 * fs);
+        }
+        else
+        {
+            applyConfig (p);
+        }
+        pendingValid = false;
+    }
+
+    const Config& c = config;
+    const bool midSide = numLanes == 1 && nc == 2;
+    const bool haveSc = sidechain != nullptr && numSidechainChannels > 0 && c.p.sidechain != SidechainSource::Internal;
+    const double scAmount = clamp01 (c.p.sidechainAmount / 100.0);
+    const bool lowCut = c.p.scLowCutHz > 20.5, highCut = c.p.scHighCutHz < 19999.0;
+    const bool needCoherence = c.p.stereo == StereoMode::AdaptiveLink && numAnalyses == 2;
+
+    ZydaMeters m;
+    m.latencySamples = c.latency;
+    double sumIn = 0.0, sumOut = 0.0, sumRemoved = 0.0, peakIn = 0.0, peakOut = 0.0;
+    int hiBandFrom = analyses[0].features.filterbank().firstBandAtOrAbove (2000.0);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        double x[kMaxChannels] { 0.0, 0.0 };
+        for (int ch = 0; ch < nc; ++ch)
+            x[ch] = sanitise ((double) io[ch][i]);
+
+        double dry[kMaxChannels] { 0.0, 0.0 };
+        for (int ch = 0; ch < nc; ++ch)
+        {
+            dryDelay[(std::size_t) ch].push (x[ch]);
+            dry[ch] = dryDelay[(std::size_t) ch].read (c.latency);
+        }
+
+        // Detection inputs.
+        double laneInput[kMaxChannels] { x[0], x[1] };
+        double base[kMaxChannels] { x[0], x[1] }, ext[kMaxChannels] { x[0], x[1] };
+        if (midSide)
+        {
+            const bool mid = c.p.stereo == StereoMode::MidOnly;
+            laneInput[0] = mid ? 0.5 * (x[0] + x[1]) : 0.5 * (x[0] - x[1]);
+            base[0] = laneInput[0];
+            if (haveSc)
+            {
+                const double e0 = sidechain[0][i];
+                const double e1 = numSidechainChannels > 1 ? sidechain[1][i] : e0;
+                ext[0] = mid ? 0.5 * (e0 + e1) : 0.5 * (e0 - e1);
+            }
+            else
+                ext[0] = base[0];
+        }
+        else if (haveSc)
+        {
+            for (int a = 0; a < numAnalyses; ++a)
+                ext[a] = sidechain[std::min (a, numSidechainChannels - 1)][i];
+        }
+
+        bool refreshed = false;
+        for (int a = 0; a < numAnalyses; ++a)
+        {
+            Analysis& an = analyses[(std::size_t) a];
+            double det = base[a];
+            if (haveSc)
+                det = c.p.sidechain == SidechainSource::External ? ext[a] : (1.0 - scAmount) * base[a] + scAmount * ext[a];
+            if (lowCut)
+                det = an.scLowCut.process (det).hp;
+            if (highCut)
+                det = an.scHighCut.process (det).lp;
+            refreshed = an.features.process (det) || refreshed;
+            an.detectorDelay.push (det);
+            if (needCoherence)
+            {
+                double hf = 0.0;
+                const auto& bank = an.features.filterbank();
+                for (int b = hiBandFrom; b < bank.size(); ++b)
+                    hf += bank.bandSignal (b);
+                an.hfSignal = hf;
+            }
+        }
+        if (needCoherence)
+        {
+            const double l0 = analyses[0].hfSignal, r0 = analyses[1].hfSignal;
+            coLR = l0 * r0 + aCoherence * (coLR - l0 * r0);
+            coLL = l0 * l0 + aCoherence * (coLL - l0 * l0);
+            coRR = r0 * r0 + aCoherence * (coRR - r0 * r0);
+            coherence = coLR / std::sqrt (coLL * coRR + 1.0e-24);
+        }
+        if (refreshed)
+            controlStep();
+
+        // Processing lanes and output assembly.
+        double out[kMaxChannels] { 0.0, 0.0 };
+        double wet[kMaxChannels] { 0.0, 0.0 };
+        double probeA[kMaxChannels] { 0.0, 0.0 }, probeB[kMaxChannels] { 0.0, 0.0 };
+        if (midSide)
+        {
+            const bool mid = c.p.stereo == StereoMode::MidOnly;
+            const double dm = 0.5 * (dry[0] + dry[1]), ds = 0.5 * (dry[0] - dry[1]);
+            const double y = processLane (lanes[0], laneInput[0], mid ? dm : ds, probeA[0], probeB[0]);
+            const double mm = mid ? y : dm, ss = mid ? ds : y;
+            wet[0] = mm + ss;
+            wet[1] = mm - ss;
+            probeA[1] = probeA[0];
+        }
+        else
+        {
+            for (int ch = 0; ch < nc; ++ch)
+                wet[ch] = processLane (lanes[(std::size_t) ch], laneInput[ch], dry[ch], probeA[ch], probeB[ch]);
+        }
+
+        // Auto gain (gain-matched A/B): long-term level match of the processed output.
+        if (c.p.autoGain)
+        {
+            double eDry = 0.0, eWet = 0.0;
+            for (int ch = 0; ch < nc; ++ch)
+            {
+                const double mixed = dry[ch] + c.mix * (wet[ch] - dry[ch]);
+                eDry += dry[ch] * dry[ch];
+                eWet += mixed * mixed;
+            }
+            if (eDry > 1.0e-8)
+            {
+                pDry = eDry + aLoud * (pDry - eDry);
+                pOut = eWet + aLoud * (pOut - eWet);
+                const double target = std::clamp (10.0 * std::log10 ((pDry + 1.0e-20) / (pOut + 1.0e-20)), 0.0, 6.0);
+                autoGainDb = target + aAutoGain * (autoGainDb - target);
+            }
+        }
+        const double makeup = c.p.autoGain ? dbToAmplitude (autoGainDb) : 1.0;
+
+        for (int ch = 0; ch < nc; ++ch)
+        {
+            double o = 0.0;
+            switch (c.p.listen)
+            {
+                case ListenMode::Output: o = (dry[ch] + c.mix * (wet[ch] - dry[ch])) * makeup * c.outputGain; break;
+                case ListenMode::Input: o = dry[ch]; break;
+                case ListenMode::Removed: o = dry[ch] - wet[ch]; break;
+                case ListenMode::Preserved:
+                case ListenMode::SibilanceOnly:
+                case ListenMode::Residual: o = probeA[ch]; break;
+                case ListenMode::Detection:
+                    o = analyses[(std::size_t) std::min (ch, numAnalyses - 1)].detectorDelay.read (c.latency);
+                    break;
+            }
+            out[ch] = o;
+        }
+
+        // Declick of topology / latency changes: fade out, switch, wait for the new path, fade in.
+        if (switching || switchGain < 1.0)
+        {
+            switchGain += switchStep;
+            if (switching && switchGain <= 0.0)
+            {
+                switchGain = 0.0;
+                applyConfig (switchTarget);
+                for (auto& l : lanes)
+                {
+                    for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+                        s->reset();
+                    l.stftHq.reset();
+                    l.stftUltra.reset();
+                }
+                switching = false;
+                const int wait = config.latency + (config.spectral ? config.fftSize : 0);
+                switchStep = 1.0 / (0.005 * fs);
+                switchGain = -(double) wait * switchStep; // stays silent while the new path fills
+            }
+            else if (! switching && switchGain >= 1.0)
+            {
+                switchGain = 1.0;
+                switchStep = 0.0;
+            }
+            const double g = clamp01 (switchGain);
+            for (int ch = 0; ch < nc; ++ch)
+                out[ch] *= g;
+        }
+
+        for (int ch = 0; ch < nc; ++ch)
+        {
+            io[ch][i] = (float) out[ch];
+            sumIn += dry[ch] * dry[ch];
+            sumOut += out[ch] * out[ch];
+            const double removed = dry[ch] - wet[ch];
+            sumRemoved += removed * removed;
+            peakIn = std::max (peakIn, std::abs (dry[ch]));
+            peakOut = std::max (peakOut, std::abs (out[ch]));
+        }
+        if (nc == 2)
+        {
+            corrXY = out[0] * out[1] + aCoherence * (corrXY - out[0] * out[1]);
+            corrXX = out[0] * out[0] + aCoherence * (corrXX - out[0] * out[0]);
+            corrYY = out[1] * out[1] + aCoherence * (corrYY - out[1] * out[1]);
+        }
+
+        const Lane& l0 = lanes[0];
+        m.grSDb = std::max (m.grSDb, (float) l0.grS);
+        m.grShDb = std::max (m.grShDb, (float) l0.grSh);
+        m.grStage2Db = std::max (m.grStage2Db, (float) l0.grStage2);
+        m.grBroadbandDb = std::max (m.grBroadbandDb, (float) l0.grBroadband);
+        writeTelemetry (dry[0], out[0]);
+    }
+
+    // Block meters.
+    const Analysis& a0 = analyses[0];
+    const SibilanceFeatures& f = a0.features.current();
+    const ConsonantVector& cv = a0.zcfm.vector();
+    const Lane& l0 = lanes[0];
+    double total = std::max (m.grSDb, m.grShDb);
+    if (c.processing == Processing::WideBand)
+        total = m.grBroadbandDb;
+    m.grTotalDb = (float) std::min (total + m.grStage2Db, c.dynamics.maxReductionDb);
+    m.sibilanceProbability = (float) a0.target;
+    m.confidence = (float) a0.tracker.confidence();
+    m.eventActive = a0.tracker.isActive();
+    m.eventPhase = (int) a0.tracker.currentPhase();
+    m.eventPeakHz = (float) a0.tracker.eventPeakHz();
+    m.cutHzS = (float) l0.cutS.centreHz();
+    m.cutHzSh = (float) l0.cutSh.centreHz();
+    m.splitHz = (float) splitHz;
+    for (int k = 0; k < kNumEventClasses; ++k)
+        m.classes[(std::size_t) k] = (float) a0.probs[(std::size_t) k];
+    m.cSib = (float) cv.sib;
+    m.cFric = (float) cv.fric;
+    m.cTrans = (float) cv.trans;
+    m.cHarm = (float) cv.harm;
+    m.cIntell = (float) std::min (a0.demands.guardS.intelligibility, a0.demands.guardSh.intelligibility);
+    m.guardCost = (float) (a0.demands.guardS.cost + a0.demands.guardSh.cost);
+    const double norm = 1.0 / (double) (numSamples * nc);
+    m.inputRmsDb = (float) powerToDb (sumIn * norm);
+    m.outputRmsDb = (float) powerToDb (sumOut * norm);
+    m.removedRmsDb = (float) powerToDb (sumRemoved * norm);
+    m.inputPeakDb = (float) amplitudeToDb (peakIn);
+    m.outputPeakDb = (float) amplitudeToDb (peakOut);
+    m.outputCorrelation = nc == 2 ? (float) (corrXY / std::sqrt (corrXX * corrYY + 1.0e-24)) : 1.0f;
+    m.voiceDb = (float) f.voiceDb;
+    m.centroidHz = (float) f.centroidHz;
+    m.flatness = (float) f.flatness;
+    m.contrastDb = (float) f.contrastDb;
+    m.periodicity = (float) f.periodicity;
+    m.zcrHz = (float) f.zcrHz;
+    m.typicalSPeakHz = (float) typicalS;
+    m.typicalShPeakHz = (float) typicalSh;
+    m.typicalRelDb = (float) typicalRel;
+    m.profileEvents = (float) profile.eventCount();
+    m.learning = learning;
+    m.learnProgress = learning ? (float) clamp01 (1.0 - learnRemaining / learnTotal) : (customValid ? 1.0f : 0.0f);
+    m.processing = (int) c.processing;
+    m.spectralActive = c.spectral;
+    m.linearPhaseActive = c.linearPhase;
+    m.spectralUnavailable = c.spectralUnavailable;
+    m.autoGainDb = (float) (c.p.autoGain ? autoGainDb : 0.0);
+    m.blockSamples = numSamples;
+    blockMeters = m;
+}
+
+} // namespace zygote::dsp

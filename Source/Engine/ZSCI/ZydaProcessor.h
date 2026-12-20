@@ -1,0 +1,198 @@
+#pragma once
+
+#include "DSP/Analysis/SpectralFeatures.h"
+#include "DSP/Core/DelayLine.h"
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Core/OnePole.h"
+#include "DSP/Filtering/Svf.h"
+#include "Engine/ZCFM/ConsonantFidelityMatrix.h"
+#include "Engine/ZDCE/DynamicControl.h"
+#include "Engine/ZIG/IntelligibilityGuard.h"
+#include "Engine/ZLPE/GainShaper.h"
+#include "Engine/ZSCE/SibilanceClassifier.h"
+#include "Engine/ZSCI/SibilanceProfile.h"
+#include "Engine/ZSCI/Telemetry.h"
+#include "Engine/ZSCI/ZydaParameters.h"
+#include "Engine/ZSSE/DynamicFilters.h"
+#include "Engine/ZSSE/SpectralEngine.h"
+#include "Engine/ZTPE/EventTracker.h"
+
+#include <array>
+
+namespace zygote::dsp
+{
+/** Block summary for the GUI (plain data, filled by every process() call). */
+struct ZydaMeters
+{
+    float grSDb = 0.0f, grShDb = 0.0f, grStage2Db = 0.0f, grBroadbandDb = 0.0f, grTotalDb = 0.0f; // block maxima
+    float sibilanceProbability = 0.0f, confidence = 0.0f;
+    bool eventActive = false;
+    int eventPhase = 0;
+    float eventPeakHz = 0.0f, cutHzS = 0.0f, cutHzSh = 0.0f, splitHz = 4500.0f;
+    std::array<float, kNumEventClasses> classes {};
+    float cSib = 0.0f, cFric = 0.0f, cTrans = 0.0f, cHarm = 0.0f, cIntell = 1.0f, guardCost = 0.0f;
+    float inputPeakDb = -120.0f, outputPeakDb = -120.0f, inputRmsDb = -120.0f, outputRmsDb = -120.0f, removedRmsDb = -120.0f;
+    float outputCorrelation = 1.0f;
+    float voiceDb = -120.0f, centroidHz = 0.0f, flatness = 0.0f, contrastDb = 0.0f, periodicity = 0.0f, zcrHz = 0.0f;
+    float typicalSPeakHz = 0.0f, typicalShPeakHz = 0.0f, typicalRelDb = 0.0f, profileEvents = 0.0f;
+    bool learning = false;
+    float learnProgress = 0.0f;
+    int latencySamples = 0;
+    int processing = 0;           // effective Processing
+    bool spectralActive = false, linearPhaseActive = false, spectralUnavailable = false;
+    float autoGainDb = 0.0f;
+    int blockSamples = 0;
+};
+
+/** ZSCI - ZYGOTE Sibilance Coordination Intelligence: the complete ZYDA engine
+    (docs/architecture/zyda_architecture.md). Owns the analysis channels (ZSCE features and
+    classifier, ZTPE events, ZCFM, ZDCE demands), the processing lanes (ZLPE shaping, ZSSE/ZRPE
+    IIR or STFT processing), stereo linking, sidechain, listening tools, profile and telemetry.
+    prepare() allocates; process() is real-time safe (no allocation, no locks, no I/O). */
+class ZydaProcessor
+{
+public:
+    static constexpr int kMaxChannels = 2;
+
+    void prepare (double sampleRate, int maxBlockSize, int numChannels);
+    void reset() noexcept;
+
+    /** Takes effect at the next process() call (audio thread). */
+    void setParameters (const ZydaParameters& p) noexcept;
+
+    /** In-place processing. sidechain may be null (internal detection). */
+    void process (float* const* channels, int numChannels, int numSamples,
+                  const float* const* sidechain = nullptr, int numSidechainChannels = 0) noexcept;
+
+    /** Latency (samples) of the current settings, as reported to the host. */
+    [[nodiscard]] int latencySamples() const noexcept { return config.latency; }
+    /** Latency of any settings at any rate (pure function: the plugin uses it to report). */
+    [[nodiscard]] static int latencyFor (const ZydaParameters& p, double sampleRate) noexcept;
+
+    /** Sibilance Profile learning: analyses `seconds` of voice, then freezes the Custom profile. */
+    void startLearning (double seconds) noexcept;
+    void cancelLearning() noexcept;
+    [[nodiscard]] bool isLearning() const noexcept { return learning; }
+    [[nodiscard]] bool hasCustomProfile() const noexcept { return customValid; }
+    /** Learned Custom values (for saving with the session) and their restore. */
+    struct CustomProfile { double sPeakHz = 6500.0, shPeakHz = 3500.0, typicalRelDb = -8.0, riseMs = 15.0, durationMs = 120.0; };
+    [[nodiscard]] CustomProfile customProfile() const noexcept { return custom; }
+    void setCustomProfile (const CustomProfile& c) noexcept { custom = c; customValid = true; }
+
+    /** Telemetry for the offline harness: rows of kTelNumColumns floats, one every `decimation`
+        samples, written until maxRows. Pass nullptr to disable. */
+    void setTelemetry (float* data, int maxRows, int decimation) noexcept;
+    [[nodiscard]] int telemetryRows() const noexcept { return telRows; }
+
+    [[nodiscard]] const ZydaMeters& meters() const noexcept { return blockMeters; }
+    [[nodiscard]] double sampleRate() const noexcept { return fs; }
+
+private:
+    struct Analysis
+    {
+        FeatureExtractor features;
+        SibilanceClassifier classifier;
+        EventTracker tracker;
+        ConsonantFidelityMatrix zcfm;
+        DynamicControl dynamics;
+        Svf scLowCut, scHighCut;
+        ClassProbabilities probs {};
+        RegionDemands demands;
+        double target = 0.0;       // sibilant target probability after Sensitivity / Selectivity
+        double hfSignal = 0.0;     // >= 2 kHz band signal (adaptive link coherence)
+        DelayLine detectorDelay;   // detection listen, aligned with the output
+    };
+
+    struct Lane
+    {
+        DelayLine audioDelay, preDelay;
+        DelayLine peakDelay, transDelay, presenceDelay, severityDelay;
+        GainShaper shapeS, shapeSh, shapeStage2, shapeBroadband, shapeReqS, shapeReqSh;
+        DynamicBandCut cutS, cutSh, cutStage2;
+        DynamicSplit split;
+        Svf probeIn, probeOut;
+        SpectralEngine stftHq, stftUltra;
+        // control-rate inputs of the lane (held between control steps)
+        double demandS = 0.0, demandSh = 0.0, demandStage2 = 0.0, demandBroadband = 0.0;
+        double requestS = 0.0, requestSh = 0.0;
+        double peakHz = 6000.0, trans = 0.0, presence = 0.0, severity = 0.0;
+        double releaseScale = 1.0;
+        double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
+    };
+
+    /** Everything derived from the parameters (audio thread copy). */
+    struct Config
+    {
+        ZydaParameters p;
+        ModeStrategy strategy;
+        Processing processing = Processing::Hybrid;
+        bool spectral = false, linearPhase = false, spectralUnavailable = false, ultra = false;
+        int lookahead = 0;        // shaper lookahead (samples)
+        int extra = 0;            // pre-delay in front of the STFT
+        int latency = 0;
+        int fftSize = 512;
+        int holdSamples = 0;
+        int rampSamples = 0;
+        bool autoLookahead = false;
+        EventTracker::Config tracker;
+        DynamicControl::Config dynamics;
+        double attackS = 0.001, releaseS = 0.04;
+        double sensitivityBias = 0.0, selectivity = 0.5;
+        double transientGate = 0.6;
+        double characterQScale = 1.0, splitShelfOct = 1.0;
+        double broadbandAssist = 0.0;
+        double floorGain = 0.03;
+        double harmonicProtection = 0.6;
+        double vocalCharacter = 0.0;
+        double sPrior = 6500.0, shPrior = 3500.0, relPrior = -8.0, risePrior = 15.0;
+        double profileThresholdOffset = 0.0;
+        double outputGain = 1.0, mix = 1.0;
+    };
+
+    void applyConfig (const ZydaParameters& p) noexcept;
+    void controlStep() noexcept;
+    void configureShapers (Lane& lane) noexcept;
+    double processLane (Lane& lane, double x, double dryAligned, double& probeIn, double& probeOut) noexcept;
+    void writeTelemetry (double input, double output) noexcept;
+    void updateProfileDerived() noexcept;
+
+    double fs = 48000.0;
+    int channels = 2, maxBlock = 512;
+    int numAnalyses = 1, numLanes = 1;
+    std::array<Analysis, kMaxChannels> analyses;
+    std::array<Lane, kMaxChannels> lanes;
+    std::array<DelayLine, kMaxChannels> dryDelay;
+    Config config;
+    ZydaParameters pending;
+    bool pendingValid = false;
+    bool prepared = false;
+
+    // declick when the topology or latency changes
+    double switchGain = 1.0, switchStep = 0.0;
+    bool switching = false;
+    ZydaParameters switchTarget;
+
+    // profile
+    SibilanceProfile profile, learnProfile;
+    bool learning = false, customValid = false;
+    double learnRemaining = 0.0, learnTotal = 1.0;
+    CustomProfile custom;
+    double splitHz = 4500.0, typicalS = 6500.0, typicalSh = 3500.0, typicalRel = -8.0, typicalRise = 15.0;
+    double sharedVoice = kFloorDb;
+
+    // adaptive link coherence (on the >= 2 kHz band signals of the two analyses)
+    double coLR = 0.0, coLL = 0.0, coRR = 0.0, aCoherence = 0.0, coherence = 1.0;
+
+    // auto gain
+    double pDry = 0.0, pOut = 0.0, aLoud = 0.0, autoGainDb = 0.0, aAutoGain = 0.0;
+
+    // telemetry
+    float* telData = nullptr;
+    int telMax = 0, telDecimation = 64, telRows = 0, telCounter = 0;
+
+    // meters
+    ZydaMeters blockMeters;
+    double corrXY = 0.0, corrXX = 0.0, corrYY = 0.0;
+};
+
+} // namespace zygote::dsp
