@@ -18,7 +18,9 @@ namespace zygote::dsp
       harmonic map  H(k) = S(prominence_k; 8, 14) for local maxima (k +- 2) whose level exceeds
                     the dB mean of k +- 6 bins, kept only if a peak was within +-1 bin in the
                     previous frame (harmonics persist, noise peaks rarely do: for Rayleigh-
-                    distributed noise magnitudes a +9 dB excursion has a probability of ~0.4 %)
+                    distributed noise magnitudes an excursion 9 dB above the median has a
+                    probability of ~0.4 %, about 1 % above the dB mean used here; with 75 %
+                    overlap consecutive frames are correlated, so persistence is a heuristic)
       region mask   m_r(f) = 1 - (1 - g_r) w_r(f),  w_r a raised-cosine window in log2 f around
                     the region centre (width in octaves)
       bin gain      g(k) = max(prod_r m_r(f_k), floor) + (1 - ...) * protection * H(k)
@@ -27,11 +29,16 @@ namespace zygote::dsp
 class SpectralEngine
 {
 public:
+    /** Bell: raised-cosine window in log2 f (centre, full width in octaves). Flat: every bin.
+        HighShelf: 0 below the edge (centreHz), raised-cosine rise over widthOct, 1 above. */
+    enum class Shape { Bell, Flat, HighShelf };
+
     struct Band
     {
-        double gain = 1.0;      // linear gain at the centre
+        double gain = 1.0;      // linear gain at the centre (or above the edge)
         double centreHz = 6000.0;
-        double widthOct = 1.0;  // full width of the raised-cosine window, octaves
+        double widthOct = 1.0;
+        Shape shape = Shape::Bell;
     };
 
     struct Mask
@@ -143,8 +150,17 @@ private:
             for (int b = 0; b < mask.numBands; ++b)
             {
                 const Band& band = mask.bands[b];
-                const double d = std::abs (std::log2 (f / band.centreHz)) / std::max (band.widthOct * 0.5, 1.0e-3);
-                const double w = d < 1.0 ? 0.5 * (1.0 + std::cos (kPi * d)) : 0.0;
+                double w = 1.0;
+                if (band.shape == Shape::Bell)
+                {
+                    const double d = std::abs (std::log2 (f / band.centreHz)) / std::max (band.widthOct * 0.5, 1.0e-3);
+                    w = d < 1.0 ? 0.5 * (1.0 + std::cos (kPi * d)) : 0.0;
+                }
+                else if (band.shape == Shape::HighShelf)
+                {
+                    const double t = std::log2 (f / band.centreHz) / std::max (band.widthOct, 1.0e-3) + 0.5;
+                    w = t <= 0.0 ? 0.0 : t >= 1.0 ? 1.0 : 0.5 * (1.0 - std::cos (kPi * t));
+                }
                 g *= 1.0 - (1.0 - band.gain) * w;
             }
             g = std::max (g, mask.floorGain);

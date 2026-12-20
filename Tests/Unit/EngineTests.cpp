@@ -91,13 +91,40 @@ TEST_CASE ("ZLPE: a lookahead demand is reached exactly when the event reaches t
     const int onset = 1000;
     std::vector<double> out (3000);
     for (int n = 0; n < 3000; ++n)
-        out[(std::size_t) n] = shaper.process (n >= onset ? 10.0 : 0.0);
+        out[(std::size_t) n] = shaper.process (n >= onset ? 10.0 : 0.0, 1.0);
     INFO ("lookahead " << lookahead);
     // Full value exactly at onset + lookahead, nothing before onset + lookahead - ramp.
     REQUIRE (std::abs (out[(std::size_t) (onset + lookahead)] - 10.0) < 1.0e-9);
     REQUIRE (out[(std::size_t) (onset + lookahead - ramp - 1)] < 1.0e-9);
     if (ramp > 1)
         REQUIRE (out[(std::size_t) (onset + lookahead - ramp / 2)] > 3.0);
+}
+
+TEST_CASE ("ZLPE: confidence reached later in the event counts from its first sample (event anticipation)", "[zlpe]")
+{
+    const double fs = 48000.0;
+    const int lookahead = 480, ramp = 48, onset = 2000;
+    GainShaper shaper;
+    shaper.prepare (fs, 2000, 100);
+    shaper.configure (lookahead, ramp, 0, 0.001, 0.05);
+    std::vector<double> out (4000);
+    for (int n = 0; n < 4000; ++n)
+    {
+        const double level = n >= onset ? 10.0 : 0.0;
+        // Confidence of a sibilant: low at the onset, full after 300 samples (6 ms) of evidence.
+        const double conf = n < onset ? 0.0 : (n < onset + 300 ? 0.35 : 1.0);
+        out[(std::size_t) n] = shaper.process (level, conf);
+    }
+    // The onset sample reaches the output at onset + lookahead with the full reduction.
+    REQUIRE (std::abs (out[(std::size_t) (onset + lookahead)] - 10.0) < 1.0e-9);
+    // Without lookahead the same event starts at 35 % of the reduction.
+    GainShaper causal;
+    causal.prepare (fs, 2000, 100);
+    causal.configure (0, 0, 0, 0.0, 0.05);
+    double atOnset = 0.0;
+    for (int n = 0; n <= onset; ++n)
+        atOnset = causal.process (n >= onset ? 10.0 : 0.0, n < onset ? 0.0 : 0.35);
+    REQUIRE (std::abs (atOnset - 3.5) < 1.0e-9);
 }
 
 TEST_CASE ("ZSSE: STFT path reconstructs the input delayed by exactly N samples", "[zsse][stft]")
@@ -155,6 +182,39 @@ TEST_CASE ("ZSSE: STFT band mask attenuates its band and leaves the rest", "[zss
     REQUIRE (std::abs (gainAt (8000.0) + 12.0) < 1.0);
     REQUIRE (std::abs (gainAt (1000.0)) < 0.1);
     REQUIRE (std::abs (gainAt (20000.0)) < 0.1);
+}
+
+TEST_CASE ("ZSSE: the dynamic split is a monotonic shelf: no boost anywhere", "[zsse]")
+{
+    const double fs = 48000.0;
+    for (const double gain : { 0.5, 0.1 })
+    {
+        double maxDb = -100.0, hiDb = 0.0;
+        for (const double hz : { 500.0, 1500.0, 2500.0, 3250.0, 3650.0, 4500.0, 8000.0, 16000.0 })
+        {
+            DynamicSplit split;
+            split.prepare (fs);
+            split.setFrequency (3250.0);
+            double in = 0.0, out = 0.0;
+            for (int i = 0; i < 48000; ++i)
+            {
+                const double x = 0.3 * std::sin (2.0 * kPi * hz * i / fs);
+                const double y = split.process (x, gain);
+                if (i > 9600)
+                {
+                    in += x * x;
+                    out += y * y;
+                }
+            }
+            const double db = 10.0 * std::log10 (out / in);
+            maxDb = std::max (maxDb, db);
+            if (hz == 16000.0)
+                hiDb = db;
+        }
+        INFO ("gain " << gain);
+        REQUIRE (maxDb < 0.05);                                          // never boosts
+        REQUIRE (std::abs (hiDb - 20.0 * std::log10 (gain)) < 0.5);       // full depth up high
+    }
 }
 
 TEST_CASE ("ZSSE: dynamic cut and split are bit-exact at unity gain and exact at the centre", "[zsse]")

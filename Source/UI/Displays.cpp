@@ -428,7 +428,7 @@ void FeaturePanel::paint (juce::Graphics& g)
     line ("PROCESSING", proc);
     line ("LATENCY", juce::String (meters.latencySamples) + " smp, " + juce::String (1000.0 * meters.latencySamples / fs, 2) + " ms, "
                          + (meters.linearPhaseActive ? "linear ph." : "min. phase"));
-    line ("CPU", juce::String (cpu * 100.0, 1) + " %");
+    line ("CPU", juce::String (cpu * 100.0, 1) + " %   STEREO CORR. " + juce::String (meters.outputCorrelation, 2));
     line ("PROFILE", juce::String (meters.typicalSPeakHz / 1000.0f, 1) + " / " + juce::String (meters.typicalShPeakHz / 1000.0f, 1)
                          + " kHz, " + juce::String (juce::roundToInt (meters.typicalRelDb)) + " dB, " + juce::String ((int) meters.profileEvents) + " events");
     if (meters.learning || meters.learnProgress > 0.0f)

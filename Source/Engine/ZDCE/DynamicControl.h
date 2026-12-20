@@ -24,7 +24,9 @@ namespace zygote::dsp
     return 2.0 * overDb > kneeDb ? slope * overDb : 0.0;
 }
 
-/** Reduction demands of one analysis channel (dB, >= 0), before temporal shaping. */
+/** Level requests of one analysis channel (dB, >= 0): what each region needs if the current frame
+    is sibilance, already guarded by ZIG. The event confidence is applied by ZLPE, which can look
+    ahead into the event (docs/architecture/lookahead_engine.md). */
 struct RegionDemands
 {
     double s = 0.0;           // high sibilant region (/s z/)
@@ -33,14 +35,14 @@ struct RegionDemands
     double broadband = 0.0;   // for full-band processing
     double sRelDb = kFloorDb; // region levels re the voice (dB)
     double shRelDb = kFloorDb;
-    double severity = 0.0;    // 0 = typical sibilant of this voice, 1 = 6 dB above typical
-    IntelligibilityGuard::Result guardS, guardSh;
-    double requestS = 0.0, requestSh = 0.0; // demands before the guard (for the "Preserved" monitor)
+    double severity = 0.0;    // 0 at or below the typical sibilant of this voice, 1 at 6 dB above
+    IntelligibilityGuard::Result guardS, guardSh, guardStage2;
+    double requestS = 0.0, requestSh = 0.0; // requests before the guard (for the "Preserved" monitor)
 };
 
-/** ZDCE - Dynamic Control Engine: how much, in which region, with which confidence
-    (docs/mathematics/dsp_formulation.md, section 6). Runs at the control rate on the features of
-    one analysis channel. Temporal shaping (attack, release, hold, lookahead) is done by ZLPE. */
+/** ZDCE - Dynamic Control Engine: how much, in which region (docs/mathematics/dsp_formulation.md,
+    section 6). Runs at the control rate on the features of one analysis channel. The event
+    confidence and the temporal shaping (attack, release, hold, lookahead) are applied by ZLPE. */
 class DynamicControl
 {
 public:
@@ -73,11 +75,18 @@ public:
         sTo = std::max (sFrom + 1, std::min (bank.size(), bank.firstBandAtOrAbove (highHz * 1.12)));
     }
 
+    /** Voice level used when no voiced frame has been seen yet (same fallback as the features). */
+    static double voiceReference (const SibilanceFeatures& f, double voiceDb) noexcept
+    {
+        return voiceDb > kFloorDb + 1.0 ? voiceDb : f.levelDb;
+    }
+
     /** voiceDb: the voice level the relative threshold and the natural level refer to (the
-        channel's own, or a level shared by linked channels). */
-    RegionDemands compute (const SibilanceFeatures& f, const ClassProbabilities& p, double eventConfidence,
-                           double eventPeakHz, const ConsonantVector& c, const AnalysisFilterbank& bank,
-                           double typicalRelDb, double voiceDb, const Config& cfg) const noexcept
+        channel's own, or a level shared by linked channels). typicalRelDb: median event peak of
+        the high band re the voice (sibilance profile). */
+    RegionDemands compute (const SibilanceFeatures& f, const ClassProbabilities& p, double eventPeakHz,
+                           const ConsonantVector& c, const AnalysisFilterbank& bank, double typicalRelDb,
+                           double voiceDb, const Config& cfg) const noexcept
     {
         RegionDemands d;
         double s = 0.0, sh = 0.0;
@@ -86,7 +95,7 @@ public:
         for (int b = sFrom; b < sTo; ++b)
             s += bank.bandPower (b);
 
-        const double voice = voiceDb > kFloorDb + 1.0 ? voiceDb : std::max (f.levelDb, f.hfFloorDb + 20.0);
+        const double voice = voiceReference (f, voiceDb);
         const double reference = cfg.relative ? voice : 0.0;
         d.sRelDb = powerToDb (s) - voice;
         d.shRelDb = powerToDb (sh) - voice;
@@ -99,17 +108,17 @@ public:
         double grS = softKneeReduction (sLevel - tS, cfg.ratio, cfg.kneeDb);
         double grSh = softKneeReduction (shLevel - tSh, cfg.ratio, cfg.kneeDb);
 
-        // Adaptive Reduction: typical sibilants of this voice are spared, outliers are not.
-        const double peakRel = std::max (d.sRelDb, d.shRelDb);
-        d.severity = smoothstep (peakRel - typicalRelDb, -3.0, 6.0);
+        // Adaptive Reduction: typical sibilants of this voice are spared, outliers are not. The
+        // high-band level re the voice is the same measure as the profile's event peaks.
+        d.severity = smoothstep ((f.hfDb - voice) - typicalRelDb, 0.0, 6.0);
         const double adapt = 1.0 - clamp01 (cfg.adaptiveReduction) * (1.0 - d.severity);
         grS *= adapt;
         grSh *= adapt;
 
         // Which region the event lives in (spectral peak re the split frequency).
         const double shareS = smoothstep (std::log2 (std::max (eventPeakHz, 100.0) / cfg.splitHz), -0.3, 0.3);
-        d.requestS = grS * eventConfidence * (0.25 + 0.75 * shareS);
-        d.requestSh = grSh * eventConfidence * (0.25 + 0.75 * (1.0 - shareS));
+        d.requestS = grS * (0.25 + 0.75 * shareS);
+        d.requestSh = grSh * (0.25 + 0.75 * (1.0 - shareS));
 
         // ZIG: guarded reductions; the natural headroom is measured on the region itself.
         d.guardS = IntelligibilityGuard::solve (d.requestS, d.sRelDb - cfg.naturalDb, c, cfg.weights);
@@ -122,11 +131,16 @@ public:
 
         if (cfg.stage2)
         {
-            const double region = shareS >= 0.5 ? sLevel - d.s : shLevel - d.sh;
-            const double over = region - ((shareS >= 0.5 ? tS : tSh) + cfg.stage2OffsetDb);
-            d.stage2 = std::min (softKneeReduction (over, 8.0, 3.0) * eventConfidence * vowelGuard, cfg.stage2RangeDb);
+            // Residual of the dominant region after stage 1, against a threshold above the main one;
+            // guarded like stage 1 (natural headroom of what is left).
+            const bool sDominant = shareS >= 0.5;
+            const double residual = (sDominant ? sLevel - d.s : shLevel - d.sh);
+            const double over = residual - ((sDominant ? tS : tSh) + cfg.stage2OffsetDb);
+            const double request = softKneeReduction (over, 8.0, 3.0) * vowelGuard;
+            const double headroom = (sDominant ? d.sRelDb - d.s : d.shRelDb - d.sh) - cfg.naturalDb;
+            d.guardStage2 = IntelligibilityGuard::solve (request, headroom, c, cfg.weights);
             const double primary = std::max (d.s, d.sh);
-            d.stage2 = std::clamp (std::min (d.stage2, cfg.maxReductionDb - primary), 0.0, cfg.stage2RangeDb);
+            d.stage2 = std::clamp (std::min (d.guardStage2.reductionDb, cfg.maxReductionDb - primary), 0.0, cfg.stage2RangeDb);
         }
         d.broadband = std::min (std::max (d.s, d.sh), cfg.rangeDb);
         return d;

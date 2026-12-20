@@ -115,7 +115,7 @@ private:
         // control-rate inputs of the lane (held between control steps)
         double demandS = 0.0, demandSh = 0.0, demandStage2 = 0.0, demandBroadband = 0.0;
         double requestS = 0.0, requestSh = 0.0;
-        double peakHz = 6000.0, trans = 0.0, presence = 0.0, severity = 0.0;
+        double peakHz = 6000.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0;
         double releaseScale = 1.0;
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
     };

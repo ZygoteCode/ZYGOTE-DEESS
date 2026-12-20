@@ -1,5 +1,6 @@
 """Python replica of the classifier input transform (Source/Engine/ZSCE/SibilanceClassifier.h,
-classifierInput()). Any change there must be mirrored here; tests compare the two."""
+classifierInput()). Any change there must be mirrored here (the fit uses the C++ telemetry,
+so a mismatch would only affect the rules comparison in fit_classifier.py)."""
 from __future__ import annotations
 
 import numpy as np

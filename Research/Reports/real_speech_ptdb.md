@@ -12,7 +12,7 @@ Sibilanti trovate dall'etichettatore / attese: 84 / 100 (40 file).
 
 Eventi ZTPE (modo Intelligent Hybrid, Balanced): sibilanti etichettate rilevate 69/84 (82 %); segmenti di altra frizione che hanno acceso un evento 52/260 (20 %).
 
-Riduzione applicata (S + SH, dB, media): sibilanti 6.60, altra frizione 1.22, sonoro 0.588.
+Riduzione applicata (S + SH, dB, media): sibilanti 6.26, altra frizione 1.13, sonoro 0.533.
 
 Eventi ZTPE > 20 ms per frase, tutti: SA1 6.80, SA2 2.75.
 Conteggio per frase (eventi ZTPE > 20 ms con confidenza > 0,5 contro sibilanti attese: SA1 4, SA2 1), 40 file: esatto in 48 %, entro +-1 in 70 %; differenza media +0.70 (positiva = eventi in più). SA1: 4.95 eventi in media; SA2: 1.45.

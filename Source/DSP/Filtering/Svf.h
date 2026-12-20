@@ -95,4 +95,44 @@ private:
     double ic1 = 0.0, ic2 = 0.0;
 };
 
+/** High shelf on the trapezoidal SVF (A. Simper's shelving form):
+        A = 10^(dB/40),  g = tan(pi f / fs) * sqrt(A),  k = 1/Q
+        y = A^2 x + k (1 - A) A bp + (1 - A^2) lp
+    Unity gain at DC, A^2 (= dB) at high frequencies, monotonic transition with Q = 1/sqrt(2)
+    (no boost anywhere when dB < 0). At 0 dB, m0 = 1 and m1 = m2 = 0: the output equals the input
+    exactly. Modulation-safe (TPT), so the gain may change every sample. */
+class HighShelf
+{
+public:
+    void setParameters (double cutoffHz, double q, double gainDb, double sampleRate) noexcept
+    {
+        const double A = std::pow (10.0, gainDb / 40.0);
+        const double f = std::clamp (cutoffHz, 1.0, 0.49 * sampleRate);
+        g  = std::tan (kPi * f / sampleRate) * std::sqrt (A);
+        k  = 1.0 / std::max (q, 1.0e-3);
+        a1 = 1.0 / (1.0 + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
+        m0 = A * A;
+        m1 = k * (1.0 - A) * A;
+        m2 = 1.0 - A * A;
+    }
+
+    void reset() noexcept { ic1 = ic2 = 0.0; }
+
+    double process (double v0) noexcept
+    {
+        const double v3 = v0 - ic2;
+        const double v1 = a1 * ic1 + a2 * v3;
+        const double v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.0 * v1 - ic1;
+        ic2 = 2.0 * v2 - ic2;
+        return m0 * v0 + m1 * v1 + m2 * v2;
+    }
+
+private:
+    double g = 0.0, k = 1.0, a1 = 0.0, a2 = 0.0, a3 = 0.0, m0 = 1.0, m1 = 0.0, m2 = 0.0;
+    double ic1 = 0.0, ic2 = 0.0;
+};
+
 } // namespace zygote::dsp

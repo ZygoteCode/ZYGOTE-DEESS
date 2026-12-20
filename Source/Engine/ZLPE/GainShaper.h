@@ -6,20 +6,28 @@
 
 namespace zygote::dsp
 {
-/** ZLPE - temporal shaping of one reduction demand (dB) so that it is aligned with the audio
-    delayed by the lookahead L (docs/architecture/lookahead_engine.md).
+/** ZLPE - temporal shaping of one reduction request so that it is aligned with the audio delayed
+    by the lookahead L (docs/architecture/lookahead_engine.md).
 
-        hold      running maximum over the hold time
-        L > 0     ramp of A samples (running max + moving average, ZYGOTE COMP's HoldAverage),
-                  then a delay of L - A samples: a demand that appears in the sidechain at n0 is
-                  reached in full exactly at n0 + L, when the event reaches the output, after a
-                  linear ramp that starts A samples earlier. A = min(L, attack) - or, in Auto
-                  mode, an adaptive length (the reported latency stays L).
-        L = 0     one-pole attack (causal; the onset of an event is partly missed, by design)
-        release   one-pole on falling demands, time scaled per sample (adaptive release)
+    The request is split into a LEVEL part l[n] (dB the region needs if the frame is sibilance,
+    already guarded by ZIG) and an event CONFIDENCE c[n] in [0, 1] (ZTPE). With lookahead the two
+    are combined so that the confidence known up to L - A samples later counts for the whole event
+    from its first sample ("event anticipation"):
 
-    Only information already in the buffer is used: lookahead is a delay, not a prediction.
-    O(1) per sample, no allocation after prepare(). */
+        p[n]   = l[n - (L - A)] * max_{0 <= i <= L - A} c[n - i]   (l of sample s = n - L + A,
+                                                                    c over [s, s + L - A])
+        ramp   HoldAverage over A + 1 samples (running max + moving average): for a request that
+               appears at sample s0, the reduction is reached in full exactly when s0 reaches the
+               output, after a linear ramp over the A samples before it, and released only after
+        hold   running maximum over the hold time, before the ramp
+        L = 0  p[n] = l[n] c[n] and a one-pole attack (causal; the onset is partly missed by design)
+        release one-pole on falling requests, time scaled per sample (adaptive release)
+
+    A = min(L, attack), or an adaptive length in Auto mode (the reported latency stays L). Only
+    samples already in the buffer are used: lookahead is a delay, not a prediction. O(1) per
+    sample, no allocation after prepare(). (The first version shaped the product l * c and saw
+    only A samples ahead: with the default 1 ms attack and 5 ms lookahead an event onset was
+    reduced by about a third of the steady-state value.) */
 class GainShaper
 {
 public:
@@ -28,7 +36,8 @@ public:
         fs = sampleRate;
         hold.prepare (std::max (1, maxHoldSamples));
         ramp.prepare (std::max (1, maxLookaheadSamples));
-        delay.prepare (std::max (1, maxLookaheadSamples));
+        levelDelay.prepare (std::max (1, maxLookaheadSamples));
+        confidenceMax.prepare (std::max (1, maxLookaheadSamples));
         reset();
     }
 
@@ -36,46 +45,52 @@ public:
     {
         hold.reset();
         ramp.reset();
-        delay.reset();
+        levelDelay.reset();
+        confidenceMax.reset();
         state = 0.0;
     }
 
     /** lookahead L and ramp A in samples (A <= L), hold in samples, times in seconds. */
     void configure (int lookaheadSamples, int rampSamples, int holdSamples, double attackSeconds, double releaseSeconds) noexcept
     {
-        lookahead = std::clamp (lookaheadSamples, 0, delay.capacity());
+        lookahead = std::clamp (lookaheadSamples, 0, levelDelay.capacity());
         rampLength = std::clamp (rampSamples, 0, lookahead);
         hold.setWindow (std::max (0, holdSamples));
         ramp.setWindow (rampLength);
+        confidenceMax.setWindow (lookahead - rampLength);
         baseAttack = std::max (attackSeconds, 0.0);
-        aAttack = onePoleCoefficient (baseAttack, fs);
+        aAttack = onePoleCoefficient (baseAttack * attackScale, fs);
         baseRelease = std::max (releaseSeconds, 0.0005);
     }
 
     /** Adaptive attack (no-lookahead path only): scales the attack time; call at control rate. */
     void setAttackScale (double scale) noexcept
     {
-        aAttack = onePoleCoefficient (baseAttack * std::clamp (scale, 0.05, 4.0), fs);
+        attackScale = std::clamp (scale, 0.05, 4.0);
+        aAttack = onePoleCoefficient (baseAttack * attackScale, fs);
     }
 
     [[nodiscard]] int lookaheadSamples() const noexcept { return lookahead; }
 
-    /** demandDb: request at the current sidechain sample. releaseScale multiplies the release
-        time (adaptive release). Returns the reduction for the output sample (dB). */
-    double process (double demandDb, double releaseScale = 1.0) noexcept
+    /** levelDb: guarded request of the current sidechain sample if it were sibilance;
+        confidence: event confidence of that sample. Returns the reduction for the output sample (dB). */
+    double process (double levelDb, double confidence, double releaseScale = 1.0) noexcept
     {
-        double v = hold.process (std::max (0.0, demandDb));
+        double v;
         if (lookahead > 0)
         {
-            v = ramp.process (v);
-            delay.push (v);
-            v = delay.read (lookahead - rampLength);
+            levelDelay.push (std::max (0.0, levelDb));
+            const double c = confidenceMax.process (clamp01 (confidence));
+            v = levelDelay.read (lookahead - rampLength) * c;
+            v = ramp.process (hold.process (v));
             if (v > state)
-                state = v; // the ramp already is the attack
+                state = v; // the ramp is the attack
         }
-        else if (v > state)
+        else
         {
-            state = v + aAttack * (state - v);
+            v = hold.process (std::max (0.0, levelDb) * clamp01 (confidence));
+            if (v > state)
+                state = v + aAttack * (state - v);
         }
         if (v < state)
         {
@@ -89,11 +104,11 @@ public:
 
 private:
     double fs = 48000.0;
-    SlidingMax hold;
+    SlidingMax hold, confidenceMax;
     HoldAverage ramp;
-    DelayLine delay;
+    DelayLine levelDelay;
     int lookahead = 0, rampLength = 0;
-    double aAttack = 0.0, baseAttack = 0.001, baseRelease = 0.04;
+    double aAttack = 0.0, baseAttack = 0.001, baseRelease = 0.04, attackScale = 1.0;
     double state = 0.0;
 };
 

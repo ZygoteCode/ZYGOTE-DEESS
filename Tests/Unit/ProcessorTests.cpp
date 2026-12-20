@@ -229,7 +229,9 @@ TEST_CASE ("De-essing: sibilant bursts are reduced, vowels and weak /f/ much les
     };
     const double sib = segmentGainDb (0.33, 0.42, 2.0);
     const double vowel = segmentGainDb (0.02, 0.28, 2.0);
-    INFO ("sibilant " << sib << " dB, vowel " << vowel << " dB");
+    const double fric = segmentGainDb (0.47, 0.53, 2.0); // /f/ bursts (every other cycle) and pauses
+    INFO ("sibilant " << sib << " dB, vowel " << vowel << " dB, /f/ " << fric << " dB");
     REQUIRE (sib < -2.0);
     REQUIRE (vowel > -0.5);
+    REQUIRE (fric > -0.5);
 }

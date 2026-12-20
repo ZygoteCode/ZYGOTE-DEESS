@@ -50,46 +50,60 @@ private:
     double lastBand = 0.0;
 };
 
-/** Split-band attenuation: y = x - (1 - g) * HP4(x; fc), HP4 = two cascaded TPT SVF high-passes
-    (Butterworth, 24 dB/oct). Complementary by construction: g = 1 gives y == x exactly; g < 1 is
-    a dynamic high shelf whose phase is that of the minimum-phase high-pass - no crossover sum,
-    so no notch at the split frequency. */
+/** Split-band attenuation as a dynamic high shelf (TPT SVF shelf, Q = 1/sqrt(2)): unity below the
+    split frequency, gain g above it, monotonic in between, so it never boosts. With g = 1 the
+    output equals the input exactly. (The first version subtracted a 4th-order high-pass,
+    y = x - (1 - g) HP4(x); the high-pass is 180 degrees out of phase at its cutoff, so the
+    subtraction boosted the split region: +2.6 dB at the split for a -6 dB request. Found while
+    documenting the code.) Coefficients are recomputed when the gain moves by more than 0.01 dB. */
 class DynamicSplit
 {
 public:
     void prepare (double sampleRate) noexcept
     {
         fs = sampleRate;
-        setFrequency (4000.0);
+        cutoff = 4000.0;
+        currentDb = 0.0;
+        shelf.setParameters (cutoff, 0.70710678, 0.0, fs);
         reset();
     }
 
     void reset() noexcept
     {
-        a.reset();
-        b.reset();
+        shelf.reset();
         lastHigh = 0.0;
     }
 
     void setFrequency (double hz) noexcept
     {
-        cutoff = std::clamp (hz, 500.0, 0.45 * fs);
-        a.setParameters (cutoff, 0.5411961, fs);   // 4th-order Butterworth pole pairs
-        b.setParameters (cutoff, 1.3065630, fs);
+        const double f = std::clamp (hz, 500.0, 0.45 * fs);
+        if (std::abs (f - cutoff) > 0.002 * cutoff)
+        {
+            cutoff = f;
+            shelf.setParameters (cutoff, 0.70710678, currentDb, fs);
+        }
     }
 
     double process (double x, double gain) noexcept
     {
-        lastHigh = b.process (a.process (x).hp).hp;
-        return x - (1.0 - gain) * lastHigh;
+        const double db = gain >= 1.0 ? 0.0 : 20.0 * std::log10 (std::max (gain, 1.0e-6));
+        if (std::abs (db - currentDb) > 0.01 || (db == 0.0 && currentDb != 0.0))
+        {
+            currentDb = db;
+            shelf.setParameters (cutoff, 0.70710678, currentDb, fs);
+        }
+        const double y = shelf.process (x);
+        lastHigh = x - y;
+        return y;
     }
 
+    /** Removed component of the last sample (x - y). */
     [[nodiscard]] double high() const noexcept { return lastHigh; }
     [[nodiscard]] double frequency() const noexcept { return cutoff; }
 
 private:
-    double fs = 48000.0, cutoff = 4000.0;
-    Svf a, b;
+    double fs = 48000.0, cutoff = 4000.0, currentDb = 0.0;
+    HighShelf shelf;
     double lastHigh = 0.0;
 };
 

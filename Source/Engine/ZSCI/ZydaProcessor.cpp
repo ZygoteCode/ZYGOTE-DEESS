@@ -1,5 +1,7 @@
 #include "Engine/ZSCI/ZydaProcessor.h"
 
+#include "Engine/ZSCI/ParameterSpecs.h"
+
 #include <cmath>
 
 namespace zygote::dsp
@@ -36,6 +38,20 @@ int lookaheadSamplesFor (const ZydaParameters& p, double fs) noexcept
 {
     const double ms = std::min (lookaheadMilliseconds (p.lookahead, p.lookaheadCustomMs), maxLookaheadMilliseconds (p.performance));
     return (int) std::lround (std::max (0.0, ms) * 1.0e-3 * fs);
+}
+
+bool parametersDiffer (const ZydaParameters& a, const ZydaParameters& b) noexcept
+{
+    for (const auto& spec : parameterSpecs())
+        if (spec.read (a) != spec.read (b))
+            return true;
+    return false;
+}
+
+double safeSplit (double split, double lowHz, double highHz) noexcept
+{
+    const double lo = lowHz * 1.1;
+    return std::clamp (split, lo, std::max (lo, highHz * 0.8));
 }
 
 double bandwidthOctaves (double q) noexcept
@@ -182,6 +198,8 @@ void ZydaProcessor::setTelemetry (float* data, int maxRows, int decimation) noex
 void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
 {
     Config& c = config;
+    const bool wasAuto = c.autoLookahead;
+    const int previousLookahead = c.lookahead, previousRamp = c.rampSamples;
     c.p = p;
     c.strategy = strategyFor (p.mode);
     const ModeStrategy& s = c.strategy;
@@ -270,13 +288,15 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     d.stage2RangeDb = std::max (0.0, p.stage2RangeDb);
     d.lowHz = std::clamp (std::min (p.freqLowHz, p.freqHighHz * 0.8), 1000.0, 12000.0);
     d.highHz = std::clamp (std::max (p.freqHighHz, d.lowHz * 1.25), 2000.0, 20000.0);
-    d.splitHz = std::clamp (splitHz, d.lowHz * 1.1, d.highHz * 0.8);
+    d.splitHz = safeSplit (splitHz, d.lowHz, d.highHz);
 
     // ZLPE
     c.attackS = std::max (0.0, p.attackMs) * 1.0e-3;
     c.releaseS = std::max (0.5, p.releaseMs) * 1.0e-3 * s.releaseScale * releaseScale;
     c.holdSamples = (int) std::lround (std::clamp (p.holdMs, 0.0, 50.0) * 1.0e-3 * fs);
-    if (c.autoLookahead)
+    if (c.autoLookahead && wasAuto && c.lookahead == previousLookahead)
+        c.rampSamples = previousRamp; // the Auto ramp only changes while idle (updateProfileDerived)
+    else if (c.autoLookahead)
         c.rampSamples = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, c.lookahead);
     else
         c.rampSamples = std::min (c.lookahead, std::max (1, (int) std::lround (c.attackS * fs)));
@@ -343,7 +363,7 @@ void ZydaProcessor::updateProfileDerived() noexcept
     {
         splitHz = newSplit;
         auto& d = config.dynamics;
-        d.splitHz = std::clamp (splitHz, d.lowHz * 1.1, d.highHz * 0.8);
+        d.splitHz = safeSplit (splitHz, d.lowHz, d.highHz);
         for (auto& a : analyses)
             a.dynamics.configureBands (a.features.filterbank(), d.lowHz, d.splitHz, d.highHz);
     }
@@ -388,7 +408,7 @@ void ZydaProcessor::controlStep() noexcept
         trackerInput[kClassSibilant] = a.target;
         a.tracker.update (trackerInput, f, c.tracker);
         a.zcfm.update (probs, f);
-        if (a.tracker.justFinished())
+        if (ai == 0 && a.tracker.justFinished()) // one profile per voice: events of the first analysis
         {
             profile.addEvent (a.tracker.summary(), splitHz);
             if (learning)
@@ -405,8 +425,8 @@ void ZydaProcessor::controlStep() noexcept
     {
         Analysis& a = analyses[(std::size_t) ai];
         const double voice = (c.p.stereo == StereoMode::DualMono || numAnalyses == 1) ? a.features.current().voiceDb : sharedVoice;
-        a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.confidence(), a.tracker.eventPeakHz(),
-                                        a.zcfm.vector(), a.features.filterbank(), typicalRel, voice, c.dynamics);
+        a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.eventPeakHz(), a.zcfm.vector(),
+                                        a.features.filterbank(), typicalRel, voice, c.dynamics);
     }
 
     double link = 0.0;
@@ -440,6 +460,7 @@ void ZydaProcessor::controlStep() noexcept
         l.peakHz = lead.tracker.isActive() || lead.tracker.confidence() > 0.05 ? lead.tracker.eventPeakHz() : l.peakHz;
         l.trans = std::max (own.zcfm.vector().trans, link * other.zcfm.vector().trans);
         l.presence = std::max (own.tracker.confidence(), link * other.tracker.confidence());
+        l.confidence = l.presence;
         l.severity = std::max (dm.severity, link * dt.severity);
 
         // Adaptive release: faster into the next vowel, slower inside long sibilants.
@@ -465,9 +486,9 @@ void ZydaProcessor::controlStep() noexcept
 
         // Filter geometry follows the event peak aligned with the output.
         const double peakAligned = l.peakDelay.read (c.lookahead);
-        const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz;
-        const double centreS = std::clamp (peakAligned >= splitHz ? peakAligned : typicalS, lo, hi);
-        const double centreSh = std::clamp (peakAligned < splitHz ? peakAligned : typicalSh, lo, hi);
+        const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz, split = c.dynamics.splitHz;
+        const double centreS = std::clamp (peakAligned >= split ? peakAligned : typicalS, lo, hi);
+        const double centreSh = std::clamp (peakAligned < split ? peakAligned : typicalSh, lo, hi);
         const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
         l.cutS.setBand (centreS, qS);
         l.cutSh.setBand (centreSh, 0.8 * qS);
@@ -499,19 +520,19 @@ void ZydaProcessor::controlStep() noexcept
 double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double& probeInOut, double& probeOutOut) noexcept
 {
     const Config& c = config;
-    double grS = l.shapeS.process (l.demandS, l.releaseScale);
-    double grSh = l.shapeSh.process (l.demandSh, l.releaseScale);
-    double gr2 = l.shapeStage2.process (l.demandStage2, l.releaseScale);
-    double grBb = l.shapeBroadband.process (l.demandBroadband, l.releaseScale);
-    const double reqS = l.shapeReqS.process (l.requestS, l.releaseScale);
-    const double reqSh = l.shapeReqSh.process (l.requestSh, l.releaseScale);
+    double grS = l.shapeS.process (l.demandS, l.confidence, l.releaseScale);
+    double grSh = l.shapeSh.process (l.demandSh, l.confidence, l.releaseScale);
+    double gr2 = l.shapeStage2.process (l.demandStage2, l.confidence, l.releaseScale);
+    double grBb = l.shapeBroadband.process (l.demandBroadband, l.confidence, l.releaseScale);
+    const double reqS = l.shapeReqS.process (l.requestS, l.confidence, l.releaseScale);
+    const double reqSh = l.shapeReqSh.process (l.requestSh, l.confidence, l.releaseScale);
 
     l.peakDelay.push (l.peakHz);
     l.transDelay.push (l.trans);
     l.presenceDelay.push (l.presence);
     l.severityDelay.push (l.severity);
     const double transA = l.transDelay.read (c.lookahead);
-    const double presA = l.presenceDelay.read (c.lookahead);
+    const double presA = l.presenceDelay.read (c.latency); // monitors: aligned with the output
     const double sevA = l.severityDelay.read (c.lookahead);
 
     // Transient protection: a burst aligned with the output passes even under a lookahead ramp.
@@ -541,15 +562,16 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         switch (c.processing)
         {
             case Processing::WideBand:
-                mask.bands[0] = { dbToAmplitude (-(grBb + gr2)), std::sqrt (20.0 * 20000.0), 40.0 };
+                mask.bands[0] = { dbToAmplitude (-std::min (grBb + gr2, c.dynamics.maxReductionDb)), 1000.0, 1.0,
+                                  SpectralEngine::Shape::Flat };
                 mask.numBands = 1;
                 mask.harmonicProtection = 0.0;
                 break;
             case Processing::SplitBand:
             {
                 const double edge = std::max (lo, std::min (peakA, typicalS) * std::pow (2.0, -c.splitShelfOct));
-                mask.bands[0] = { dbToAmplitude (-(std::max (grS, grSh) + gr2)), std::sqrt (edge * 24000.0),
-                                  2.0 * std::log2 (24000.0 / edge) + 1.0 };
+                mask.bands[0] = { dbToAmplitude (-std::min (std::max (grS, grSh) + gr2, c.dynamics.maxReductionDb)), edge, 0.5,
+                                  SpectralEngine::Shape::HighShelf };
                 mask.numBands = 1;
                 break;
             }
@@ -557,14 +579,15 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
             {
                 if (c.processing == Processing::Hybrid)
                     assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
-                const double cS = std::clamp (peakA >= splitHz ? peakA : typicalS, lo, hi);
-                const double cSh = std::clamp (peakA < splitHz ? peakA : typicalSh, lo, hi);
+                const double split = c.dynamics.splitHz;
+                const double cS = std::clamp (peakA >= split ? peakA : typicalS, lo, hi);
+                const double cSh = std::clamp (peakA < split ? peakA : typicalSh, lo, hi);
                 mask.bands[0] = { dbToAmplitude (-std::max (0.0, grS - assist)), cS, widthS };
                 mask.bands[1] = { dbToAmplitude (-std::max (0.0, grSh - assist)), cSh, widthSh };
                 mask.bands[2] = { dbToAmplitude (-gr2), std::clamp (peakA, lo, hi), 0.6 };
                 mask.numBands = 3;
                 if (assist > 0.0) // broadband part inside the frame, so it stays time-aligned
-                    mask.bands[mask.numBands++] = { dbToAmplitude (-assist), std::sqrt (20.0 * 20000.0), 40.0 };
+                    mask.bands[mask.numBands++] = { dbToAmplitude (-assist), 1000.0, 1.0, SpectralEngine::Shape::Flat };
                 break;
             }
         }
@@ -635,7 +658,7 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
         f.relHfDb, f.snrHfDb, f.runMs, f.preRunDb,
         a.probs[0], a.probs[1], a.probs[2], a.probs[3], a.probs[4], a.probs[5],
         a.tracker.isActive() ? 1.0 : 0.0, (double) (int) a.tracker.currentPhase(), a.tracker.confidence(), a.tracker.eventPeakHz(),
-        cv.sib, cv.fric, cv.trans, cv.harm, a.demands.guardS.intelligibility,
+        cv.sib, cv.fric, cv.trans, cv.harm, std::min (a.demands.guardS.intelligibility, a.demands.guardSh.intelligibility),
         a.demands.requestS, a.demands.requestSh, l.demandS, l.demandSh, l.demandStage2, a.demands.severity,
         a.demands.guardS.cost + a.demands.guardSh.cost,
         l.grS, l.grSh, l.grStage2, l.grBroadband, l.cutS.centreHz(), l.cutSh.centreHz(), splitHz,
@@ -653,6 +676,8 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         return;
     const int nc = std::clamp (numChannels, 1, channels);
 
+    if (pendingValid && ! switching && ! parametersDiffer (pending, config.p))
+        pendingValid = false; // the host sends the parameters every block: nothing changed
     if (pendingValid && ! switching)
     {
         const ZydaParameters& p = pending;
@@ -673,11 +698,19 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
     }
 
     const Config& c = config;
-    const bool midSide = numLanes == 1 && nc == 2;
-    const bool haveSc = sidechain != nullptr && numSidechainChannels > 0 && c.p.sidechain != SidechainSource::Internal;
-    const double scAmount = clamp01 (c.p.sidechainAmount / 100.0);
-    const bool lowCut = c.p.scLowCutHz > 20.5, highCut = c.p.scHighCutHz < 19999.0;
-    const bool needCoherence = c.p.stereo == StereoMode::AdaptiveLink && numAnalyses == 2;
+    bool midSide = false, haveSc = false, lowCut = false, highCut = false, needCoherence = false;
+    double scAmount = 1.0;
+    // Block-level switches; refreshed if a topology change is applied in the middle of the block.
+    auto refreshLocals = [&]
+    {
+        midSide = numLanes == 1 && nc == 2;
+        haveSc = sidechain != nullptr && numSidechainChannels > 0 && c.p.sidechain != SidechainSource::Internal;
+        scAmount = clamp01 (c.p.sidechainAmount / 100.0);
+        lowCut = c.p.scLowCutHz > 20.5;
+        highCut = c.p.scHighCutHz < 19999.0;
+        needCoherence = c.p.stereo == StereoMode::AdaptiveLink && numAnalyses == 2;
+    };
+    refreshLocals();
 
     ZydaMeters m;
     m.latencySamples = c.latency;
@@ -827,6 +860,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
                     l.stftUltra.reset();
                 }
                 switching = false;
+                refreshLocals();
                 const int wait = config.latency + (config.spectral ? config.fftSize : 0);
                 switchStep = 1.0 / (0.005 * fs);
                 switchGain = -(double) wait * switchStep; // stays silent while the new path fills

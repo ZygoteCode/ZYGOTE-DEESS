@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-/*  Numeric conventions (see docs/DSP_MATHEMATICS.md, section 0)
+/*  Numeric conventions (see docs/mathematics/dsp_formulation.md, section 0)
     - All detector and smoother state is double precision; audio buffers stay float.
     - Power levels:     L = 10 log10(max(e, 1e-12))   -> floor -120 dB
     - Amplitude levels: L = 20 log10(max(|a|, 1e-6))  -> floor -120 dB

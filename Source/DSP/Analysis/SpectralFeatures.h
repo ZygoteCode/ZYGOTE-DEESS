@@ -25,13 +25,13 @@ struct SibilanceFeatures
     double kurtosis = 0.0;         // excess kurtosis
     double flatness = 0.0;         // PSD flatness over bands >= 2 kHz, 0..1
     double peakHz = 0.0;           // PSD maximum inside the detection range (parabolic, log-frequency)
-    double sDb = kFloorDb;         // fixed /s/ region: 5 .. 12.5 kHz
+    double sDb = kFloorDb;         // fixed /s/ region: bands from 5 kHz up (5 .. 16 kHz)
     double shDb = kFloorDb;        // fixed /sh/ region: 2 .. 4 kHz
     double sRatioDb = 0.0;         // sDb - shDb
     double contrastDb = 0.0;       // sibilance index (Koenig et al. 2013): highest PSD 2.5-12.5 kHz
                                    //   minus lowest PSD 0.8-2.5 kHz; 20-45 dB in adult sibilants,
                                    //   small for the flat non-sibilant fricatives
-    double zcrHz = 0.0;            // zero crossings per second (2 ms average)
+    double zcrHz = 0.0;            // zero crossings per second (count per control step, 4 ms average)
     double periodicity = 0.0;      // YIN periodicity of the low band (voicing), 0..1
     double f0Hz = 0.0;
     double onsetDb = 0.0;          // fast (1 ms) minus slow (20 ms) high-band level, >= 0

@@ -51,8 +51,9 @@ inline std::array<double, model::kNumFeatures> classifierInput (const SibilanceF
       - rules():   literature-derived rules (smoothstep confidences) on the cues of
                    docs/research/phonetic_acoustic_analysis.md: sibilants louder than non-sibilant
                    fricatives re the vowel (Jongman et al.), a compact spectral peak (sibilance
-                   index, Koenig et al. 2013), stop bursts shorter than about 20 ms, breaths
-                   16-29 dB below speech. The two level thresholds are calibrated on data.
+                   index, Koenig et al. 2013); burst duration (~20 ms) and breath level are
+                   design values (gaps in the literature collected for this project). The two
+                   level thresholds are calibrated on data.
       - learned(): multinomial logistic regression fitted offline on labelled material
                    (Research/Python/fit_classifier.py) and frozen in ClassifierModel.h.
     classify() uses the learned model when one has been fitted, else the rules. Both are a few
