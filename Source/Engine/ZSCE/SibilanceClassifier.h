@@ -113,7 +113,7 @@ public:
         const double compact = smoothstep (f.contrastDb, 14.0, 20.0);      // sibilance index
         const double sustained = smoothstep (f.runMs, 10.0, 25.0);         // bursts < ~20 ms
         const double sharpOnset = smoothstep (f.onsetDb, 6.0, 14.0);
-        const double quiet = smoothstep (-f.relHfDb, 16.0, 26.0);          // breaths 16-29 dB down
+        const double quiet = smoothstep (-f.relHfDb, 16.0, 26.0);          // breath level: design value
         const double lowCentroid = 1.0 - smoothstep (f.centroidHz, 2500.0, 4000.0);
 
         ClassProbabilities s {};

@@ -30,8 +30,10 @@ struct EventSummary
 
     The duration ramp is the causal answer to "burst or fricative?": stop bursts last 5-20 ms,
     sibilants about 150 ms (Jongman et al.), so a frame only gets full confidence once the event
-    has lasted d_min. With lookahead the ramp is invisible: the gain computed d_min later is held
-    back to the event start by the lookahead shaper (ZLPE). Runs at the control rate. */
+    has lasted d_min. With lookahead, ZLPE applies to each sample the highest confidence reached
+    in the next L - A samples (event anticipation), so the ramp disappears from the output when
+    L - A >= d_min (e.g. 30 ms of lookahead with the default 25 ms) and is shortened otherwise.
+    Runs at the control rate. */
 class EventTracker
 {
 public:

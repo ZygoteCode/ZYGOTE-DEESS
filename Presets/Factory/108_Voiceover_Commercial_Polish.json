@@ -1,0 +1,28 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Voiceover Commercial Polish",
+  "category": "Voiceover",
+  "description": "The clean, controlled top of commercial voiceover for voiceover recorded close on a condenser. Mode Broadcast, Balanced engine, lookahead 5 ms, range 10 dB.",
+  "intendedSource": "Voiceover recorded close on a condenser",
+  "intendedResult": "The clean, controlled top of commercial voiceover: 4.1 dB of reduction measured on the sibilants of the reference source (design target 6.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Very soft reads may need a lower threshold. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -4.1 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Broadcast",
+    "profile": "Generic",
+    "range": 10.0,
+    "intelligibilityGuard": 60.0,
+    "naturalSibilance": -14.0,
+    "adaptiveReduction": 40.0,
+    "characterPreservation": 50.0,
+    "stage2": true,
+    "threshold": -44.9
+  }
+}

@@ -16,8 +16,8 @@ using namespace zygote;
 int main()
 {
     std::printf ("# zygote_perf (DSP %s)\n\n", dsp::DspInfo::versionString());
-    std::printf ("| performance | fs (Hz) | block | latency (samples) | median per block (us) | p99 per block (us) | real-time load (%%) |\n");
-    std::printf ("|---|---|---|---|---|---|---|\n");
+    std::printf ("| performance | fs (Hz) | block | latency (samples) | median per block (us) | p99 per block (us) | load at the median (%%) | mean load (%%) |\n");
+    std::printf ("|---|---|---|---|---|---|---|---|\n");
     const char* names[] = { "Zero Latency", "Low Latency", "Balanced", "High Quality", "Ultra" };
     for (int perf = 0; perf < 5; ++perf)
         for (const double fs : { 44100.0, 48000.0, 96000.0, 192000.0 })
@@ -61,10 +61,13 @@ int main()
                 double sum = 0.0;
                 for (const double v : times)
                     sum += v;
-                const double load = 100.0 * (sum / (double) times.size()) / (1.0e6 * block / fs);
-                std::printf ("| %s | %.0f | %d | %d | %.1f | %.1f | %.2f |\n", names[perf], fs, block, proc.latencySamples(), median, p99, load);
+                const double budget = 1.0e6 * block / fs;
+                const double load = 100.0 * (sum / (double) times.size()) / budget;
+                std::printf ("| %s | %.0f | %d | %d | %.1f | %.1f | %.2f | %.2f |\n", names[perf], fs, block, proc.latencySamples(), median, p99,
+                             100.0 * median / budget, load);
             }
     std::printf ("\nWorst case: Intelligent Hybrid, Stage 2 on, Adaptive Link stereo, lookahead 10 ms (clamped per mode), "
-                 "alternating vowel-like and sibilant-like material; one core of the development machine.\n");
+                 "alternating vowel-like and sibilant-like material; one core of the development machine. The machine was shared "
+                 "with other builds: the load at the median is the robust figure, the mean and p99 include interference.\n");
     return 0;
 }

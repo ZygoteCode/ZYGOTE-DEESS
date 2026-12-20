@@ -1,0 +1,27 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Acoustic Vocal Organic",
+  "category": "Acoustic Vocal",
+  "description": "The lightest touch for natural acoustic recordings for a natural acoustic vocal. Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 8 dB.",
+  "intendedSource": "A natural acoustic vocal",
+  "intendedResult": "The lightest touch for natural acoustic recordings: 3.0 dB of reduction measured on the sibilants of the reference source (design target 3.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Loud, harsh voices need more. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Threshold calibrated to -24.1 dB re voice. Measured on the reference source: sibilants -3.0 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Natural Vocal",
+    "profile": "Generic",
+    "range": 8.0,
+    "intelligibilityGuard": 60.0,
+    "naturalSibilance": -14.0,
+    "adaptiveReduction": 60.0,
+    "characterPreservation": 80.0,
+    "threshold": -24.1
+  }
+}

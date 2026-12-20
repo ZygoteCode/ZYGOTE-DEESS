@@ -21,7 +21,7 @@ namespace zygote::dsp
                output, after a linear ramp over the A samples before it, and released only after
         hold   running maximum over the hold time, before the ramp
         L = 0  p[n] = l[n] c[n] and a one-pole attack (causal; the onset is partly missed by design)
-        release one-pole on falling requests, time scaled per sample (adaptive release)
+        release one-pole on falling requests, time scaled at control rate (adaptive release)
 
     A = min(L, attack), or an adaptive length in Auto mode (the reported latency stays L). Only
     samples already in the buffer are used: lookahead is a delay, not a prediction. O(1) per
@@ -61,6 +61,14 @@ public:
         baseAttack = std::max (attackSeconds, 0.0);
         aAttack = onePoleCoefficient (baseAttack * attackScale, fs);
         baseRelease = std::max (releaseSeconds, 0.0005);
+        aRelease = std::exp (-1.0 / (baseRelease * releaseScale * fs));
+    }
+
+    /** Adaptive release: scales the release time; call at control rate (one exp per call). */
+    void setReleaseScale (double scale) noexcept
+    {
+        releaseScale = std::clamp (scale, 0.05, 8.0);
+        aRelease = std::exp (-1.0 / (baseRelease * releaseScale * fs));
     }
 
     /** Adaptive attack (no-lookahead path only): scales the attack time; call at control rate. */
@@ -74,7 +82,7 @@ public:
 
     /** levelDb: guarded request of the current sidechain sample if it were sibilance;
         confidence: event confidence of that sample. Returns the reduction for the output sample (dB). */
-    double process (double levelDb, double confidence, double releaseScale = 1.0) noexcept
+    double process (double levelDb, double confidence) noexcept
     {
         double v;
         if (lookahead > 0)
@@ -93,10 +101,7 @@ public:
                 state = v + aAttack * (state - v);
         }
         if (v < state)
-        {
-            const double a = std::exp (-1.0 / (baseRelease * std::max (releaseScale, 0.05) * fs));
-            state = v + a * (state - v);
-        }
+            state = v + aRelease * (state - v);
         return state;
     }
 
@@ -109,6 +114,7 @@ private:
     DelayLine levelDelay;
     int lookahead = 0, rampLength = 0;
     double aAttack = 0.0, baseAttack = 0.001, baseRelease = 0.04, attackScale = 1.0;
+    double aRelease = 0.0, releaseScale = 1.0;
     double state = 0.0;
 };
 

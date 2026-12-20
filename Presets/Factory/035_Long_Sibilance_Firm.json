@@ -1,0 +1,27 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Long Sibilance Firm",
+  "category": "Long Sibilance",
+  "description": "Firm control for prominent sibilance for sustained, long sibilants (held S at phrase ends, slow singing). Mode Singing, Balanced engine, lookahead 5 ms, range 12 dB.",
+  "intendedSource": "Sustained, long sibilants (held S at phrase ends, slow singing)",
+  "intendedResult": "Firm control for prominent sibilance: 6.2 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "On fast speech the release can feel slow. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Strong",
+  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -6.2 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.5 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Singing",
+    "profile": "Long Sibilance",
+    "range": 12.0,
+    "intelligibilityGuard": 40.0,
+    "naturalSibilance": -20.0,
+    "adaptiveReduction": 20.0,
+    "characterPreservation": 55.0,
+    "threshold": -44.9
+  }
+}

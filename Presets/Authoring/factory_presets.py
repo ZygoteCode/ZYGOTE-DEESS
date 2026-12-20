@@ -182,19 +182,19 @@ CATEGORIES = [
         ("Airy Falsetto", dict(harmonicPreservation=95, adaptiveReduction=60), 3.0, "keeps the breathy air of falsetto"),
         "falsetto singing (breathy, harmonically sparse)", "breath noise can be mistaken for sibilance at low Selectivity"),
     cat("Backing Vocals", dict(sex="female", style=SING, bright=0.3, harsh=0.6),
-        dict(mode="Wide Control", profile="Generic", stereo="Linked"),
+        dict(mode="Wide Control", profile="Generic", stereoMode="Linked"),
         ("Tuck Them In", dict(range=12, characterPreservation=40), 7.0, "pushes backing sibilants behind the lead"),
         "backing vocals that should sit behind the lead", "too much on a lead vocal"),
     cat("Choir", dict(sex="female", style=SING, bright=0.2, harsh=0.5),
-        dict(mode="Wide Control", profile="Long Sibilance", stereo="Adaptive Link", selectivity=35),
+        dict(mode="Wide Control", profile="Long Sibilance", stereoMode="Adaptive Link", selectivity=35),
         ("Ensemble Smooth", dict(release=80, persistence=40), 5.0, "smooths the spread, smeared sibilance of many voices"),
         "choirs and ensembles (sibilants smeared in time)", "single voices are better served by the vocal categories"),
     cat("Doubled Vocals", dict(sex="female", style=SING, bright=0.3, harsh=0.6),
-        dict(mode="Intelligent Hybrid", profile="Generic", stereo="Independent"),
-        ("Double Lock", dict(stereo="Adaptive Link", stereoLink=80), 5.5, "handles doubles whose S land at slightly different times"),
+        dict(mode="Intelligent Hybrid", profile="Generic", stereoMode="Independent"),
+        ("Double Lock", dict(stereoMode="Adaptive Link", stereoLink=80), 5.5, "handles doubles whose S land at slightly different times"),
         "double-tracked vocals panned left and right", "on a mono lead the stereo options do nothing"),
     cat("Layered Vocals", dict(sex="female", style=SING, bright=0.3, harsh=0.6),
-        dict(mode="Wide Control", profile="Generic", stereo="Adaptive Link"),
+        dict(mode="Wide Control", profile="Generic", stereoMode="Adaptive Link"),
         ("Stack Control", dict(range=12, stage2=True), 7.0, "keeps big vocal stacks from building up sibilance"),
         "stacked vocal layers", "a single lead does not need this much"),
     cat("Compressed Vocals", dict(sex="male", style=SING, bright=0.3, harsh=0.6, compress=12.0),
@@ -230,7 +230,7 @@ CATEGORIES = [
         ("Last Resort", dict(range=20, stage2Range=10, maxReduction=26), 12.0, "maximum reduction for unusable sibilance"),
         "severely damaged sibilance (piercing, clipped, over-compressed)", "very strong reduction; expect audible changes, check consonants"),
     cat("Mix Bus", dict(sex="female", style=SING, bright=0.3, harsh=0.5),
-        dict(mode="Split-Band", profile="Generic", stereo="Linked", selectivity=40),
+        dict(mode="Split-Band", profile="Generic", stereoMode="Linked", selectivity=40),
         ("Master Gentle", dict(range=4, adaptiveReduction=60), 2.0, "the lightest touch on a full mix"),
         "a full mix or vocal bus (cymbals and other high content present)", "cymbals and hi-hats can trigger it; keep it gentle"),
     cat("Dialogue", dict(sex="male", style=SPEECH, bright=0.1, harsh=0.6),
@@ -243,11 +243,11 @@ CATEGORIES = [
         "voice for film post-production", "the High Quality engine adds latency"),
     cat("Creative", dict(sex="female", style=SING, bright=0.3, harsh=0.6),
         dict(mode="Creative", profile="Generic"),
-        ("Lisp Effect", dict(range=30, characterPreservation=10, maxReduction=36), 16.0, "deliberately removes the S for a lisped, muffled effect"),
+        ("Lisp Effect", dict(range=30, processing="Split Band", maxReduction=36), 16.0, "deliberately removes the S for a lisped, muffled effect"),
         "creative processing of vocals", "these settings deliberately damage sibilants"),
     cat("Experimental", dict(sex="male", style=SING, bright=0.3, harsh=0.6),
-        dict(mode="Creative", profile="Generic", stereo="Side Only"),
-        ("Side Sibilance Only", dict(stereo="Side Only", range=24), 12.0, "removes sibilance from the side channel only"),
+        dict(mode="Creative", profile="Generic", stereoMode="Side Only"),
+        ("Side Sibilance Only", dict(stereoMode="Side Only", range=24), 12.0, "removes sibilance from the side channel only"),
         "experimental processing", "results depend strongly on the material"),
 ]
 
@@ -256,11 +256,11 @@ VARIANTS = [
      "a light touch that only softens the sharpest sibilants"),
     ("Balanced", "Moderate", 4.5, dict(range=8, intelligibilityGuard=60, naturalSibilance=-14, adaptiveReduction=40, characterPreservation=50),
      "clear, natural control of the sibilants"),
-    ("Firm", "Strong", 7.0, dict(range=12, intelligibilityGuard=45, naturalSibilance=-17, adaptiveReduction=25, characterPreservation=40),
+    ("Firm", "Strong", 7.0, dict(range=12, intelligibilityGuard=40, naturalSibilance=-20, adaptiveReduction=20, characterPreservation=55),
      "firm control for prominent sibilance"),
 ]
 
-INTENSITY_OF_TARGET = [(3.0, "Gentle"), (5.5, "Moderate"), (9.0, "Strong"), (99.0, "Very strong")]
+INTENSITY_OF_TARGET = [(2.5, "Gentle"), (4.5, "Moderate"), (8.0, "Strong"), (99.0, "Very strong")]  # by measured reduction
 
 
 def to_value(pid, v):
@@ -282,7 +282,7 @@ def reference_source(ci, c):
              for k in range(3)]
     audio = np.concatenate([u.audio for u in parts])
     labels = np.concatenate([u.labels for u in parts])
-    stereo = c["base"].get("stereo") in ("Independent", "Adaptive Link", "Side Only", "Dual Mono")
+    stereo = c["base"].get("stereoMode") in ("Independent", "Adaptive Link", "Side Only", "Dual Mono")
     if stereo:  # a double: second channel slightly different and delayed by 9 ms
         rng = np.random.default_rng(ci)
         other = np.roll(audio, int(0.009 * FS)) * 0.9 + 0.002 * rng.normal(size=audio.size)
@@ -333,9 +333,8 @@ def build_presets():
             params.update(vp)
             if c["name"] in ("Aggressive Sibilance", "Repair", "Extreme Repair", "Harsh Recordings") and "Firm" in name:
                 params["stage2"] = True
-            intensity = inten or next(label for limit, label in INTENSITY_OF_TARGET if target <= limit)
             presets.append({"ci": ci, "category": c, "name": name, "target": target, "params": params,
-                            "intensity": intensity, "variant_desc": vdesc})
+                            "variant_desc": vdesc})
     return presets
 
 
@@ -365,6 +364,7 @@ def main():
         c = p["category"]
         params = dict(p["params"])
         params["threshold"] = thr
+        intensity = next(label for limit, label in INTENSITY_OF_TARGET if -m["sib"] <= limit)
         mode = params.get("mode", "Natural Vocal")
         perf = params.get("performance", "Balanced")
         look = params.get("lookahead", "5 ms")
@@ -383,10 +383,11 @@ def main():
             "name": p["name"], "category": c["name"],
             "description": f"{p['variant_desc'][0].upper() + p['variant_desc'][1:]} for {c['desc']}. Mode {mode}, {perf} engine, lookahead {look}, range {rng} dB.",
             "intendedSource": c["desc"][0].upper() + c["desc"][1:],
-            "intendedResult": f"About {p['target']:.1f} dB of reduction on the sibilants of the reference source ({p['variant_desc']}), "
-                              f"with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+            "intendedResult": f"{p['variant_desc'][0].upper() + p['variant_desc'][1:]}: {-m['sib']:.1f} dB of reduction measured on the "
+                              f"sibilants of the reference source (design target {p['target']:.1f} dB), with non-sibilant fricatives, stop bursts "
+                              f"and the vowel high band changed as little as possible.",
             "limitations": c["limits"][0].upper() + c["limits"][1:] + ". Calibrated and verified by measurement on synthetic material, not by listening.",
-            "intensity": p["intensity"],
+            "intensity": intensity,
             "notes": f"Threshold calibrated to {thr:+.1f} dB re voice. Measured on the reference source: sibilants {m['sib']:+.1f} dB, "
                      f"non-sibilant fricatives {m['nonsib']:+.1f} dB, stop bursts {m['plosive']:+.1f} dB, vowel high band {m['vowel_hf']:+.1f} dB; "
                      f"latency {m['latency']} samples at 48 kHz.",
@@ -396,7 +397,7 @@ def main():
         fname = f"{i + 1:03d}_" + "".join(ch if ch.isalnum() else "_" for ch in p["name"]).strip("_") + ".json"
         (OUT / fname).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         ok = abs(-m["sib"] - p["target"]) <= max(1.0, 0.25 * p["target"])
-        rows.append((p["name"], c["name"], mode, p["intensity"], p["target"], thr, m, ok))
+        rows.append((p["name"], c["name"], mode, intensity, p["target"], thr, m, ok))
 
     L = ["# Verifica dei preset di fabbrica\n",
          f"Generato da `Presets/Authoring/factory_presets.py`. {len(rows)} preset in {len(CATEGORIES)} categorie. Ogni preset ha una "

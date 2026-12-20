@@ -1,0 +1,29 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Female High Register Firm",
+  "category": "Female High Register",
+  "description": "Firm control for prominent sibilance for a female voice singing in a high register. Mode Singing, Balanced engine, lookahead 5 ms, range 12 dB.",
+  "intendedSource": "A female voice singing in a high register",
+  "intendedResult": "Firm control for prominent sibilance: 7.0 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Low passages are treated as standard singing. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Strong",
+  "notes": "Threshold calibrated to -35.2 dB re voice. Measured on the reference source: sibilants -7.0 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.7 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Singing",
+    "profile": "Bright",
+    "harmonicPreservation": 85.0,
+    "freqLow": 3500.0,
+    "range": 12.0,
+    "intelligibilityGuard": 40.0,
+    "naturalSibilance": -20.0,
+    "adaptiveReduction": 20.0,
+    "characterPreservation": 55.0,
+    "threshold": -35.2
+  }
+}

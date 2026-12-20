@@ -1,0 +1,28 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Backing Vocals Tuck Them In",
+  "category": "Backing Vocals",
+  "description": "Pushes backing sibilants behind the lead for backing vocals that should sit behind the lead. Mode Wide Control, Balanced engine, lookahead 5 ms, range 12 dB.",
+  "intendedSource": "Backing vocals that should sit behind the lead",
+  "intendedResult": "Pushes backing sibilants behind the lead: 7.0 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Too much on a lead vocal. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Strong",
+  "notes": "Threshold calibrated to -13.9 dB re voice. Measured on the reference source: sibilants -7.0 dB, non-sibilant fricatives -1.0 dB, stop bursts -0.2 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Wide Control",
+    "profile": "Generic",
+    "stereoMode": "Linked",
+    "range": 12.0,
+    "intelligibilityGuard": 60.0,
+    "naturalSibilance": -14.0,
+    "adaptiveReduction": 40.0,
+    "characterPreservation": 40.0,
+    "threshold": -13.9
+  }
+}

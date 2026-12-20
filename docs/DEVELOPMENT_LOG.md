@@ -67,5 +67,37 @@
 6. **Test di latenza dell'host:** `runDispatchLoopUntil` non esiste senza modal loops; la
    sincronizzazione della latenza è ora un metodo pubblico chiamato dal timer.
 
+**Revisione del codice contro le formule.** L'agente che ha scritto la documentazione matematica a
+partire dal codice ha trovato difetti reali. Sono stati tutti misurati, poi corretti:
+
+7. **Lookahead:** vedeva in avanti solo la lunghezza della rampa (1 ms) invece del lookahead. In
+   più la confidenza dell'evento, che cresce con la durata, non veniva riportata all'onset: con 5 ms
+   di lookahead l'onset riceveva circa un terzo della riduzione. Ora la richiesta è divisa in livello
+   e confidenza, e la confidenza raggiunta nei successivi L − A campioni vale dal primo campione
+   dell'evento. Un nuovo test verifica la riduzione piena all'onset.
+8. **Split-band:** $y = x - (1-g)\,\mathrm{HP}_4(x)$ esaltava la zona del taglio (+2,6 dB per una
+   richiesta di −6 dB), perché HP4 è sfasato di 180° al taglio. Lo stesso errore era nella baseline
+   classica del benchmark, che infatti "aumentava" le sibilanti. Ora c'è uno scaffale alto TPT
+   monotono nel plugin e un crossover Linkwitz-Riley nella baseline; un test verifica che non ci
+   sia esaltazione.
+9. **Parametri riapplicati a ogni blocco:** azzeravano il fattore d'attacco adattivo, quindi senza
+   lookahead l'uscita dipendeva dalla dimensione del blocco, e ricalcolavano la rampa Auto anche
+   durante un evento. Ora si riapplicano solo quando qualcosa cambia.
+10. **Altri difetti:**
+    - limiti invertiti nel `clamp` dello split con intervalli stretti (comportamento indefinito);
+    - stadio 2 fuori dalla guardia;
+    - severità misurata su una grandezza diversa da quella del profilo;
+    - eventi contati due volte nel profilo in stereo;
+    - maschere STFT "larghe" non piatte;
+    - ascolti non allineati all'uscita;
+    - rampa Auto che occupava tutto il lookahead e annullava l'anticipazione: ora è limitata a L/2.
+11. **CPU:** il coefficiente di release veniva ricalcolato con un'esponenziale per campione in 12
+    modellatori; ora si calcola al passo di controllo, e i modellatori opzionali (stadio 2, banda
+    larga, monitor) girano solo se servono.
+
+**Benchmark.** Con la guardia attiva ZYDA non raggiunge 6 dB di riduzione media sulle voci
+ordinarie: la riduzione satura al livello naturale, per progetto. Il confronto a parità di lavoro
+usa quindi 3 dB, il limite oltre il quale le fonti riportano la lisca.
+
 **Risultati:** sono nei report di `Research/Reports/` (classificatore, parlato reale, elaborazione,
-preset, CPU) e in `README.md`.
+CPU), in `docs/presets/` e in `README.md`.

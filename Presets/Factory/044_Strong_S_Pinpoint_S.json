@@ -1,0 +1,28 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Strong S Pinpoint S",
+  "category": "Strong S",
+  "description": "A narrow cut that follows the /s/ peak for a voice with a dominant, whistly /s/. Mode Precision Sibilance, Balanced engine, lookahead 5 ms, range 8 dB.",
+  "intendedSource": "A voice with a dominant, whistly /s/",
+  "intendedResult": "A narrow cut that follows the /s/ peak: 2.4 dB of reduction measured on the sibilants of the reference source (design target 6.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Does little for /sh/. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Gentle",
+  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -2.4 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Precision Sibilance",
+    "focus": 60.0,
+    "freqLow": 4000.0,
+    "range": 8.0,
+    "intelligibilityGuard": 60.0,
+    "naturalSibilance": -14.0,
+    "adaptiveReduction": 40.0,
+    "characterPreservation": 25.0,
+    "threshold": -44.9
+  }
+}

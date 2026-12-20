@@ -296,8 +296,8 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     c.holdSamples = (int) std::lround (std::clamp (p.holdMs, 0.0, 50.0) * 1.0e-3 * fs);
     if (c.autoLookahead && wasAuto && c.lookahead == previousLookahead)
         c.rampSamples = previousRamp; // the Auto ramp only changes while idle (updateProfileDerived)
-    else if (c.autoLookahead)
-        c.rampSamples = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, c.lookahead);
+    else if (c.autoLookahead) // ramp at most half the lookahead: the rest serves event anticipation
+        c.rampSamples = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, std::max (1, c.lookahead / 2));
     else
         c.rampSamples = std::min (c.lookahead, std::max (1, (int) std::lround (c.attackS * fs)));
 
@@ -369,7 +369,7 @@ void ZydaProcessor::updateProfileDerived() noexcept
     }
     if (config.autoLookahead)
     {
-        const int ramp = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, config.lookahead);
+        const int ramp = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, std::max (1, config.lookahead / 2));
         bool idle = true;
         for (int i = 0; i < numLanes; ++i)
             idle = idle && lanes[(std::size_t) i].grS < 0.05 && lanes[(std::size_t) i].grSh < 0.05;
@@ -478,6 +478,8 @@ void ZydaProcessor::controlStep() noexcept
             r *= 1.0 - 0.5 * ar * lead.probs[kClassVoiced];
         }
         l.releaseScale = r;
+        for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+            s->setReleaseScale (r);
 
         // Adaptive attack (no-lookahead path): sharper onsets are met faster.
         const double attackScale = 1.0 - 0.7 * aa * smoothstep (lead.features.current().onsetDb, 4.0, 12.0);
@@ -520,12 +522,15 @@ void ZydaProcessor::controlStep() noexcept
 double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double& probeInOut, double& probeOutOut) noexcept
 {
     const Config& c = config;
-    double grS = l.shapeS.process (l.demandS, l.confidence, l.releaseScale);
-    double grSh = l.shapeSh.process (l.demandSh, l.confidence, l.releaseScale);
-    double gr2 = l.shapeStage2.process (l.demandStage2, l.confidence, l.releaseScale);
-    double grBb = l.shapeBroadband.process (l.demandBroadband, l.confidence, l.releaseScale);
-    const double reqS = l.shapeReqS.process (l.requestS, l.confidence, l.releaseScale);
-    const double reqSh = l.shapeReqSh.process (l.requestSh, l.confidence, l.releaseScale);
+    // Only the shapers the current settings need run (stage 2, broadband and the Preserved monitor
+    // are optional); the others hold their state.
+    double grS = l.shapeS.process (l.demandS, l.confidence);
+    double grSh = l.shapeSh.process (l.demandSh, l.confidence);
+    double gr2 = c.dynamics.stage2 ? l.shapeStage2.process (l.demandStage2, l.confidence) : 0.0;
+    double grBb = c.processing == Processing::WideBand ? l.shapeBroadband.process (l.demandBroadband, l.confidence) : 0.0;
+    const bool preserved = c.p.listen == ListenMode::Preserved;
+    const double reqS = preserved ? l.shapeReqS.process (l.requestS, l.confidence) : 0.0;
+    const double reqSh = preserved ? l.shapeReqSh.process (l.requestSh, l.confidence) : 0.0;
 
     l.peakDelay.push (l.peakHz);
     l.transDelay.push (l.trans);

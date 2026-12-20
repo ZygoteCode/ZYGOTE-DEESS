@@ -60,6 +60,27 @@ First public release (early development).
   performance modes, bit-exact transparency, zero allocations, block-size invariance, guard versus
   brute-force minimisation, STFT reconstruction, and hosting of the built VST3.
 
+### Measured (labelled synthetic material unless stated)
+- Classifier, held-out test set: sibilant precision 0.984, recall 0.967, F1 0.975. False positives
+  are 0.1 % on non-sibilant fricatives and 1.4 % on stop bursts. A classic "high band above a
+  threshold" detector scores F1 0.681, with 23.4 % and 17.9 % false positives.
+- Real speech (PTDB-TUG, 20 speakers, sentences SA1/SA2): 4.95 confident events per SA1 sentence
+  (4 sibilants expected) and 1.45 per SA2 (1 expected).
+- Equal work (3 dB sibilant reduction on ordinary voices), compared with the classic split-band,
+  wide-band and ratio-detector designs implemented in this repository:
+
+  | Change (dB) | ZYDA | Classic designs |
+  |---|---|---|
+  | Non-sibilant fricatives | −0.01 | −0.35 to −1.28 |
+  | Stop bursts | −0.19 | −1.00 to −1.55 |
+  | Sentences without sibilants: fricatives | 0.00 | −0.55 to −2.25 |
+  | Sentences without sibilants: stop bursts | −0.08 | −0.61 to −1.07 |
+
+- Presets (200): median change of −4.43 dB on sibilants, −0.02 dB on fricatives, −0.19 dB on stop
+  bursts, −0.05 dB on the vowel high band.
+- CPU (worst case, stereo, at the median): about 4.4–4.8 % of one core in Zero Latency at 48 kHz,
+  5.4–6.2 % in Balanced, 6–13 % in the STFT modes, on a shared development machine.
+
 ### Known limitations
 - The classifier is trained on synthetic material. On real speech it finds the expected sibilants
   but also produces some extra events on clicks and stop releases. Real phone-labelled speech is

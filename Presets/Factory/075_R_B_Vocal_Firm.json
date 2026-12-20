@@ -1,0 +1,28 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "R&B Vocal Firm",
+  "category": "R&B Vocal",
+  "description": "Firm control for prominent sibilance for a smooth R&B vocal with runs and breathy phrases. Mode Singing, Balanced engine, lookahead 5 ms, range 12 dB.",
+  "intendedSource": "A smooth R&B vocal with runs and breathy phrases",
+  "intendedResult": "Firm control for prominent sibilance: 5.9 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Breathy, whispered lines are treated very lightly. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Strong",
+  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -5.9 dB, non-sibilant fricatives -0.7 dB, stop bursts -0.6 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Singing",
+    "profile": "Generic",
+    "harmonicPreservation": 75.0,
+    "range": 12.0,
+    "intelligibilityGuard": 40.0,
+    "naturalSibilance": -20.0,
+    "adaptiveReduction": 20.0,
+    "characterPreservation": 55.0,
+    "threshold": -44.9
+  }
+}

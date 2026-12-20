@@ -1,0 +1,31 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Dark Male Vocal SH Focus",
+  "category": "Dark Male Vocal",
+  "description": "Leans on the low /sh/ region typical of dark voices for a dark male vocal (dynamic microphone, low sibilant peak). Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 8 dB.",
+  "intendedSource": "A dark male vocal (dynamic microphone, low sibilant peak)",
+  "intendedResult": "Leans on the low /sh/ region typical of dark voices: 3.6 dB of reduction measured on the sibilants of the reference source (design target 4.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Can touch the presence of dark vowels if Brightness is lowered. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -3.6 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "thresholdMode": "Relative",
+    "mode": "Natural Vocal",
+    "profile": "Dark",
+    "vocalCharacter": -50.0,
+    "freqLow": 2000.0,
+    "freqHigh": 12000.0,
+    "range": 8.0,
+    "intelligibilityGuard": 60.0,
+    "naturalSibilance": -14.0,
+    "adaptiveReduction": 40.0,
+    "characterPreservation": 50.0,
+    "focus": -40.0,
+    "threshold": -44.9
+  }
+}
