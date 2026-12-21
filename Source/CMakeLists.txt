@@ -26,6 +26,7 @@ target_sources(zygote_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Meters.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Controls.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Displays.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/LevelerDisplay.cpp"
 )
 
 target_include_directories(zygote_plugin_shared INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")

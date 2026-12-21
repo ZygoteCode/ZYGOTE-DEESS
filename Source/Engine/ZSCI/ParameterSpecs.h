@@ -35,4 +35,8 @@ const ParamSpec* findParameter (std::string_view id) noexcept;
 /** Sets a parameter by ID, clamped to its range; false if the ID is unknown. */
 bool setParameter (ZydaParameters& p, std::string_view id, double value) noexcept;
 
+/** True for the parameters that act only through the threshold stages. The S Leveler takes the place
+    of those stages, so while it is on these change nothing and the editor dims them. */
+bool replacedByLeveler (std::string_view id) noexcept;
+
 } // namespace zygote::dsp

@@ -33,6 +33,8 @@ namespace colours
     inline const juce::Colour protect      { 0xff5fd394 }; // protected components (guard)
     inline const juce::Colour transient    { 0xffe8615a }; // protected transients
     inline const juce::Colour probability  { 0xff62c6e4 }; // sibilance probability
+    inline const juce::Colour whistle      { 0xfff2d65e }; // narrow cuts of De-Whistle
+    inline const juce::Colour sLift        { 0xfff0aa3c }; // soft sibilants raised by the S Leveler
     inline const juce::Colour meterLow     { 0xff4fbf8a };
     inline const juce::Colour meterMid     { 0xffe2c24f };
     inline const juce::Colour meterHigh    { 0xffe8615a };

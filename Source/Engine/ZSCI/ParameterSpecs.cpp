@@ -136,4 +136,14 @@ bool setParameter (ZydaParameters& p, std::string_view id, double value) noexcep
     return true;
 }
 
+bool replacedByLeveler (std::string_view id) noexcept
+{
+    // Measured (every control at both ends, six set-ups) and guarded by OptionalStagesTests.
+    static constexpr std::array<std::string_view, 19> kReplaced {
+        "threshold", "thresholdMode", "focus", "range", "ratio", "knee", "hold", "adaptiveAttack", "adaptiveRelease",
+        "intelligibilityGuard", "naturalSibilance", "consonantProtection", "fricativeProtection", "vocalBrightness",
+        "characterPreservation", "adaptiveReduction", "stage2", "stage2Threshold", "stage2Range" };
+    return std::find (kReplaced.begin(), kReplaced.end(), id) != kReplaced.end();
+}
+
 } // namespace zygote::dsp

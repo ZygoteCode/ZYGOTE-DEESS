@@ -11,7 +11,8 @@
 namespace zygote::ui
 {
 /** Sibilance timeline (spec 11.1 / 11.2): scrolling history of input and output level, the
-    reduction of each region (S, SH, stage 2) growing from the top, the sibilance probability,
+    reduction of each region (S, SH, stage 2; the S Leveler counts as S, its raises are drawn in
+    amber) growing from the top, the sibilance probability,
     detected events shaded by confidence, protected components (fricative / transient ticks)
     and the lookahead window at the right edge. One frame per audio block, drawn by time. */
 class SibilanceTimeline final : public juce::Component
@@ -22,6 +23,7 @@ public:
         float seconds = 0.0f;
         float inDb = -120.0f, outDb = -120.0f;
         float grS = 0.0f, grSh = 0.0f, grStage2 = 0.0f, grBroadband = 0.0f;
+        float level = 0.0f; // S Leveler gain (> 0 reduces, < 0 raises)
         float probability = 0.0f, confidence = 0.0f;
         bool event = false;
         float fric = 0.0f, trans = 0.0f;
@@ -30,6 +32,7 @@ public:
     void push (const dsp::ZydaMeters& m, double sampleRate);
     void setLatency (double seconds) { latencySeconds = seconds; }
     void setWindowSeconds (double s) { windowSeconds = s; }
+    void setLevelerOn (bool on) { levelerOn = on; }
     void paint (juce::Graphics&) override;
 
 private:
@@ -37,10 +40,12 @@ private:
     std::array<Frame, kCapacity> ring {};
     int write = 0, count = 0;
     double latencySeconds = 0.0, windowSeconds = 5.0;
+    bool levelerOn = false;
 };
 
 /** Frequency display (spec 11.3): input and output spectra, detection range, split frequency,
-    the current attenuation bands with their depth, and the sidechain filter curve. */
+    the current attenuation bands with their depth, the S Leveler's shelf, the narrow cuts of
+    De-Whistle and the sidechain filter curve. */
 class SpectrumDisplay final : public juce::Component
 {
 public:

@@ -39,12 +39,23 @@ TEST_CASE ("Every factory preset loads and processes finite audio", "[presets]")
     juce::AudioBuffer<float> buffer (2, 512);
     juce::MidiBuffer midi;
     juce::Random rng (9);
+    int optional = 0;
     for (int i = 0; i < (int) manager.getPresets().size(); ++i)
     {
         if (! manager.getPresets()[(std::size_t) i].factory)
             continue;
         INFO (manager.getPresets()[(std::size_t) i].name);
+        // The new stages run only in the presets written for them: the others sound as they always did.
+        const auto& info = manager.getPresets()[(std::size_t) i];
+        p.getState().getParameter ("leveler")->setValueNotifyingHost (1.0f);
+        p.getState().getParameter ("whistle")->setValueNotifyingHost (1.0f);
         REQUIRE (manager.load (i));
+        for (const char* id : { "leveler", "whistle" })
+        {
+            const bool on = p.getState().getRawParameterValue (id)->load() >= 0.5f;
+            REQUIRE (on == info.json.contains ("\"" + juce::String (id) + "\": true"));
+            optional += on ? 1 : 0;
+        }
         for (int b = 0; b < 8; ++b)
         {
             for (int ch = 0; ch < 2; ++ch)

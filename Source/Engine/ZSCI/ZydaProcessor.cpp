@@ -1195,6 +1195,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         m.levelerLastLevelDb = (float) s.lastLevelDb();
         m.levelerLastGainDb = (float) s.lastGainDb();
         m.levelerEvents = s.finishedEvents();
+        m.levelerHz = (float) l0.levelShelf.frequency();
     }
     m.grTotalDb = (float) std::min (total + m.grStage2Db, c.dynamics.maxReductionDb);
     m.sibilanceProbability = (float) a0.target;

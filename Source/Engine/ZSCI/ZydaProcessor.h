@@ -49,6 +49,7 @@ struct ZydaMeters
     // finished sibilant (level re the voice as sung, gain it got); levelerEvents counts them.
     bool levelerOn = false;
     float levelerGainDb = 0.0f, levelerTypicalDb = 0.0f, levelerLastLevelDb = 0.0f, levelerLastGainDb = 0.0f;
+    float levelerHz = 0.0f; // corner of its shelf
     int levelerEvents = 0;
     // De-Whistle: centre and depth of the narrow cuts (block maxima)
     bool whistleOn = false;

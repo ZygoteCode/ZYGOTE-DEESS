@@ -1,5 +1,6 @@
 // S Leveler (ZSLE) and De-Whistle (ZWSE): what they promise, and that switching them costs nothing
 // when they are off. (Bit-exactness against v0.2.0 is checked by Research/Python/regression_check.py.)
+#include "Engine/ZSCI/ParameterSpecs.h"
 #include "Engine/ZSCI/ZydaProcessor.h"
 #include "Support/AllocationCounter.h"
 
@@ -306,6 +307,32 @@ TEST_CASE ("Optional stages: switching them never changes the latency", "[proces
                 p.leveler = p.whistle = true;
                 REQUIRE (ZydaProcessor::latencyFor (p, fs) == before);
             }
+}
+
+TEST_CASE ("S Leveler: the controls the editor dims really change nothing while it is on", "[zsle]")
+{
+    const auto in = phrase (4.0, kUneven);
+    int latency = 0;
+    auto p = base (GENERATE (2, 3));
+    p.mode = DeessMode::IntelligentHybrid;
+    p.leveler = true;
+    const auto reference = run (in, p, latency);
+    int replaced = 0;
+    for (const bool high : { false, true })
+    {
+        auto q = p;
+        replaced = 0;
+        for (const auto& s : parameterSpecs())
+            if (replacedByLeveler (s.id))
+            {
+                setParameter (q, s.id, high ? s.max : s.min);
+                ++replaced;
+            }
+        REQUIRE ((run (in, q, latency) == reference));
+        q.leveler = false; // ...and without it they do
+        REQUIRE_FALSE ((run (in, q, latency) == reference));
+    }
+    REQUIRE (replaced == 19); // every name in the list is a real parameter
 }
 
 TEST_CASE ("Optional stages: switching them on and off is silent, and off means off", "[processor]")

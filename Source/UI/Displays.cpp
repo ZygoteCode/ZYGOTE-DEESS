@@ -15,6 +15,7 @@ void SibilanceTimeline::push (const dsp::ZydaMeters& m, double sampleRate)
     f.grSh = m.grShDb;
     f.grStage2 = m.grStage2Db;
     f.grBroadband = m.processing == (int) dsp::Processing::WideBand ? m.grBroadbandDb : 0.0f;
+    f.level = m.levelerGainDb;
     f.probability = m.sibilanceProbability;
     f.confidence = m.confidence;
     f.event = m.eventActive;
@@ -69,7 +70,7 @@ void SibilanceTimeline::paint (juce::Graphics& g)
     float x = r.getRight();
     bool first = true;
     float lastX = x;
-    std::vector<juce::Point<float>> sTop, shTop, s2Top;
+    std::vector<juce::Point<float>> sTop, shTop, s2Top, liftTop;
     for (int k = 0; k < count && x > r.getX(); ++k)
     {
         const Frame& f = ring[(std::size_t) ((write - 1 - k + kCapacity) % kCapacity)];
@@ -108,9 +109,11 @@ void SibilanceTimeline::paint (juce::Graphics& g)
             outPath.lineTo (pOut);
             prob.lineTo (pProb);
         }
-        sTop.emplace_back (xm, yGr (f.grS));
+        const float down = std::max (0.0f, f.level);
+        sTop.emplace_back (xm, yGr (f.grS + down));
         shTop.emplace_back (xm, yGr (f.grSh));
-        s2Top.emplace_back (xm, yGr (f.grS + f.grStage2 + f.grBroadband));
+        s2Top.emplace_back (xm, yGr (f.grS + down + f.grStage2 + f.grBroadband));
+        liftTop.emplace_back (xm, yGr (std::max (0.0f, -f.level)));
         x = x0;
         lastX = x0;
     }
@@ -136,6 +139,8 @@ void SibilanceTimeline::paint (juce::Graphics& g)
     };
     fillFromTop (s2Top, c::stage2);
     fillFromTop (shTop, c::regionSh);
+    if (levelerOn)
+        fillFromTop (liftTop, c::sLift);
     fillFromTop (sTop, c::regionS);
 
     g.setColour (c::accent);
@@ -153,9 +158,13 @@ void SibilanceTimeline::paint (juce::Graphics& g)
     // Legend, on the title row: inside the plot the reduction curves, which hang from the top, hid it.
     auto legend = title.withTrimmedLeft (juce::GlyphArrangement::getStringWidth (font (11.5f, true), "SIBILANCE TIMELINE") + 22.0f)
                       .withTrimmedRight (36.0f);
-    const std::pair<const char*, juce::Colour> items[] = { { "S REDUCTION", c::regionS }, { "SH REDUCTION", c::regionSh },
-                                                           { "STAGE 2", c::stage2 }, { "OUTPUT", c::accent },
-                                                           { "FRICATIVE KEPT", c::protect }, { "TRANSIENT KEPT", c::transient } };
+    // While the S Leveler is on the SH and stage 2 reductions rest: their place goes to its raises.
+    std::vector<std::pair<const char*, juce::Colour>> items { { "S REDUCTION", c::regionS } };
+    if (levelerOn)
+        items.push_back ({ "S LIFT", c::sLift });
+    else
+        items.insert (items.end(), { { "SH REDUCTION", c::regionSh }, { "STAGE 2", c::stage2 } });
+    items.insert (items.end(), { { "OUTPUT", c::accent }, { "FRICATIVE KEPT", c::protect }, { "TRANSIENT KEPT", c::transient } });
     g.setFont (font (10.0f, true));
     for (const auto& [text, col] : items)
     {
@@ -345,6 +354,30 @@ void SpectrumDisplay::paint (juce::Graphics& g)
     bell (meters.cutHzS, meters.grSDb, c::regionS, 0.7f);
     bell (meters.eventPeakHz, meters.grStage2Db, c::stage2, 0.25f);
 
+    // S Leveler: everything above the corner moves together (raises are drawn upwards).
+    if (std::abs (meters.levelerGainDb) > 0.05f && meters.levelerHz > 0.0f)
+    {
+        const float top = r.getY() + 18.0f;
+        juce::Path p;
+        p.startNewSubPath (xForHz (0.5f * meters.levelerHz, r), top);
+        for (int i = 0; i <= 60; ++i)
+        {
+            const float hz = 0.5f * meters.levelerHz * std::pow (40000.0f / meters.levelerHz, (float) i / 60.0f);
+            const float q = hz / meters.levelerHz, w = q * q * q * q / (1.0f + q * q * q * q);
+            p.lineTo (xForHz (hz, r), top + w * meters.levelerGainDb * 3.0f);
+        }
+        const auto col = meters.levelerGainDb > 0.0f ? c::regionS : c::sLift;
+        juce::Path fill (p);
+        fill.lineTo (r.getRight(), top);
+        fill.closeSubPath();
+        g.setColour (col.withAlpha (0.3f));
+        g.fillPath (fill);
+        g.setColour (col);
+        g.strokePath (p, juce::PathStrokeType (1.4f));
+    }
+    for (std::size_t k = 0; k < meters.whistleDb.size(); ++k)
+        bell (meters.whistleHz[k], meters.whistleDb[k], c::whistle, 0.09f);
+
     g.setColour (c::textMuted);
     g.setFont (font (10.0f));
     g.drawText ("IN", juce::Rectangle<float> (r.getRight() - 90.0f, r.getY(), 40.0f, 12.0f), juce::Justification::centredRight);
@@ -432,6 +465,11 @@ void FeaturePanel::paint (juce::Graphics& g)
     line ("CPU", juce::String (cpu * 100.0, 1) + " %   STEREO CORR. " + juce::String (meters.outputCorrelation, 2));
     line ("PROFILE", juce::String (meters.typicalSPeakHz / 1000.0f, 1) + " / " + juce::String (meters.typicalShPeakHz / 1000.0f, 1)
                          + " kHz, " + juce::String (juce::roundToInt (meters.typicalRelDb)) + " dB, " + juce::String ((int) meters.profileEvents) + " events");
+    if (meters.levelerOn)
+    {
+        const float gain = std::abs (meters.levelerGainDb) < 0.05f ? 0.0f : -meters.levelerGainDb;
+        line ("S LEVELER", (gain > 0.0f ? "+" : "") + juce::String (gain, 1) + " dB,  USUAL S " + juce::String (meters.levelerTypicalDb, 1) + " dB");
+    }
     if (meters.learning || meters.learnProgress > 0.0f)
         line ("LEARN", meters.learning ? juce::String (juce::roundToInt (meters.learnProgress * 100.0f)) + " %" : juce::String ("custom profile ready"));
 }

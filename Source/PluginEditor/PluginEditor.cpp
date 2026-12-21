@@ -16,6 +16,13 @@ namespace
     };
 
     // Pages of controls (every entry is a real parameter of dsp::parameterSpecs()).
+    const ControlInfo kEasy[] = {
+        { "leveler", "S Leveler", "Brings every S to the level you choose against the voice, with one gain per S, as an engineer does by hand. It takes the place of the threshold, so one setting suits any voice. Off: the threshold de-esser of the other pages." },
+        { "levelerTarget", "S Level", "How loud an S should be against the voice. In speech most lie between -5 and -12 dB. Lower is softer; below about -17 dB an S starts to sound like TH." },
+        { "levelerEvenness", "Evenness", "100 %: every S at the same level. Lower values keep part of the difference between loud and soft ones; at 0 % they all move together." },
+        { "whistle", "De-Whistle", "Finds the whistle inside an S and follows it with a narrow cut, only while the S lasts. Works with or without the S Leveler." },
+        { "whistleAmount", "Whistle", "How much of the whistle goes. 100 %: down to the level of the S around it." },
+    };
     const ControlInfo kDetection[] = {
         { "threshold", "Threshold", "Level at which a detected sibilant starts to be reduced. Relative mode: dB re the running voice level (robust to level changes and to compression before the de-esser); absolute mode: dBFS." },
         { "thresholdMode", "Threshold Mode", "Relative follows the voice level; Absolute is a fixed dBFS threshold." },
@@ -43,6 +50,7 @@ namespace
         { "adaptiveRelease", "Adaptive Release", "Faster release into the next vowel, slower inside long sibilants." },
         { "persistence", "Persistence", "How long an event stays alive after the evidence drops (hysteresis)." },
         { "gainFloor", "Gain Floor", "Deepest attenuation allowed for any single band or spectral bin." },
+        { "levelerLift", "Lift Soft S", "S Leveler: the most a soft S may be raised. 0 dB: loud ones come down, soft ones stay as they are." },
     };
     const ControlInfo kPreservation[] = {
         { "intelligibilityGuard", "Intell. Guard", "Master strength of the Intelligibility Guard: the reduction saturates near the natural sibilance level and yields when the high band holds fricatives, transients or harmonics." },
@@ -82,6 +90,10 @@ namespace
     {
         return dynamic_cast<juce::AudioParameterBool*> (s.getParameter (id)) != nullptr;
     }
+    bool needsLeveler (const juce::String& id) { return id == "levelerTarget" || id == "levelerEvenness" || id == "levelerLift"; }
+    bool needsWhistle (const juce::String& id) { return id == "whistleAmount"; }
+
+    const juce::Identifier kPageProperty { "editorPage" }; // the page last chosen, saved with the session
 } // namespace
 
 ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
@@ -107,8 +119,9 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
     learnButton.setTooltip ("Analyses 20 s of voice and stores a Custom sibilance profile (peak frequencies, level, rise time).");
     learnButton.onClick = [this] { processor.requestLearn (20.0); learnTicks = 1; };
 
-    const char* pageNames[] = { "DETECTION", "DYNAMICS", "PRESERVATION", "PROCESSING", "STEREO & SIDECHAIN", "OUTPUT" };
-    const juce::Colour accents[] = { c::probability, c::regionS, c::protect, c::stage2, c::accent, c::metalLight };
+    const juce::StringArray pageNames { "EASY", "DETECTION", "DYNAMICS", "PRESERVATION", "PROCESSING", "STEREO & SIDECHAIN", "OUTPUT" };
+    jassert (pageNames.size() == kNumPages);
+    const juce::Colour accents[] = { c::leveler, c::probability, c::regionS, c::protect, c::stage2, c::accent, c::metalLight };
     auto makePage = [&] (const ControlInfo* infos, int count, juce::Colour accent)
     {
         std::vector<juce::Component*> list;
@@ -116,31 +129,54 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
         {
             const auto& info = infos[i];
             std::unique_ptr<juce::Component> comp;
+            juce::SettableTooltipClient* tip = nullptr;
             if (isChoice (s, info.id))
-                comp = std::make_unique<ui::ChoiceBox> (s, info.id, info.name, info.tooltip);
+            {
+                auto box = std::make_unique<ui::ChoiceBox> (s, info.id, info.name, info.tooltip);
+                tip = &box->box;
+                comp = std::move (box);
+            }
             else if (isSwitch (s, info.id))
-                comp = std::make_unique<ui::Toggle> (s, info.id, juce::String (info.name).toUpperCase(), info.tooltip);
+            {
+                auto toggle = std::make_unique<ui::Toggle> (s, info.id, juce::String (info.name).toUpperCase(), info.tooltip);
+                tip = &toggle->button;
+                comp = std::move (toggle);
+            }
             else
-                comp = std::make_unique<ui::Knob> (s, info.id, info.name, accent, info.tooltip);
+            {
+                auto knob = std::make_unique<ui::Knob> (s, info.id, info.name, accent, info.tooltip);
+                tip = &knob->slider;
+                comp = std::move (knob);
+            }
+            const juce::String id (info.id);
+            if (dsp::replacedByLeveler (info.id) || needsLeveler (id) || needsWhistle (id))
+                dependents.push_back ({ comp.get(), tip, id, info.tooltip });
             addChildComponent (*comp);
             list.push_back (comp.get());
             owned.push_back (std::move (comp));
         }
         pages.push_back (list);
     };
-    makePage (kDetection, (int) std::size (kDetection), accents[0]);
-    makePage (kDynamics, (int) std::size (kDynamics), accents[1]);
-    makePage (kPreservation, (int) std::size (kPreservation), accents[2]);
-    makePage (kProcessing, (int) std::size (kProcessing), accents[3]);
-    makePage (kStereo, (int) std::size (kStereo), accents[4]);
-    makePage (kOutput, (int) std::size (kOutput), accents[5]);
+    makePage (kEasy, (int) std::size (kEasy), accents[0]);
+    addChildComponent (levelerDisplay);
+    pages.back().push_back (&levelerDisplay);
+    makePage (kDetection, (int) std::size (kDetection), accents[1]);
+    makePage (kDynamics, (int) std::size (kDynamics), accents[2]);
+    makePage (kPreservation, (int) std::size (kPreservation), accents[3]);
+    makePage (kProcessing, (int) std::size (kProcessing), accents[4]);
+    makePage (kStereo, (int) std::size (kStereo), accents[5]);
+    makePage (kOutput, (int) std::size (kOutput), accents[6]);
 
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < kNumPages; ++i)
     {
         auto& b = pageButtons[(std::size_t) i];
         b.setButtonText (pageNames[i]);
         b.setClickingTogglesState (false);
-        b.onClick = [this, i] { showPage ((Page) i); };
+        b.onClick = [this, i, name = pageNames[i]]
+        {
+            showPage ((Page) i);
+            processor.getState().state.setProperty (kPageProperty, name, nullptr);
+        };
         addAndMakeVisible (b);
     }
 
@@ -152,7 +188,8 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
     setResizeLimits (980, 650, 1800, 1200);
     getConstrainer()->setFixedAspectRatio (1180.0 / 780.0);
     setSize (1180, 780);
-    showPage (Page::Detection);
+    // The page last used in this session; EASY the first time.
+    showPage ((Page) juce::jmax (0, pageNames.indexOf (s.state.getProperty (kPageProperty).toString())));
     startTimerHz (30);
 }
 
@@ -168,9 +205,26 @@ void ZygoteDeessEditor::showPage (Page newPage)
     for (std::size_t i = 0; i < pages.size(); ++i)
         for (auto* comp : pages[i])
             comp->setVisible ((int) i == (int) page);
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < kNumPages; ++i)
         pageButtons[(std::size_t) i].setToggleState (i == (int) page, juce::dontSendNotification);
     layoutPage (pageArea);
+    repaint (pageArea);
+}
+
+void ZygoteDeessEditor::updateDimming (bool levelerOn, bool whistleOn)
+{
+    for (auto& d : dependents)
+    {
+        const bool resting = needsWhistle (d.id) ? ! whistleOn : needsLeveler (d.id) ? ! levelerOn : levelerOn;
+        if (resting == d.resting)
+            continue;
+        d.resting = resting;
+        d.component->setAlpha (resting ? 0.35f : 1.0f);
+        const char* why = needsWhistle (d.id) ? "Waiting: DE-WHISTLE is off (EASY page). "
+                          : needsLeveler (d.id) ? "Waiting: S LEVELER is off (EASY page). "
+                                                : "Not in use: S LEVELER is on (EASY page) and takes its place. ";
+        d.tip->setTooltip (resting ? why + d.tooltip : d.tooltip);
+    }
 }
 
 void ZygoteDeessEditor::refreshFromProcessor()
@@ -181,6 +235,7 @@ void ZygoteDeessEditor::refreshFromProcessor()
     {
         const auto& m = meterScratch[(std::size_t) i];
         timeline.push (m, fs);
+        levelerDisplay.push (m, m.blockSamples / std::max (1.0, fs));
         last = m;
     }
     const int n = processor.popScope (scopeIn.data(), scopeOut.data(), (int) scopeIn.size());
@@ -191,6 +246,9 @@ void ZygoteDeessEditor::refreshFromProcessor()
     spectrum.setState (last, value ("freqLow"), value ("freqHigh"), value ("scLowCut"), value ("scHighCut"), fs);
     features.setState (last, fs, processor.cpuLoad());
     timeline.setLatency (last.latencySamples / std::max (1.0, fs));
+    timeline.setLevelerOn (value ("leveler") >= 0.5);
+    levelerDisplay.setTarget (value ("levelerTarget"));
+    updateDimming (value ("leveler") >= 0.5, value ("whistle") >= 0.5);
 
     const float dt = 1.0f / 30.0f;
     inputMeter.push (juce::Decibels::decibelsToGain (last.inputPeakDb), juce::Decibels::decibelsToGain (last.inputPeakDb), 1, dt);
@@ -215,6 +273,8 @@ void ZygoteDeessEditor::refreshFromProcessor()
     timeline.repaint();
     spectrum.repaint();
     features.repaint();
+    if (page == Page::Easy)
+        levelerDisplay.repaint();
 }
 
 void ZygoteDeessEditor::paint (juce::Graphics& g)
@@ -236,12 +296,19 @@ void ZygoteDeessEditor::paint (juce::Graphics& g)
                 juce::Justification::centredLeft);
     g.setColour (c::panelEdge);
     g.drawHorizontalLine (headerArea.getBottom(), 0.0f, (float) getWidth());
+    if (page == Page::Easy)
+        g.drawVerticalLine (easyDivider, (float) pageArea.getY() + 14.0f, (float) pageArea.getBottom() - 14.0f);
 }
 
 void ZygoteDeessEditor::layoutPage (juce::Rectangle<int> area)
 {
     if (area.isEmpty() || pages.empty())
         return;
+    if (page == Page::Easy)
+    {
+        layoutEasyPage (area);
+        return;
+    }
     const auto& list = pages[(std::size_t) page];
     const int maxCells = 13;
     const int w = area.getWidth() / std::max (7, std::min (maxCells, (int) list.size()));
@@ -252,6 +319,30 @@ void ZygoteDeessEditor::layoutPage (juce::Rectangle<int> area)
         if (dynamic_cast<ui::ChoiceBox*> (comp) != nullptr || dynamic_cast<ui::Toggle*> (comp) != nullptr)
             cell = cell.withSizeKeepingCentre (cell.getWidth(), juce::jmin (cell.getHeight(), 56));
         comp->setBounds (cell.reduced (2, 0));
+    }
+}
+
+/** Two groups, each a switch followed by its knobs, and the display in the rest of the row. */
+void ZygoteDeessEditor::layoutEasyPage (juce::Rectangle<int> area)
+{
+    const auto& list = pages[(std::size_t) Page::Easy];
+    const int w = area.getWidth() / 9, gap = w / 7;
+    auto left = area.removeFromLeft (w * 5 + 2 * gap);
+    levelerDisplay.setBounds (area.withTrimmedLeft (gap / 2));
+    auto row = left.withSizeKeepingCentre (left.getWidth(), juce::jmin (left.getHeight(), juce::roundToInt (w * 1.45f)));
+    for (std::size_t i = 0; i < list.size(); ++i)
+    {
+        auto* comp = list[i];
+        if (comp == &levelerDisplay)
+            continue;
+        const bool isToggle = dynamic_cast<ui::Toggle*> (comp) != nullptr;
+        if (isToggle && i > 0)
+        {
+            easyDivider = row.getX() + gap / 2;
+            row.removeFromLeft (gap);
+        }
+        auto cell = row.removeFromLeft (w);
+        comp->setBounds (isToggle ? cell.withSizeKeepingCentre (cell.getWidth(), juce::jmin (cell.getHeight(), 56)) : cell.reduced (2, 0));
     }
 }
 
@@ -287,7 +378,7 @@ void ZygoteDeessEditor::resized()
     features.setBounds (middle);
     body.removeFromTop (px (8.0f));
     auto tabs = body.removeFromTop (px (26.0f));
-    const int tw = tabs.getWidth() / 6;
+    const int tw = tabs.getWidth() / kNumPages;
     for (auto& b : pageButtons)
         b.setBounds (tabs.removeFromLeft (tw).reduced (px (2.0f), 0));
     body.removeFromTop (px (6.0f));
