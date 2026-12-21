@@ -680,7 +680,7 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
     const SibilanceFeatures& f = a.features.current();
     const ConsonantVector& cv = a.zcfm.vector();
     float* r = telData + (std::size_t) telRows * kTelNumColumns;
-    const double v[kTelNumColumns] = {
+    const double v[kTelAverage8ms] = {
         f.levelDb, f.lfDb, f.hfDb, f.hfRatioDb, f.centroidHz, f.spreadHz, f.skewness, f.kurtosis,
         f.flatness, f.peakHz, f.contrastDb, f.sRatioDb, f.zcrHz, f.periodicity, f.onsetDb, f.voiceDb,
         f.relHfDb, f.snrHfDb, f.runMs, f.preRunDb,
@@ -692,8 +692,13 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
         l.grS, l.grSh, l.grStage2, l.grBroadband, l.cutS.centreHz(), l.cutSh.centreHz(), splitHz,
         input, output
     };
-    for (int i = 0; i < kTelNumColumns; ++i)
+    for (int i = 0; i < kTelAverage8ms; ++i)
         r[i] = (float) v[i];
+    for (int i = 0; i < kNumAveraged; ++i)
+    {
+        r[kTelAverage8ms + i] = (float) f.average8ms[(std::size_t) i];
+        r[kTelAverage30ms + i] = (float) f.average30ms[(std::size_t) i];
+    }
     ++telRows;
 }
 

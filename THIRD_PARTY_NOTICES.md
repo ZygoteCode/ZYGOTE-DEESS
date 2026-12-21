@@ -82,6 +82,23 @@ source tree at the paths listed in that file.
 VST is a registered trademark of Steinberg Media Technologies GmbH. The VST 3 SDK interfaces (3.8.0, MIT licence) are
 included in JUCE.
 
+## Data behind the sibilance classifier
+
+The coefficients in `Source/Engine/ZSCE/ClassifierModel.h` were fitted offline on acoustic descriptors computed from the
+recordings below, and the factory preset thresholds were calibrated on some of them. No recording, transcription or label file is
+included in this repository or in the binaries.
+
+- **PTDB-TUG**, Pitch Tracking Database from Graz University of Technology (G. Pirker, M. Wohlmayr, S. Petrik, F. Pernkopf, "A Pitch
+  Tracking Corpus with Evaluation on Multipitch Tracking Scenario", Interspeech 2011),
+  https://www.spsc.tugraz.at/databases-and-tools/ptdb-tug-pitch-tracking-database-from-graz-university-of-technology.html.
+  Contains information from PTDB-TUG, which is made available under the Open Database License (ODbL) 1.0
+  (https://opendatacommons.org/licenses/odbl/1-0/); its contents are under the Database Contents License (DbCL) 1.0.
+- **VocalSet** (J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, "VocalSet: A Singing Voice Dataset", ISMIR 2018),
+  https://zenodo.org/records/1442513 (file `VocalSet11.zip`), Creative Commons Attribution 4.0 International
+  (https://creativecommons.org/licenses/by/4.0/). Changes: only descriptors of sung vowels were used.
+- **CMUdict**, the CMU Pronouncing Dictionary (Copyright (C) 1993-2015 Carnegie Mellon University, BSD-style licence),
+  https://github.com/cmusphinx/cmudict: used offline to find the phones of the PTDB-TUG sentences.
+
 ## Development-only tools (not distributed with the plug-in)
 
 | Tool | Licence |

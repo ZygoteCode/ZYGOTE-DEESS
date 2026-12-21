@@ -7,6 +7,7 @@ add_executable(zygote_tests
     Support/AllocationCounter.cpp
     Unit/SmokeTests.cpp
     Unit/AnalysisTests.cpp
+    Unit/ClassifierTests.cpp
     Unit/EngineTests.cpp
     Unit/ProcessorTests.cpp
 )

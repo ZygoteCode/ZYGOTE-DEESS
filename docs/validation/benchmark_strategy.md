@@ -37,16 +37,18 @@ sovrappone almeno per il 30 %.
 
 **Rilevatori confrontati.** Tutti girano nello stesso motore, con la stessa analisi:
 
-1. **ZSCE appreso:** regressione logistica multinomiale addestrata offline, coefficienti congelati
-   in `ClassifierModel.h`.
-2. **ZSCE regole:** regole deterministiche dalla letteratura, soglie calibrate sul train.
+1. **ZSCE appreso:** modello addestrato offline (parte lineare più 16 unità tanh), coefficienti
+   congelati in `ClassifierModel.h`; accanto, il modello di v0.1.0 come riferimento.
+2. **ZSCE regole:** regole deterministiche dalla letteratura, soglie calibrate sul corpus sintetico.
 3. **Classico:** livello della banda alta rispetto alla voce sopra una soglia, cioè il comportamento
    di un de-esser a soglia relativa; la soglia è scelta per il miglior F1.
 4. **Rapporto banda alta / banda piena:** la famiglia "level independent" (dbx 902 / FG-DS), con la
    soglia scelta per il miglior F1.
 
-**Materiale.** Corpus sintetico di test (semi, parlanti e catene disgiunti dal train) e parlato reale
-PTDB-TUG (`dataset_specification.md`, §3).
+**Materiale.** Corpus sintetico di test (semi, parlanti e catene disgiunti dal train); parlato reale
+PTDB-TUG con etichette di fono, 6 parlanti e frasi mai visti, come registrato e attraverso catene
+casuali (`dataset_specification.md`, §3); canto di sole vocali di 6 cantanti mai visti, dove ogni
+sibilante è un falso allarme (§4).
 
 ## 2. Benchmark del processore
 

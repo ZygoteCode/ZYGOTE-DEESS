@@ -1,58 +1,96 @@
-# ZSCE classifier fit (2026-12-20)
+# ZSCE classifier fit (2026-12-21)
 
-Corpus sintetico etichettato, analisi del motore di produzione (telemetria a 1 ms), righe a meno di 3 ms da un cambio di etichetta escluse. Train: 1328911 righe (192 enunciati); test: 506520 righe (72 enunciati, semi, parlanti e catene disgiunti). Regressione logistica multinomiale, L2 = 1e-3, pesi di classe bilanciati; L-BFGS: CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL.
+Modello: softmax di una parte lineare più 16 unità tanh, 28 ingressi, 734 coefficienti; L2 = 0.0001, pesi di classe alla radice quadrata, L-BFGS (220 iterazioni).
 
-## Sibilante contro resto (soglia 0,5)
+Addestramento: real speech 387705 righe, peso 55 %; synthetic 110771 righe, peso 30 %; sung vowels 82171 righe, peso 15 %. Voci reali: PTDB-TUG, 14 parlanti, etichette di fono automatiche ([controllo](alignment_check.md)). Prove: 6 parlanti e frasi mai visti (F03, M03, F06, M06, F09, M09, scelti prima di guardare i risultati), 72 enunciati sintetici con altri semi, 6 altri cantanti. Righe ogni 4 ms, a più di 5 ms (3 ms per il sintetico) da un cambio di etichetta. Soglia 0,5.
 
-| Rilevatore | Precision | Recall | F1 | Falsi positivi su non-sibilanti | su occlusive | su vocali | su respiri | su silenzio |
+## Voci reali come registrate: sibilante contro il resto
+
+| Rilevatore | Precision | Recall | F1 | AP | Falsi positivi su /f v th dh h/ | su rilasci e schiocchi | su suoni sonori | su respiri |
 |---|---|---|---|---|---|---|---|---|
-| ZSCE appreso | 0.984 | 0.967 | 0.975 | 0.001 | 0.014 | 0.001 | 0.000 | 0.007 |
-| ZSCE regole (soglie calibrate sul train) | 0.960 | 0.827 | 0.889 | 0.017 | 0.068 | 0.001 | 0.000 | 0.002 |
-| Classico: banda alta >= -7 dB re voce | 0.649 | 0.715 | 0.681 | 0.234 | 0.179 | 0.070 | 0.000 | 0.010 |
+| **ZSCE v0.2.0** | 0.952 | 0.834 | 0.889 | 0.957 | 1.1 % | 3.0 % | 0.2 % | 0.0 % |
+| ZSCE v0.1.0 (solo sintetico) | 0.906 | 0.554 | 0.688 | 0.843 | 0.5 % | 3.2 % | 0.5 % | 0.0 % |
+| ZSCE regole | 0.926 | 0.562 | 0.699 | 0.712 | 0.5 % | 5.7 % | 0.2 % | 0.1 % |
+| Classico: banda alta ≥ -6 dB re voce (soglia migliore su questa prova) | 0.356 | 0.679 | 0.467 | 0.329 | 7.3 % | 22.3 % | 16.2 % | 1.9 % |
 
-Soglie delle regole dopo la calibrazione: indice di sibilanza S(contrast; 14, 20) dB, livello re voce S(rel_hf; -28, -20) dB (F1 train 0.903).
+## Voci reali attraverso catene di ripresa casuali: sibilante contro il resto
 
-## Matrice di confusione: ZSCE appreso (righe = verità, colonne = predizione)
+| Rilevatore | Precision | Recall | F1 | AP | Falsi positivi su /f v th dh h/ | su rilasci e schiocchi | su suoni sonori | su respiri |
+|---|---|---|---|---|---|---|---|---|
+| **ZSCE v0.2.0** | 0.922 | 0.884 | 0.903 | 0.954 | 3.0 % | 5.0 % | 0.4 % | 0.1 % |
+| ZSCE v0.1.0 (solo sintetico) | 0.875 | 0.660 | 0.752 | 0.863 | 0.9 % | 5.9 % | 0.8 % | 0.0 % |
+| ZSCE regole | 0.916 | 0.590 | 0.718 | 0.725 | 0.9 % | 6.6 % | 0.2 % | 0.1 % |
+| Classico: banda alta ≥ -3 dB re voce (soglia migliore su questa prova) | 0.479 | 0.622 | 0.541 | 0.390 | 6.0 % | 23.1 % | 8.2 % | 1.1 % |
+
+## Voci sintetiche: sibilante contro il resto
+
+| Rilevatore | Precision | Recall | F1 | AP | Falsi positivi su /f v th dh h/ | su rilasci e schiocchi | su suoni sonori | su respiri |
+|---|---|---|---|---|---|---|---|---|
+| **ZSCE v0.2.0** | 0.995 | 0.960 | 0.977 | 0.997 | 0.5 % | 0.2 % | 0.0 % | 0.0 % |
+| ZSCE v0.1.0 (solo sintetico) | 0.984 | 0.968 | 0.976 | 0.994 | 0.1 % | 1.5 % | 0.1 % | 0.0 % |
+| ZSCE regole | 0.960 | 0.827 | 0.888 | 0.920 | 1.7 % | 6.9 % | 0.0 % | 0.0 % |
+| Classico: banda alta ≥ -7 dB re voce (soglia migliore su questa prova) | 0.649 | 0.714 | 0.680 | 0.537 | 23.4 % | 17.8 % | 7.0 % | 0.0 % |
+
+## Per fono, voci reali come registrate
+
+*frames*: istanti chiamati sibilante; *events*: segmenti con almeno 20 ms di fila.
+
+| Phone | Instances | v0.1.0: frames | v0.1.0: events | v0.2.0: frames | v0.2.0: events |
+|---|---|---|---|---|---|
+| /s/ | 889 | 57.4 % | 71.8 % | 87.6 % | 93.9 % |
+| /z/ | 560 | 57.9 % | 67.5 % | 81.2 % | 91.8 % |
+| /sh zh/ | 174 | 47.1 % | 54.0 % | 82.3 % | 90.8 % |
+| /ch jh/ | 189 | 43.6 % | 40.7 % | 61.1 % | 63.0 % |
+| /f th/ | 423 | 0.2 % | 0.0 % | 1.0 % | 1.4 % |
+| /v dh/ | 638 | 0.8 % | 0.3 % | 1.1 % | 0.8 % |
+| /h/ | 310 | 0.4 % | 0.3 % | 1.3 % | 1.3 % |
+| /t/ | 736 | 7.8 % | 2.6 % | 8.3 % | 3.5 % |
+| /k/ | 492 | 0.1 % | 0.0 % | 0.1 % | 0.0 % |
+| /p/ | 361 | 0.0 % | 0.0 % | 0.0 % | 0.0 % |
+| /b d g/ | 908 | 2.7 % | 0.4 % | 1.5 % | 0.4 % |
+| /tr dr/ | 78 | 15.7 % | 11.5 % | 27.0 % | 21.8 % |
+| vowels | 6743 | 0.6 % | 0.4 % | 0.3 % | 0.2 % |
+| sonorants | 3883 | 0.3 % | 0.1 % | 0.2 % | 0.3 % |
+| pause: silence | – | 0.0 % | – | 0.0 % | – |
+| pause: clicks | – | 3.7 % | – | 3.0 % | – |
+| pause: breaths | – | 0.0 % | – | 0.0 % | – |
+
+## Per parlante di prova (F1)
+
+| Parlante | v0.1.0 | v0.2.0 |
+|---|---|---|
+| F03 | 0.864 | 0.927 |
+| M03 | 0.643 | 0.867 |
+| F06 | 0.329 | 0.762 |
+| M06 | 0.811 | 0.941 |
+| F09 | 0.581 | 0.893 |
+| M09 | 0.689 | 0.906 |
+
+## Canto reale di sole vocali (VocalSet, 6 cantanti di prova)
+
+11.2 minuti di scale, arpeggi e note tenute: ogni sibilante è un falso allarme.
+
+| Rilevatore | Tempo chiamato sibilante | Eventi ≥ 20 ms al minuto |
+|---|---|---|
+| ZSCE v0.1.0 | 2.17 % | 15.72 |
+| **ZSCE v0.2.0** | 0.02 % | 0.09 |
+
+## Frequenza di campionamento (una sequenza per parlante di prova, ricampionata)
+
+| Frequenza | Precision | Recall | F1 |
+|---|---|---|---|
+| 44.1 kHz | 0.957 | 0.856 | 0.904 |
+| 48 kHz | 0.958 | 0.839 | 0.894 |
+| 96 kHz | 0.963 | 0.805 | 0.877 |
+| 192 kHz | 0.964 | 0.796 | 0.872 |
+
+## Matrice di confusione, voci reali come registrate (righe = etichetta, colonne = v0.2.0)
 
 | | sibilant | nonsibilant | vowel | plosive | breath | silence | recall |
 |---|---|---|---|---|---|---|---|
-| **sibilant** | 83647 | 443 | 35 | 1531 | 22 | 342 | 0.972 |
-| **nonsibilant** | 96 | 32461 | 1476 | 4577 | 990 | 834 | 0.803 |
-| **vowel** | 417 | 1274 | 237865 | 3523 | 5972 | 3893 | 0.940 |
-| **plosive** | 595 | 3567 | 381 | 20300 | 4459 | 167 | 0.689 |
-| **breath** | 0 | 0 | 136 | 423 | 4671 | 164 | 0.866 |
-| **silence** | 731 | 773 | 321 | 912 | 645 | 88877 | 0.963 |
-| precision | 0.978 | 0.843 | 0.990 | 0.649 | 0.279 | 0.943 | |
-
-## Matrice di confusione: ZSCE regole (righe = verità, colonne = predizione)
-
-| | sibilant | nonsibilant | vowel | plosive | breath | silence | recall |
-|---|---|---|---|---|---|---|---|
-| **sibilant** | 72109 | 2475 | 11047 | 261 | 68 | 60 | 0.838 |
-| **nonsibilant** | 1475 | 28284 | 8785 | 149 | 1523 | 218 | 0.700 |
-| **vowel** | 5939 | 1838 | 229349 | 103 | 12401 | 3314 | 0.907 |
-| **plosive** | 2543 | 13890 | 5440 | 194 | 6360 | 1042 | 0.007 |
-| **breath** | 1 | 23 | 2433 | 0 | 2599 | 338 | 0.482 |
-| **silence** | 1015 | 10154 | 10624 | 16 | 138 | 70312 | 0.762 |
-| precision | 0.868 | 0.499 | 0.857 | 0.268 | 0.113 | 0.934 | |
-
-## Pesi (feature standardizzate)
-
-| feature | sibilant | nonsibilant | vowel | plosive | breath | silence |
-|---|---|---|---|---|---|---|
-| hf_ratio | -0.22 | +0.18 | -3.10 | +0.52 | +3.05 | -0.43 |
-| centroid_khz | -0.29 | +0.99 | +0.67 | -0.95 | -1.65 | +1.22 |
-| spread_khz | +0.38 | -0.91 | -0.31 | -0.17 | +0.18 | +0.82 |
-| skewness | -0.11 | +0.34 | -0.53 | -0.09 | +0.72 | -0.32 |
-| asinh_kurtosis | -1.00 | -0.28 | -0.05 | +0.66 | +0.21 | +0.47 |
-| flatness | -2.06 | +1.83 | -0.08 | -0.11 | +0.86 | -0.43 |
-| peak_khz | +0.16 | -0.30 | -0.31 | +0.73 | +0.11 | -0.38 |
-| contrast | +3.66 | +0.34 | -0.94 | +0.32 | -3.64 | +0.26 |
-| s_ratio | +1.95 | -0.29 | -0.96 | +0.59 | -1.54 | +0.25 |
-| log_zcr | -0.31 | -0.65 | -1.59 | +0.65 | +0.66 | +1.23 |
-| periodicity | +0.18 | +0.06 | +0.90 | -0.48 | -0.07 | -0.59 |
-| onset | -0.19 | +0.06 | +0.11 | -0.08 | +0.26 | -0.17 |
-| rel_hf | +0.96 | -0.22 | +1.18 | +0.09 | -0.25 | -1.76 |
-| snr_hf | +0.49 | +1.02 | -0.09 | +0.58 | -0.42 | -1.58 |
-| run_100ms | -0.27 | +0.01 | +0.62 | -0.35 | -0.30 | +0.30 |
-| pre_run | +0.08 | +0.34 | +0.02 | -0.43 | -0.18 | +0.16 |
+| **sibilant** | 31320 | 2710 | 1036 | 1431 | 53 | 17 | 0.857 |
+| **nonsibilant** | 371 | 13061 | 6344 | 1245 | 676 | 1787 | 0.556 |
+| **vowel** | 775 | 5757 | 213243 | 6243 | 641 | 7959 | 0.909 |
+| **plosive** | 514 | 1236 | 575 | 9698 | 315 | 1464 | 0.703 |
+| **breath** | 2 | 192 | 42 | 172 | 2595 | 195 | 0.811 |
+| **silence** | 362 | 2523 | 6105 | 1271 | 1515 | 76102 | 0.866 |

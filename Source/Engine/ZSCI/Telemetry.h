@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DSP/Analysis/SpectralFeatures.h"
+
 #include <array>
 
 namespace zygote::dsp
@@ -17,7 +19,9 @@ enum TelemetryColumn : int
     kTelRequestS, kTelRequestSh, kTelDemandS, kTelDemandSh, kTelDemandStage2, kTelSeverity, kTelGuardCost,
     kTelGrS, kTelGrSh, kTelGrStage2, kTelGrBroadband, kTelCutHzS, kTelCutHzSh, kTelSplitHz,
     kTelInput, kTelOutput,
-    kTelNumColumns
+    kTelAverage8ms,                                  // kNumAveraged columns
+    kTelAverage30ms = kTelAverage8ms + kNumAveraged, // kNumAveraged columns
+    kTelNumColumns = kTelAverage30ms + kNumAveraged
 };
 
 inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
@@ -29,7 +33,9 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "c_sib", "c_fric", "c_trans", "c_harm", "c_intell",
     "request_s", "request_sh", "demand_s", "demand_sh", "demand_stage2", "severity", "guard_cost",
     "gr_s", "gr_sh", "gr_stage2", "gr_broadband", "cut_hz_s", "cut_hz_sh", "split_hz",
-    "input", "output"
+    "input", "output",
+    "hf_ratio_8", "contrast_8", "periodicity_8", "rel_hf_8", "flatness_8", "log_zcr_8",
+    "hf_ratio_30", "contrast_30", "periodicity_30", "rel_hf_30", "flatness_30", "log_zcr_30"
 };
 
 } // namespace zygote::dsp

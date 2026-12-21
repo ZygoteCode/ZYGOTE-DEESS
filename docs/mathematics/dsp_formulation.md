@@ -317,8 +317,9 @@ $R_{hf}>-6$ dB e $\texttt{snrHfDb}>8$ dB.
 
 ### 3.4 Trasformazione d'ingresso del classificatore
 
-`classifierInput()` (`SibilanceClassifier.h`) produce il vettore $x\in\mathbb R^{16}$; la replica
-Python è `Research/Python/zd/features.py`, con gli stessi nomi (`FEATURE_NAMES`).
+`classifierInput()` (`SibilanceClassifier.h`) produce il vettore $x\in\mathbb R^{28}$: 16 descrittori
+istantanei e 12 medie brevi. La replica Python è `Research/Python/zd/features.py`, con gli stessi nomi
+(`FEATURE_NAMES`).
 
 | $i$ | Nome | Trasformazione |
 |---|---|---|
@@ -338,43 +339,58 @@ Python è `Research/Python/zd/features.py`, con gli stessi nomi (`FEATURE_NAMES`
 | 14 | `snr_hf` | $\operatorname{clamp}(\texttt{snrHfDb},0,60)$ |
 | 15 | `run_100ms` | $\min(\text{run},200)/100$ |
 | 16 | `pre_run` | $\operatorname{clamp}(\text{preRun},-60,20)$ |
+| 17–22 | `<nome>_8` | media a un polo, $\tau$ = 8 ms, di $x_1$, $x_8$, $x_{11}$, $x_{13}$, $x_6$, $x_{10}$ |
+| 23–28 | `<nome>_30` | la stessa media con $\tau$ = 30 ms |
+
+Le medie (`average8ms`, `average30ms`) sono aggiornate al passo di controllo,
+$m\leftarrow x+a\,(m-x)$ con $a=a(\tau,f_c)$, partono da 0 e non aggiungono latenza. Danno al
+classificatore una memoria di ciò che è appena passato: un burst dopo una chiusura e una /s/ dopo una
+vocale hanno lo stesso spettro istantaneo ma un passato diverso.
 
 ## 4. ZSCE: classificazione
 
 ### 4.1 Modello appreso
 
 $$
-z_i=\frac{x_i-\bar x_i}{s_i},\qquad \ell_k=b_k+\sum_{i=1}^{16}W_{k,i}\,z_i,\qquad
+z_i=\frac{x_i-\bar x_i}{s_i},\qquad
+h_j=\tanh\Big(a_j+\sum_{i=1}^{28}U_{j,i}\,z_i\Big),\ j=1\ldots16,\qquad
+\ell_k=b_k+\sum_{i=1}^{28}W_{k,i}\,z_i+\sum_{j=1}^{16}V_{k,j}\,h_j,\qquad
 P_k=\frac{e^{\ell_k-\max_j\ell_j}}{\sum_{j}e^{\ell_j-\max_j\ell_j}}
 $$
 
-con $\bar x$, $s$, $W$, $b$ = `kMean`, `kScale`, `kWeights`, `kBias` di `ClassifierModel.h`; classi
-nell'ordine sibilant, nonsibilant, vowel (la classe sonora), plosive, breath, silence. Riga di
-provenienza del file:
+con $\bar x$, $s$, $U$, $a$, $V$, $W$, $b$ = `kMean`, `kScale`, `kHiddenWeights`, `kHiddenBias`,
+`kOutputWeights`, `kWeights`, `kBias` di `ClassifierModel.h` (734 coefficienti oltre alla
+standardizzazione); classi nell'ordine sibilant, nonsibilant, vowel (la classe sonora), plosive,
+breath, silence. Con $V=0$ si ritrova la regressione logistica di v0.1.0.
 
-```text
-fitted 2026-12-20 on 1328911 rows (192 synthetic utterances, seeds 1000-1191); test 506520 rows (seeds 50000-50071): sibilant F1 0.975
-```
+Procedura (`Research/Python/fit_classifier.py`; motivazioni nella
+[decisione 0007](../decisions/0007-real-speech-training.md)):
 
-Procedura (`Research/Python/fit_classifier.py`):
-
-- corpus sintetico etichettato (`zd/corpus.py`) elaborato dal motore di produzione (`zygote_render`,
-  Range 0, altri parametri predefiniti) a $f_s$ = 48 kHz, con una riga di telemetria ogni 48 campioni
-  (1 ms); escluse le righe a meno di 3 ms da un cambio di etichetta;
+- tutto il materiale passa dal motore di produzione (`zygote_render`, Range 0, altri parametri
+  predefiniti), con una riga di telemetria ogni 4 ms:
+  - voci reali PTDB-TUG, 14 parlanti, etichette di fono automatiche (`align_ptdb.py`), 60 % dei flussi
+    in catene di ripresa casuali e 60 % ricampionati di 0,88–1,14: peso 55 %;
+  - corpus sintetico, semi 1000–1191: peso 30 %;
+  - canto di sole vocali VocalSet, 14 cantanti, tutto della classe sonora: peso 15 %;
+- escluse le righe a meno di 5 ms (3 ms nel sintetico) da un cambio di etichetta e quelle senza una
+  classe chiara (/tr dr/, chiusure sonore, limiti dei rumori nelle pause);
 - standardizzazione con media e deviazione standard del train ($+10^{-9}$);
-- regressione logistica multinomiale con penalità L2 $=10^{-3}$ sui pesi e pesi di classe bilanciati
-  ($n/(K\,n_k)$), ottimizzata con L-BFGS-B (al massimo 2000 iterazioni);
-- configurazione completa: train sui semi 1000–1191 (192 enunciati, 1 328 911 righe), test sui semi
-  50000–50071 (72 enunciati, 506 520 righe), con estrazioni di catena e canto separate (offset 777);
-  la configurazione `--quick` ne usa 48 e 24.
+- entropia incrociata con pesi di classe $\sqrt{n/(K\,n_k)}$ e penalità L2 $=10^{-4}$ su $U$, $V$, $W$,
+  minimizzata con L-BFGS-B (220 iterazioni) da una partenza casuale con seme fisso.
 
-Secondo `Research/Reports/classifier_fit.md`, sibilante contro resto a soglia 0,5 sul test
-sintetico: precision 0,984, recall 0,967, F1 0,975. Su parlato reale (PTDB-TUG, frasi SA1 e SA2, 40
-file) `Research/Reports/real_speech_ptdb.md` riporta precision 0,494, recall 0,564, F1 0,527, con
-etichette semi-automatiche che misurano l'accordo con un etichettatore offline non causale, non la
-verità fonetica. Il modello è adattato a 48 kHz; a frequenze diverse le bande alte hanno una forma
-diversa (la pre-distorsione è esatta solo al centro), quindi i descrittori non sono identici, e il
-repository non contiene una verifica del classificatore ad altre frequenze.
+Risultati della classe sibilante a soglia 0,5 (`Research/Reports/classifier_fit.md`):
+
+| Prova, mai vista in addestramento | Precision | Recall | F1 | F1 di v0.1.0 |
+|---|---|---|---|---|
+| 6 parlanti reali, come registrati | 0,952 | 0,834 | 0,889 | 0,688 |
+| gli stessi, in catene di ripresa casuali | 0,922 | 0,884 | 0,903 | 0,752 |
+| sintetico, semi 50000–50071 | 0,995 | 0,960 | 0,977 | 0,976 |
+
+Il modello è adattato a 48 kHz. A frequenze diverse le bande alte hanno una forma diversa (la
+pre-distorsione è esatta solo al centro), quindi i descrittori non sono identici: sulle stesse voci
+reali ricampionate F1 vale 0,904 a 44,1 kHz, 0,894 a 48, 0,877 a 96 e 0,872 a 192 kHz. Test: le
+probabilità del C++ coincidono con quelle calcolate in Python su descrittori casuali
+(`ClassifierTests`, tolleranza $10^{-4}$).
 
 ### 4.2 Regole
 
@@ -402,10 +418,10 @@ e $P_k=\max(s_k,10^{-4})/\sum_j\max(s_j,10^{-4})$. Gli indici sono quelli di
 `docs/research/phonetic_acoustic_analysis.md`: sibilanti più forti delle fricative non sibilanti
 rispetto alla vocale (circa −10 contro −17/−18 dB, Jongman et al.) e picco spettrale compatto
 (indice di sibilanza 20–45 dB nelle sibilanti adulte, Koenig et al. 2013). Le due soglie $\iota$ e
-$\kappa$ sono calibrate sul corpus di addestramento (ricerca a griglia sull'F1 sibilante in
-`fit_classifier.py`), perché i valori della letteratura sono misurati su spettri FFT e non si
-trasferiscono alla misura a terzi d'ottava; con queste soglie le regole hanno F1 0,889 sul test
-sintetico (`classifier_fit.md`). La durata dei burst (circa 20 ms, intervallo di $u$) e il livello dei
+$\kappa$ sono calibrate sul corpus sintetico (ricerca a griglia sull'F1 sibilante, script
+`fit_classifier.py` del tag v0.1.0), perché i valori della letteratura sono misurati su spettri FFT e non si
+trasferiscono alla misura a terzi d'ottava; con queste soglie le regole hanno F1 0,888 sul test
+sintetico e 0,699 sulle voci reali di prova (`classifier_fit.md`). La durata dei burst (circa 20 ms, intervallo di $u$) e il livello dei
 respiri (intervallo di $q$) sono valori di progetto: la letteratura raccolta per il progetto non li
 fornisce. Con `kTrained = true` le regole non vengono usate (`classify()` in modo Auto).
 

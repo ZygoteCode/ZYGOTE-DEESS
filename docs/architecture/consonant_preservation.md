@@ -251,10 +251,10 @@ Il codice protegge i transienti a tre livelli:
 - Le metriche standard non aiutano a validarle: secondo il report STOI usa bande a terzi d'ottava
   fino a circa 4,5 kHz ed è quasi cieco nella banda delle sibilanti, motivo per cui il progetto non
   lo usa come metrica primaria ([`benchmark_strategy.md` §3](../validation/benchmark_strategy.md)).
-- Il classificatore da cui derivano $C_{fric}$, $C_{trans}$ e $C_{harm}$ è addestrato solo su un
-  corpus sintetico. Su parlato reale esiste solo una prima verifica della classe sibilante (F1 0,527
-  con etichette semi-automatiche, `Research/Reports/real_speech_ptdb.md`); i valori di $C$ su voci
-  reali non sono validati.
+- Il classificatore da cui derivano $C_{fric}$, $C_{trans}$ e $C_{harm}$ è verificato su voci reali
+  per la classe sibilante (F1 0,889, `Research/Reports/classifier_fit.md`). L'effetto sul suono, fono
+  per fono, è in `Research/Reports/real_speech_ptdb.md`: con la soglia predefinita le fricative non
+  sibilanti cambiano di meno di 0,1 dB e /t/ di 0,2 dB. I singoli valori di $C$ non sono validati.
 - **Nessuna garanzia contro la lisca.** ZIG limita la riduzione sotto un livello configurabile; il
   report osserva che nessuno studio peer-reviewed misura l'effetto di un de-esser su chiarezza,
   naturalezza o lisca percepite.

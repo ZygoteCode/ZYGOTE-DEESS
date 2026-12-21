@@ -61,46 +61,71 @@ ognuno è un parametro esplicito.
 - Fricative come rumore filtrato con forme spettrali semplificate.
 - Nessuna variazione di stile del parlato.
 
-Un classificatore addestrato su questo materiale può imparare caratteristiche del sintetizzatore:
-per questo la verifica su parlato reale (§3) è obbligatoria.
+Un classificatore addestrato solo su questo materiale impara anche caratteristiche del
+sintetizzatore: v0.1.0 aveva F1 0,976 qui e 0,688 su voci reali mai viste. Per questo il materiale
+reale (§3 e §4) è obbligatorio, in addestramento e in verifica.
 
 ## 3. Parlato reale: PTDB-TUG
 
 - **Fonte e licenza:** PTDB-TUG, Pitch Tracking Database della TU Graz, ODbL 1.0 + DbCL 1.0. La copia
   locale è quella già scaricata e approvata per il progetto ZYGOTE TUNE, usata in sola lettura.
-- **Contenuto:** 20 parlanti inglesi (10 donne, 10 uomini) che leggono frasi TIMIT; microfono a
-  48 kHz, 16 bit; segnale laringografico sincronizzato.
-- **Frasi usate:** SA1 ("She had your dark suit in greasy wash water all year") e SA2 ("Don't ask me
-  to carry an oily rag like that"), lette da tutti i parlanti.
+- **Contenuto:** 20 parlanti di inglese (10 donne, 10 uomini; Stati Uniti, Canada, Inghilterra,
+  Irlanda, Sudafrica) che leggono frasi TIMIT; 4718 registrazioni, 9,6 ore; microfono a 48 kHz,
+  16 bit; segnale laringografico sincronizzato; testi delle frasi.
 
-**Etichette semi-automatiche delle sibilanti.** SA1 contiene quattro sibilanti nell'ordine noto:
-/ʃ/ di *she*, /s/ di *suit*, /s/ o /z/ di *greasy*, /ʃ/ di *wash*. SA2 ne contiene una: /s/ di *ask*.
-Si cercano i segmenti in cui:
+**Etichette di fono** (`Research/Python/align_ptdb.py`, `zd/align.py`, `zd/lexicon.py`).
 
-- il laringografo indica assenza di vibrazione;
-- l'energia sopra 2,5 kHz supera di 20 dB il rumore di fondo;
-- la durata supera 40 ms.
+1. *Testo → foni:* dizionario CMUdict (licenza tipo BSD, copia locale con commit e SHA-256 in
+   `Research/Datasets/cmudict/SOURCE.txt`), più 31 parole trascritte a mano. Occlusive e affricate sono
+   divise in chiusura e rilascio; pause, respiri, varianti di pronuncia, rilasci mancanti e /t d/
+   battute sono facoltativi e li decide l'audio.
+2. *Foni → tempi:* modelli di Markov a singolo fono (3 stati, 8 gaussiane) su MFCC e derivate a passi
+   di 5 ms, addestrati direttamente su PTDB-TUG e poi adattati a ogni parlante. Il laringografo non
+   viene usato.
+3. *Ritocco dei limiti:* i modelli anticipano di 20–35 ms l'inizio dei rumori; inizio e fine vengono
+   riportati dove la banda 3–16 kHz passa a metà strada tra il livello esterno e quello interno.
 
-I segmenti più lunghi, nel numero e nell'ordine attesi dalla frase, sono etichettati sibilanti; i
-segmenti brevi (burst di /t k d g/) occlusivi; le parti sonore vocali. Il /z/ sonoro di *greasy*
-può sfuggire al criterio del laringografo ed è segnalato come incerto. Le etichette sono controllate
-visivamente su spettrogrammi di un campione di file (vedi il report di validazione). Sono
-etichette semi-automatiche e lo si dichiara: misurano l'accordo tra il rilevatore e un etichettatore
-offline non causale, non la verità fonetica.
+**Controllo** (`check_alignment.py`, [report](../../Research/Reports/alignment_check.md)). Tre prove che
+non si fidano dell'allineatore: il laringografo, la stabilità tra due allineatori addestrati su metà
+diverse, l'esame a occhio di spettrogrammi presi a caso. Restano etichette automatiche: qualche
+errore c'è, soprattutto sulle /z/ deboli.
+
+**Dalle etichette alle classi** (`zd/ptdb.py`):
+
+| Classe | Foni |
+|---|---|
+| sibilante | S Z SH ZH CH JH |
+| fricativa non sibilante | F V TH DH HH |
+| sonoro | vocali, L R M N NG W Y, /t d/ battute |
+| transiente | rilasci di P T K B D G; nelle pause, i rumori sotto 60 ms (schiocchi) |
+| respiro | nelle pause, i rumori più lunghi |
+| silenzio | chiusure sorde, parte silenziosa delle pause |
+| *non usati* | /tr dr/ e /t d h/ davanti a Y (a metà tra due classi), chiusure sonore, istanti di una sibilante 18 dB sotto il suo livello pieno, limiti dei rumori nelle pause |
+
+**Split.** F0k e M0k leggono le stesse frasi: si tengono fuori coppie intere, così né la voce né il
+testo di prova compaiono in addestramento. Le due frasi lette da tutti (SA1, SA2) sono escluse
+dall'addestramento.
+
+| Uso | Parlanti | Frasi per parlante |
+|---|---|---|
+| Addestramento | 14: coppie 1, 2, 4, 5, 7, 8, 10 | 120 |
+| Scelta del modello | 4 di quelli (coppie 5 e 8), con un modello addestrato senza di loro | 80 |
+| Prova | 6: coppie 3, 6, 9, fissate prima di guardare i risultati | 80 |
+| Taratura dei preset | 8 di quelli di addestramento | 1 per categoria |
+| Verifica dei preset | i 6 di prova | 1 per categoria |
 
 ## 4. Canto reale: VocalSet
 
-- **Fonte e licenza:** VocalSet 1.1, CC BY 4.0, 44,1 kHz; copia locale del progetto ZYGOTE TUNE.
-- **Materiale:** brani cantati da 20 cantanti (*Row, Row, Row Your Boat*, *Caro mio ben*,
-  *Dona nobis pacem*).
-- **Uso:** metriche senza etichette, cioè quanto il processore cambia la banda alta durante gli
-  eventi rilevati rispetto al resto, preservazione della banda alta delle vocali cantate, stabilità
-  del guadagno, e verifica che le note tenute e il vibrato non attivino il rilevatore.
+- **Fonte e licenza:** VocalSet (Zenodo 1442513, `VocalSet11.zip`), CC BY 4.0, 44,1 kHz; copia locale del progetto ZYGOTE TUNE.
+- **Materiale:** scale, arpeggi e note tenute su singole vocali, 20 cantanti, molte tecniche
+  (normale, vibrato, belt, soffiato, vocal fry, forte, piano). Esclusi lip trill, note inspirate,
+  parlato e brani con testo.
+- **Uso:** non contiene consonanti, quindi ogni sibilante rilevata è un falso allarme. 14 cantanti in
+  addestramento (femminili 1–6, maschili 1–8), 6 in prova (femminili 7–9, maschili 9–11).
 
 ## 5. Da fare (richiede il proprietario)
 
-- **Parlato con etichette fonetiche e licenza permissiva.** CMU ARCTIC ha etichette di fono
-  allineate e una licenza che permette uso e ridistribuzione, ma è a 16 kHz. Il download va
-  approvato.
+- **Canto reale con consonanti:** registrazioni originali o con licenza adatta, da etichettare con lo
+  stesso allineatore. Oggi il canto con sibilanti è solo sintetico.
 - **Registrazioni originali** con microfoni dinamici e a condensatore, diverse distanze, voci
-  sibilanti e non, parlato e canto. Sono la base per i test d'ascolto.
+  sibilanti e non, parlato e canto, anche in italiano. Sono la base per i test d'ascolto.

@@ -184,18 +184,19 @@ categorie utili al DSP, non fonemi (`SibilanceClassifier.h`).
 
 Esistono due implementazioni deterministiche:
 
-- **modello appreso** (`learned()`): regressione logistica multinomiale sui 16 descrittori
-  trasformati da `classifierInput()`, standardizzati, combinati con pesi congelati in
-  `ClassifierModel.h` e normalizzati con softmax. Il file è generato da
-  `Research/Python/fit_classifier.py`; la sua riga di provenienza è
-  `fitted 2026-12-20 on 1328911 rows (192 synthetic utterances, seeds 1000-1191); test 506520 rows (seeds 50000-50071): sibilant F1 0.975`.
-  Il corpus di addestramento è sintetico (`Research/Python/zd/corpus.py`) e quell'F1 vale per il
-  test sintetico (`Research/Reports/classifier_fit.md`). Su parlato reale (PTDB-TUG, frasi SA1 e
-  SA2, etichette semi-automatiche che misurano l'accordo con un etichettatore offline, non la verità
-  fonetica) la stessa classe sibilante ha F1 0,527 (`Research/Reports/real_speech_ptdb.md`);
+- **modello appreso** (`learned()`): 28 ingressi preparati da `classifierInput()` (16 descrittori
+  trasformati, più le medie a 8 e 30 ms di sei di essi), standardizzati, combinati da una parte
+  lineare e da 16 unità tanh con pesi congelati in `ClassifierModel.h`, normalizzati con softmax. Il
+  file è generato da `Research/Python/fit_classifier.py` e riporta la propria provenienza.
+  L'addestramento usa voci reali con etichette di fono (PTDB-TUG, 14 parlanti), voci sintetiche
+  (`zd/corpus.py`) e canto di sole vocali (VocalSet, 14 cantanti). Su 6 parlanti e frasi mai visti la
+  classe sibilante ha precision 0,952, recall 0,834, F1 0,889; sul test sintetico F1 0,977; su 6
+  cantanti mai visti 0,09 falsi eventi al minuto (`Research/Reports/classifier_fit.md`). Le etichette
+  di fono sono automatiche e controllate (`Research/Reports/alignment_check.md`); motivazioni nella
+  [decisione 0007](../decisions/0007-real-speech-training.md);
 - **regole** (`rules()`): prodotti di smoothstep sugli indici descritti nella letteratura,
   normalizzati a somma 1. Le due soglie di livello e di indice di sibilanza sono calibrate sul
-  corpus di addestramento, perché i valori della letteratura, misurati su spettri FFT, non si
+  corpus sintetico (v0.1.0), perché i valori della letteratura, misurati su spettri FFT, non si
   trasferiscono alla misura a terzi d'ottava; durata dei burst e livello dei respiri sono valori di
   progetto, dato che la letteratura raccolta per il progetto non li fornisce.
 
@@ -767,9 +768,9 @@ Che cosa questo documento **non** afferma:
 
 - nessuna superiorità percettiva o comparativa rispetto ad altri de-esser: i confronti non sono
   stati fatti ([`benchmark_strategy.md` §5](../validation/benchmark_strategy.md));
-- il classificatore appreso è addestrato solo su un corpus sintetico; su parlato reale una prima
-  verifica con etichette semi-automatiche dà F1 0,527 per la classe sibilante
-  (`Research/Reports/real_speech_ptdb.md`);
+- il classificatore appreso è verificato su parlato inglese letto, registrato con un solo tipo di
+  microfono, con etichette di fono automatiche, e su canto di sole vocali; non su canto reale con
+  consonanti etichettate né su altre lingue (`Research/Reports/classifier_fit.md`);
 - soglie, pesi della guardia e fattori delle modalità sono scelte di progetto da validare
   all'ascolto;
 - nessuna misura di CPU è riportata qui.

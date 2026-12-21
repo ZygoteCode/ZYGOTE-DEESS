@@ -23,10 +23,14 @@ enum EventClass : int
 
 using ClassProbabilities = std::array<double, kNumEventClasses>;
 
-/** The classifier's input vector: transformed descriptors (section 3.4 of the formulation).
-    The same transform is used offline (Research/Python/zd/features.py) to fit the model. */
+/** The classifier's input vector: 16 transformed descriptors (section 3.4 of the formulation), then
+    the 8 ms and 30 ms averages of six of them. The same transform is used offline
+    (Research/Python/zd/features.py) to fit the model. */
 inline std::array<double, model::kNumFeatures> classifierInput (const SibilanceFeatures& f) noexcept
 {
+    static_assert (model::kNumFeatures == 16 + 2 * kNumAveraged);
+    const auto& a = f.average8ms;
+    const auto& b = f.average30ms;
     return { std::clamp (f.hfRatioDb, -60.0, 40.0),
              f.centroidHz * 1.0e-3,
              f.spreadHz * 1.0e-3,
@@ -42,7 +46,9 @@ inline std::array<double, model::kNumFeatures> classifierInput (const SibilanceF
              std::clamp (f.relHfDb, -60.0, 20.0),
              std::clamp (f.snrHfDb, 0.0, 60.0),
              std::min (f.runMs, 200.0) * 0.01,
-             std::clamp (f.preRunDb, -60.0, 20.0) };
+             std::clamp (f.preRunDb, -60.0, 20.0),
+             a[0], a[1], a[2], a[3], a[4], a[5],
+             b[0], b[1], b[2], b[3], b[4], b[5] };
 }
 
 /** ZSCE classification: P(class | features).
@@ -54,10 +60,11 @@ inline std::array<double, model::kNumFeatures> classifierInput (const SibilanceF
                    index, Koenig et al. 2013); burst duration (~20 ms) and breath level are
                    design values (gaps in the literature collected for this project). The two
                    level thresholds are calibrated on data.
-      - learned(): multinomial logistic regression fitted offline on labelled material
+      - learned(): softmax of a linear part plus a few tanh units, fitted offline on real speech
+                   with phone labels, labelled synthetic voices and sung vowels
                    (Research/Python/fit_classifier.py) and frozen in ClassifierModel.h.
-    classify() uses the learned model when one has been fitted, else the rules. Both are a few
-    hundred operations at the control rate; no allocation. */
+    classify() uses the learned model when one has been fitted, else the rules. Both are under a
+    thousand operations at the control rate; no allocation. */
 class SibilanceClassifier
 {
 public:
@@ -80,6 +87,15 @@ public:
         for (int i = 0; i < model::kNumFeatures; ++i)
             z[(std::size_t) i] = (x[(std::size_t) i] - model::kMean[i]) / model::kScale[i];
 
+        std::array<double, model::kNumHidden> hidden {};
+        for (int h = 0; h < model::kNumHidden; ++h)
+        {
+            double s = model::kHiddenBias[h];
+            for (int i = 0; i < model::kNumFeatures; ++i)
+                s += model::kHiddenWeights[h][i] * z[(std::size_t) i];
+            hidden[(std::size_t) h] = std::tanh (s);
+        }
+
         ClassProbabilities logit {};
         double maxLogit = -1.0e300;
         for (int c = 0; c < kNumEventClasses; ++c)
@@ -87,6 +103,8 @@ public:
             double s = model::kBias[c];
             for (int i = 0; i < model::kNumFeatures; ++i)
                 s += model::kWeights[c][i] * z[(std::size_t) i];
+            for (int h = 0; h < model::kNumHidden; ++h)
+                s += model::kOutputWeights[c][h] * hidden[(std::size_t) h];
             logit[(std::size_t) c] = s;
             maxLogit = std::max (maxLogit, s);
         }

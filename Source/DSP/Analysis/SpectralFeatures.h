@@ -11,6 +11,9 @@
 
 namespace zygote::dsp
 {
+/** Descriptors that are also averaged over time for the classifier (transformed as in classifierInput()). */
+inline constexpr int kNumAveraged = 6; // hf ratio, contrast, periodicity, level re voice, flatness, log ZCR
+
 /** Acoustic descriptors of the detector signal (docs/mathematics/dsp_formulation.md, section 3).
     All levels in dB; frequencies in Hz. Updated at the control rate (about 4 kHz). */
 struct SibilanceFeatures
@@ -41,6 +44,8 @@ struct SibilanceFeatures
     double snrHfDb = 0.0;          // hfDb - hfFloorDb
     double runMs = 0.0;            // duration of the current high-band-dominant run
     double preRunDb = 0.0;         // highest level 50..5 ms before the run started, re voiceDb
+    std::array<double, kNumAveraged> average8ms {};  // short memory: one-pole averages, 8 ms and
+    std::array<double, kNumAveraged> average30ms {}; // 30 ms (what came just before this instant)
 };
 
 /** Computes SibilanceFeatures from one detector channel. Per sample: the analysis filterbank,
@@ -61,6 +66,8 @@ public:
         aHfFast = onePoleCoefficient (0.001, fs);
         aHfSlow = onePoleCoefficient (0.020, fs);
         aVoice = onePoleCoefficient (1.0, fs / interval);
+        aShort = onePoleCoefficient (0.008, fs / interval);
+        aLong = onePoleCoefficient (0.030, fs / interval);
         hfFloor.prepare (fs / interval, 4.0);
         bandFrom1k = bank.firstBandAtOrAbove (1000.0);
         bandFrom2k = bank.firstBandAtOrAbove (2000.0);
@@ -277,6 +284,18 @@ private:
                 f.runMs = 0.0;
             }
         }
+
+        const std::array<double, kNumAveraged> now { std::clamp (f.hfRatioDb, -60.0, 40.0),
+                                                     std::clamp (f.contrastDb, -10.0, 80.0),
+                                                     f.periodicity,
+                                                     std::clamp (f.relHfDb, -60.0, 20.0),
+                                                     f.flatness,
+                                                     std::log10 (1.0 + std::max (f.zcrHz, 0.0)) };
+        for (std::size_t i = 0; i < now.size(); ++i)
+        {
+            f.average8ms[i] = now[i] + aShort * (f.average8ms[i] - now[i]);
+            f.average30ms[i] = now[i] + aLong * (f.average30ms[i] - now[i]);
+        }
     }
 
     /** Highest level between `fromS` and `toS` seconds ago (history at the control rate). */
@@ -303,7 +322,7 @@ private:
     double previous = 0.0, zcrState = 0.0, aZcr = 0.0;
     int crossings = 0;
     double hfFast = 0.0, hfSlow = 0.0, aHfFast = 0.0, aHfSlow = 0.0;
-    double aVoice = 0.0;
+    double aVoice = 0.0, aShort = 0.0, aLong = 0.0;
     bool voiceValid = false, runActive = false;
     double gapMs = 0.0;
     std::array<double, kHistory> history {};

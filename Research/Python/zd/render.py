@@ -45,12 +45,16 @@ class Result:
         return v[np.maximum(idx, 0)]
 
 
-def render(x, fs, settings=None, sidechain=None, telemetry=True, decimation=48, block=256, learn=0.0) -> Result:
+BASELINE_EXE = ROOT / "build" / "baseline_v0.1.0" / "zygote_render.exe"   # renderer built from tag v0.1.0
+
+
+def render(x, fs, settings=None, sidechain=None, telemetry=True, decimation=48, block=256, learn=0.0, program=None) -> Result:
+    """`program`: another renderer, e.g. BASELINE_EXE to compare with the released version."""
     x = np.atleast_2d(np.asarray(x, dtype=np.float64))
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         write_wav(d / "in.wav", x, fs)
-        cmd = [str(exe()), str(d / "in.wav"), str(d / "out.wav"), "--block", str(block), "--info", str(d / "info.json")]
+        cmd = [str(program or exe()), str(d / "in.wav"), str(d / "out.wav"), "--block", str(block), "--info", str(d / "info.json")]
         if telemetry:
             cmd += ["--telemetry", str(d / "tel.npy"), "--decimation", str(decimation)]
         for k, v in (settings or {}).items():

@@ -1,5 +1,8 @@
 # 0002 — Classificatore ZSCE: regole deterministiche e regressione logistica addestrata offline
 
+> Superata in parte dalla [0007](0007-real-speech-training.md) (v0.2.0): il modello è ora addestrato su
+> voci reali etichettate e ha 16 unità non lineari.
+
 **Contesto.** La specifica chiede prima una soluzione deterministica, poi un confronto con metodi
 appresi (logistic regression, alberi, piccole reti). Un eventuale modello deve essere:
 - addestrato offline;
