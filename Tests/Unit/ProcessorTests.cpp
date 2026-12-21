@@ -235,3 +235,45 @@ TEST_CASE ("De-essing: sibilant bursts are reduced, vowels and weak /f/ much les
     REQUIRE (vowel > -0.5);
     REQUIRE (fric > -0.5);
 }
+
+TEST_CASE ("Harmonic protection spares a voiced sound, not the whistle of an unvoiced sibilant", "[processor][stft]")
+{
+    // Real /s/ often carry a stable resonance (a whistle), the most annoying part of all. The STFT
+    // engine sees it as a persistent peak, like a harmonic: it must still be reduced.
+    const double fs = 48000.0;
+    auto in = speechLike (fs, 5.0, 1, 9);
+    for (std::size_t i = 0; i < in[0].size(); ++i)
+    {
+        const double cycle = std::fmod ((double) i / fs, 0.6);
+        if (cycle >= 0.32 && cycle < 0.43)
+            in[0][i] += 0.06f * (float) std::sin (2.0 * kPi * 5200.0 * (double) i / fs);
+    }
+    const auto reduction = [&] (double harmonicPreservation)
+    {
+        ZydaParameters p;
+        p.mode = DeessMode::IntelligentHybrid;
+        p.performance = PerformanceMode::HighQuality;
+        p.thresholdDb = -24.0;
+        p.harmonicPreservation = harmonicPreservation;
+        p.intelligibilityGuard = 0.0; // its harmonic weight uses the same control: keep it out of the way
+        ZydaProcessor proc;
+        proc.setParameters (p);
+        proc.prepare (fs, 256, 1);
+        const auto out = render (proc, in, 256);
+        const int lat = proc.latencySamples();
+        double ein = 0.0, eout = 0.0;
+        for (int i = (int) (2.0 * fs); i + lat < (int) in[0].size(); ++i)
+        {
+            const double cycle = std::fmod (i / fs, 0.6);
+            if (cycle < 0.35 || cycle >= 0.42)
+                continue;
+            ein += in[0][(std::size_t) i] * in[0][(std::size_t) i];
+            eout += out[0][(std::size_t) (i + lat)] * out[0][(std::size_t) (i + lat)];
+        }
+        return -10.0 * std::log10 ((eout + 1.0e-20) / (ein + 1.0e-20));
+    };
+    const double without = reduction (0.0), with = reduction (100.0);
+    INFO ("reduction without protection " << without << " dB, with full protection " << with << " dB");
+    REQUIRE (without > 3.0);
+    REQUIRE (with > without - 0.7);
+}

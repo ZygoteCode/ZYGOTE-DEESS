@@ -58,7 +58,7 @@ const std::array kSpecs {
     ZD_FLOAT ("focus", "Detection Focus", "Detection", -100.0, 100.0, 0.0, 0.0, "", focus),
     ZD_FLOAT ("vocalCharacter", "Vocal Character", "Detection", -100.0, 100.0, 0.0, 0.0, "", vocalCharacter),
     ZD_FLOAT ("transientSensitivity", "Transient Sensitivity", "Detection", 0.0, 100.0, 50.0, 0.0, "%", transientSensitivity),
-    ZD_FLOAT ("eventDuration", "Event Duration", "Detection", 5.0, 80.0, 25.0, 0.0, "ms", eventDurationMs),
+    ZD_FLOAT ("eventDuration", "Event Duration", "Detection", 5.0, 80.0, 15.0, 0.0, "ms", eventDurationMs),
     ZD_FLOAT ("confidenceThreshold", "Confidence Threshold", "Detection", 0.0, 100.0, 50.0, 0.0, "%", confidenceThreshold),
 
     ZD_FLOAT ("range", "Range", "Dynamics", 0.0, 40.0, 8.0, 0.0, "dB", rangeDb),

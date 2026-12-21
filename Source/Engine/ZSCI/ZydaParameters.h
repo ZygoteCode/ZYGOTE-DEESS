@@ -46,7 +46,7 @@ struct ZydaParameters
     double focus = 0.0;                // -100 (/sh/) .. +100 (/s/)
     double vocalCharacter = 0.0;       // -100 dark .. +100 bright
     double transientSensitivity = 50.0;
-    double eventDurationMs = 25.0;
+    double eventDurationMs = 15.0;
     double confidenceThreshold = 50.0;
 
     // Dynamics

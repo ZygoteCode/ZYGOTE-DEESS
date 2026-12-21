@@ -28,7 +28,7 @@ namespace
         { "focus", "Focus", "Balance between the /sh/ region (negative) and the /s/ region (positive): moves their thresholds in opposite directions." },
         { "vocalCharacter", "Character", "Dark (negative) to bright (positive) voice: shifts the expected sibilant frequencies and protects the high band of bright vowels." },
         { "transientSensitivity", "Transient Sens.", "How strongly short events with a sharp onset (stop bursts) are treated as transients rather than sibilants." },
-        { "eventDuration", "Event Duration", "Time an event must last before it gets full confidence. Stop bursts last 5-20 ms, sibilants about 150 ms." },
+        { "eventDuration", "Event Duration", "Time an event must last before it gets full confidence. Stop bursts last 5-20 ms, sibilants 50-160 ms." },
         { "confidenceThreshold", "Confidence", "Sibilance probability at which an event starts." },
     };
     const ControlInfo kDynamics[] = {

@@ -29,10 +29,11 @@ struct EventSummary
                c0 = 0.6 - 0.5 * transient sensitivity
 
     The duration ramp is the causal answer to "burst or fricative?": stop bursts last 5-20 ms,
-    sibilants about 150 ms (Jongman et al.), so a frame only gets full confidence once the event
+    sibilants 50-160 ms in the read speech measured for this project (about 150 ms in Jongman et
+    al.), so a frame only gets full confidence once the event
     has lasted d_min. With lookahead, ZLPE applies to each sample the highest confidence reached
     in the next L - A samples (event anticipation), so the ramp disappears from the output when
-    L - A >= d_min (e.g. 30 ms of lookahead with the default 25 ms) and is shortened otherwise.
+    L - A >= d_min (e.g. 20 ms of lookahead with the default 15 ms) and is shortened otherwise.
     Runs at the control rate. */
 class EventTracker
 {
@@ -41,7 +42,7 @@ public:
     {
         double onThreshold = 0.5;          // "Confidence Threshold"
         double offThreshold = 0.3;
-        double minDurationMs = 25.0;       // "Event Duration"
+        double minDurationMs = 15.0;       // "Event Duration"
         double persistenceMs = 15.0;       // "Event Persistence"
         double transientSensitivity = 0.5; // 0..1
     };

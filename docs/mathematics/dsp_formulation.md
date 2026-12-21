@@ -561,13 +561,23 @@ del profilo (mediana del massimo di $L_{hf}-V$ negli eventi: la stessa misura) e
 Reduction effettiva. La severità vale 0 alla sibilante tipica e sotto, 1 a 6 dB sopra.
 
 $$
-\chi=S\big(\log_2(\max(f_{ev},100)/\hat f_{sp});-0{,}3,0{,}3\big),\qquad
-E_s=\mathrm{GR}_s\cdot(0{,}25+0{,}75\chi),\qquad
-E_{sh}=\mathrm{GR}_{sh}\cdot(0{,}25+0{,}75(1-\chi))
+\Delta=L_P(P_s)-L_P(P_{sh}),\qquad
+E_s=\mathrm{GR}_s\cdot\big(0{,}25+0{,}75\,S(\Delta;-12,-3)\big),\qquad
+E_{sh}=\mathrm{GR}_{sh}\cdot\big(0{,}25+0{,}75\,S(-\Delta;-12,-3)\big)
 $$
 
-con $f_{ev}$ il picco dell'evento di ZTPE (fuori dagli eventi resta l'ultimo valore). $E_s$ ed
-$E_{sh}$ sono richieste di livello: quanto ridurre se il frame è sibilante. La confidenza
+con $P_s$ e $P_{sh}$ le potenze delle due regioni (§6.1): conta quanta energia della sibilante sta in
+ciascuna, non dove cade il suo massimo. Test: con un rumore largo, la cui energia sta per metà in ogni
+regione, le richieste sono piene e non cambiano se il picco passa da 3,9 a 6,5 kHz; con un rumore
+stretto a 7 kHz la regione /sh/ scende a un quarto.
+
+I baricentri d'energia delle regioni, usati per centrare i tagli (§8), sono
+
+$$
+f_{c,r}=2^{\,\sum_{b\in r}P_b\log_2 f_b\,/\,\sum_{b\in r}P_b},\qquad r\in\{s,sh\}
+$$
+
+levigati con $\tau$ = 5 ms solo quando $P_{sib}>0{,}4$. $E_s$ ed $E_{sh}$ sono richieste di livello: quanto ridurre se il frame è sibilante. La confidenza
 dell'evento non entra qui: la applica ZLPE (§9).
 
 ### 6.4 Guardia, luminosità, Range
@@ -599,7 +609,7 @@ Se lo stadio 2 è attivo (controllo o `forceStage2`), con $\Delta_2$ = Stage 2 T
 2 Range e Max = Maximum Reduction effettivo:
 
 $$
-(\ell_r,\rho_r,D_r,t_r)=\begin{cases}(\ell_s,\rho_s,D_s,t_s) & \chi\ge0{,}5\\ (\ell_{sh},\rho_{sh},D_{sh},t_{sh}) & \text{altrimenti}\end{cases},\qquad
+(\ell_r,\rho_r,D_r,t_r)=\begin{cases}(\ell_s,\rho_s,D_s,t_s) & f_{ev}\ge\hat f_{sp}\\ (\ell_{sh},\rho_{sh},D_{sh},t_{sh}) & \text{altrimenti}\end{cases},\qquad
 o_2=(\ell_r-D_r)-(t_r+\Delta_2),\qquad
 E_2=\mathrm{GR}(o_2;8,3)\cdot\gamma
 $$
@@ -609,7 +619,8 @@ G^*_2=\mathrm{ZIG}\big(E_2,\ (\rho_r-D_r)-N,\ C,\ \lambda\big),\qquad
 D_2=\operatorname{clamp}\big(\min(G^*_2,\ \text{Max}-\max(D_s,D_{sh})),\ 0,\ R_2\big)
 $$
 
-Lo stadio 2 lavora sulla regione dominante: curva fissa (ratio 8, knee 3 dB, scelta di progetto) sul
+con $f_{ev}$ il picco dell'evento di ZTPE (fuori dagli eventi resta l'ultimo valore). Lo stadio 2 lavora
+sulla regione che contiene il picco, dove si trova il suo taglio: curva fissa (ratio 8, knee 3 dB, scelta di progetto) sul
 livello che resta dopo lo stadio 1, fattore di Vocal Brightness prima della guardia, poi ZIG con il
 margine naturale di ciò che resta. La richiesta a banda larga è
 $D_{bb}=\min(\max(D_s,D_{sh}),\text{Range})$.
@@ -707,9 +718,12 @@ $$
 G_k=\max\Big(\prod_r m_r(k),\ g_{floor}\Big),\qquad G_k\leftarrow G_k+(1-G_k)\,p_h\,H_k
 $$
 
-con $g_{floor}=10^{\text{Gain Floor}/20}$ (Gain Floor limitato a [−60, −3] dB) e $p_h$ = Harmonic
-Preservation/100: sui picchi armonici persistenti il guadagno risale verso 1, anche sopra il
-pavimento. Test: una banda $\{0{,}25;\ 8\ \text{kHz};\ 1\ \text{ottava}\}$ attenua una sinusoide a
+con $g_{floor}=10^{\text{Gain Floor}/20}$ (Gain Floor limitato a [−60, −3] dB) e
+$p_h=\tfrac{\text{Harmonic Preservation}}{100}\,S(\text{periodicity};0{,}6,0{,}85)$, con la periodicità
+allineata al centro del frame: sui picchi armonici persistenti il guadagno risale verso 1, anche
+sopra il pavimento, ma solo finché la voce è sonora. Una /s/ sorda non ha armoniche: i suoi picchi
+stabili sono fischi e risonanze, cioè proprio ciò che va ridotto (in v0.1.0 la protezione li
+risparmiava, e sulle voci reali High Quality riduceva fino a 0,85 dB in meno). Test: una banda $\{0{,}25;\ 8\ \text{kHz};\ 1\ \text{ottava}\}$ attenua una sinusoide a
 8 kHz di 12 ± 1 dB e lascia invariate entro 0,1 dB quelle a 1 e 20 kHz.
 
 ### 7.4 Maschere per topologia
@@ -771,8 +785,8 @@ Centri, aggiornati a ogni passo di controllo con $f_{ev}$ allineato e la frequen
 $\hat f_{sp}$ (§6.1):
 
 $$
-c_s=\operatorname{clamp}\big(f_{ev}\ge\hat f_{sp}\ ?\ f_{ev}:f_{typ,s},\ f_{lo},f_{hi}\big),\qquad
-c_{sh}=\operatorname{clamp}\big(f_{ev}<\hat f_{sp}\ ?\ f_{ev}:f_{typ,sh},\ f_{lo},f_{hi}\big)
+c_r=\operatorname{clamp}\Big(f_{c,r}\Big(\frac{f'_r}{f_{c,r}}\Big)^{\nu},\ f_{lo},f_{hi}\Big),\qquad
+\nu=S(Q_s;1{,}4,2{,}4),\qquad f'_r=\begin{cases}f_{ev} & f_{ev}\text{ nella regione }r\\ f_{c,r} & \text{altrimenti}\end{cases}
 $$
 
 con $Q_s=\operatorname{clamp}(\texttt{cutQ}\cdot2^{1-2c},0{,}3,8)$ per /s/, $0{,}8\,Q_s$ per /sh/ e

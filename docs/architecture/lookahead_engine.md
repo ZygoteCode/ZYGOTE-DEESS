@@ -135,19 +135,25 @@ $$
 
 e il valore pieno arriva all'età audio $\max(0,\,d_{min}-(L-A))$: la riduzione è piena già sul primo
 campione se $L-A\ge d_{min}$. Valori della formula per $c_0$ = 0,35 (Transient Sensitivity 50 %) e
-$d_{min}$ = 25 ms (valori predefiniti), a 48 kHz; un porting Python dello shaper dà gli stessi valori:
+$d_{min}$ = 15 ms (valori predefiniti), a 48 kHz; per confronto, i valori con i 25 ms di v0.1.0:
 
-| Impostazione | $L$ (ms) | $A$ (ms) | $L-A$ (ms) | $\phi$ | valore pieno all'età audio |
-|---|---|---|---|---|---|
-| Zero Latency | 0 | 0 | — | 0,350, più il ritardo dell'attacco a un polo | 25 ms |
-| Low Latency, 1 ms, attacco 1 ms | 1 | 1 | 0 | 0,351 | 25 ms |
-| Balanced, 5 ms, attacco 1 ms (predefinito) | 5 | 1 | 4 | 0,406 | 21 ms |
-| High Quality STFT, 5 ms ($L_{shaper}$ = 5,33 ms) | 5,33 | 1 | 4,33 | 0,414 | 20,7 ms |
-| Balanced, 10 ms, attacco 1 ms | 10 | 1 | 9 | 0,560 | 16 ms |
-| Auto (10 ms) con il prior di salita, $A = L/2$ | 10 | 5 | 5 | ≈ 0,42 | 20 ms |
-| Balanced, 15 ms, attacco 1 ms | 15 | 1 | 14 | 0,752 | 11 ms |
-| High Quality o Ultra IIR, 20 ms | 20 | 1 | 19 | 0,919 | 6 ms |
-| High Quality o Ultra IIR, 30 ms | 30 | 1 | 29 | 1,000 | 0 |
+| Impostazione | $L$ (ms) | $A$ (ms) | $L-A$ (ms) | $\phi$ | valore pieno all'età audio | $\phi$ in v0.1.0 |
+|---|---|---|---|---|---|---|
+| Zero Latency | 0 | 0 | — | 0,350, più il ritardo dell'attacco a un polo | 15 ms | 0,350 |
+| Low Latency, 1 ms, attacco 1 ms | 1 | 1 | 0 | 0,353 | 15 ms | 0,351 |
+| Balanced, 5 ms, attacco 1 ms (predefinito) | 5 | 1 | 4 | 0,491 | 11 ms | 0,406 |
+| High Quality STFT, 5 ms ($L_{shaper}$ = 5,33 ms) | 5,33 | 1 | 4,33 | 0,509 | 10,7 ms | 0,414 |
+| Balanced, 10 ms, attacco 1 ms | 10 | 1 | 9 | 0,802 | 6 ms | 0,560 |
+| Auto (10 ms) con il prior di salita, $A = L/2$ | 10 | 5 | 5 | 0,675 | 10 ms | 0,493 |
+| Balanced, 15 ms, attacco 1 ms | 15 | 1 | 14 | 0,997 | 1 ms | 0,752 |
+| High Quality o Ultra IIR, 20 ms | 20 | 1 | 19 | 1,000 | 0 | 0,919 |
+| High Quality o Ultra IIR, 30 ms | 30 | 1 | 29 | 1,000 | 0 | 1,000 |
+
+**Perché 15 ms.** Le sibilanti sorde del parlato reale durano in genere 50–160 ms, mediana circa 90
+([controllo delle etichette](../../Research/Reports/alignment_check.md)), non 150: con 25 ms di conferma
+un terzo della sibilante riceveva una riduzione parziale. Su 8 voci di addestramento, a parità di
+soglia, passare da 25 a 15 ms porta la riduzione su /s z/ da −3,80 a −3,98 dB e su /tʃ dʒ/ da −2,07 a
+−2,27, e quella su /t/ solo da −0,41 a −0,43 dB: a riconoscere i burst pensa ormai il classificatore.
 
 A questa frazione si somma la salita di $\tilde P$ stessa ($\tau$ = 2 ms), che all'inizio
 dell'evento ha appena superato $\theta_{on}$.
@@ -169,11 +175,9 @@ dell'evento ha appena superato $\theta_{on}$.
   (livello di regione sotto soglia, Vocal Brightness, termine armonico di ZIG), ma è una proprietà
   della formula. Dopo la fine dell'evento la finestra non prolunga la confidenza.
 
-> **Nota sullo stato del codice.** Il commento di `EventTracker.h` ("con il lookahead la rampa è
-> invisibile: il guadagno calcolato $d_{min}$ più tardi viene riportato all'inizio dell'evento dallo
-> shaper") vale solo se $L-A\ge d_{min}$: con i valori predefiniti di Event Duration servono almeno
-> 26 ms di lookahead con 1 ms di attacco, quindi High Quality o Ultra. Con le impostazioni
-> predefinite la frazione all'inizio dell'evento è circa 0,41.
+- La riduzione è piena dal primo campione solo se $L-A\ge d_{min}$: con i valori predefiniti di Event
+  Duration servono 16 ms di lookahead con 1 ms di attacco (High Quality o Ultra); i 15 ms di Balanced
+  ci arrivano quasi. Con i 5 ms predefiniti la frazione all'inizio dell'evento è circa 0,49.
 
 ## 4. Gate dei transienti sulla linea temporale d'uscita
 

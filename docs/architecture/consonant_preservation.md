@@ -223,7 +223,7 @@ richiesta dello stadio 2, in questo caso prima di ZIG. Lo scopo è che i frame s
 (vocali brillanti, note cantate che superano la soglia) conservino la banda alta: con $B$ = 0,5, $P_{voiced}=1$ e
 $P_{sib}=0$ la riduzione si dimezza. Le probabilità sono quelle dopo Sensitivity. Vocal Brightness
 affianca il termine $\lambda_h C_{harm}$ di ZIG e la protezione armonica della STFT
-($p_h$ = Harmonic Preservation/100 sui picchi armonici persistenti,
+($p_h$ = Harmonic Preservation/100 sui picchi armonici persistenti, solo mentre la voce è sonora,
 [`dsp_formulation.md` §7.2](../mathematics/dsp_formulation.md#72-mappa-armonica)).
 
 ## 6. Gate dei transienti
@@ -254,7 +254,8 @@ Il codice protegge i transienti a tre livelli:
 - Il classificatore da cui derivano $C_{fric}$, $C_{trans}$ e $C_{harm}$ è verificato su voci reali
   per la classe sibilante (F1 0,889, `Research/Reports/classifier_fit.md`). L'effetto sul suono, fono
   per fono, è in `Research/Reports/real_speech_ptdb.md`: con la soglia predefinita le fricative non
-  sibilanti cambiano di meno di 0,1 dB e /t/ di 0,2 dB. I singoli valori di $C$ non sono validati.
+  sibilanti cambiano di meno di 0,1 dB e /t/ di circa 0,3 dB, contro i 3,1 dB di /s/. I singoli valori
+  di $C$ non sono validati.
 - **Nessuna garanzia contro la lisca.** ZIG limita la riduzione sotto un livello configurabile; il
   report osserva che nessuno studio peer-reviewed misura l'effetto di un de-esser su chiarezza,
   naturalezza o lisca percepite.

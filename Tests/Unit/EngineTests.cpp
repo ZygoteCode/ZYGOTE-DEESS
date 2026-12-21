@@ -1,5 +1,6 @@
 // ZYDA components with analytic answers: guard, static curve, lookahead shaping, STFT
 // reconstruction, dynamic filters.
+#include "DSP/Filtering/Svf.h"
 #include "Engine/ZDCE/DynamicControl.h"
 #include "Engine/ZIG/IntelligibilityGuard.h"
 #include "Engine/ZLPE/GainShaper.h"
@@ -78,6 +79,75 @@ TEST_CASE ("Soft-knee static curve is continuous and has the right slopes", "[zd
         prev = g;
     }
     REQUIRE (softKneeReduction (5.0, 1.0, 6.0) == 0.0); // ratio 1: no reduction
+}
+
+namespace
+{
+struct NoiseBand
+{
+    double lowHz, highHz, rms;
+};
+
+/** Region requests at one instant of steady band-limited noise, for a voice at -20 dB. */
+RegionDemands regionDemands (std::initializer_list<NoiseBand> bands, double eventPeakHz, const DynamicControl::Config& cfg)
+{
+    constexpr double fs = 48000.0;
+    constexpr int n = 24000;
+    std::vector<double> x ((std::size_t) n, 0.0);
+    unsigned seed = 1;
+    for (const auto& band : bands)
+    {
+        std::mt19937 rng (seed++);
+        std::normal_distribution<double> noise (0.0, 1.0);
+        Svf hp[2], lp[2];
+        for (auto& f : hp)
+            f.setParameters (band.lowHz, 0.7071, fs);
+        for (auto& f : lp)
+            f.setParameters (band.highHz, 0.7071, fs);
+        std::vector<double> y ((std::size_t) n);
+        double power = 0.0;
+        for (auto& v : y)
+        {
+            v = lp[1].process (lp[0].process (hp[1].process (hp[0].process (noise (rng)).hp).hp).lp).lp;
+            power += v * v / n;
+        }
+        for (int i = 0; i < n; ++i)
+            x[(std::size_t) i] += y[(std::size_t) i] * band.rms / std::sqrt (power);
+    }
+    FeatureExtractor fe;
+    fe.prepare (fs);
+    for (const double v : x)
+        fe.process (v);
+    DynamicControl control;
+    control.prepare (fe.filterbank());
+    ClassProbabilities p {};
+    p[kClassSibilant] = 1.0;
+    return control.compute (fe.current(), p, eventPeakHz, {}, fe.filterbank(), -6.0, -20.0, cfg);
+}
+} // namespace
+
+TEST_CASE ("ZDCE: the reduction follows the energy of each region, not the position of the peak", "[zdce]")
+{
+    DynamicControl::Config cfg;
+    cfg.thresholdDb = -20.0;
+    cfg.adaptiveReduction = 0.0;
+    const auto full = [&] (double relDb) { return softKneeReduction (relDb - cfg.thresholdDb, cfg.ratio, cfg.kneeDb); };
+
+    // A broad sibilant, as real /s/ are: similar energy below and above the split. Its peak may fall
+    // on either side from frame to frame; both regions get their full request in either case.
+    const std::initializer_list<NoiseBand> broad { { 2600.0, 4000.0, 0.1 }, { 5200.0, 8500.0, 0.1 } };
+    const auto low = regionDemands (broad, 3900.0, cfg);
+    const auto high = regionDemands (broad, 6500.0, cfg);
+    REQUIRE (low.requestS == high.requestS);
+    REQUIRE (low.requestSh == high.requestSh);
+    REQUIRE (low.requestS > 0.9 * full (low.sRelDb));
+    REQUIRE (low.requestSh > 0.9 * full (low.shRelDb));
+
+    // A narrow high sibilant: its own region is cut in full and at its centre, the other one at a quarter.
+    const auto narrow = regionDemands ({ { 6300.0, 7700.0, 0.1 } }, 7000.0, cfg);
+    REQUIRE (narrow.requestS > 0.99 * full (narrow.sRelDb));
+    REQUIRE (narrow.requestSh < 0.3 * full (narrow.shRelDb) + 1.0e-9);
+    REQUIRE (std::abs (std::log2 (narrow.centreSHz / 7000.0)) < 0.15);
 }
 
 TEST_CASE ("ZLPE: a lookahead demand is reached exactly when the event reaches the output", "[zlpe]")

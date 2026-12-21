@@ -20,8 +20,9 @@ troppi falsi allarmi. Con etichette di fono vere la diagnosi si è rovesciata: l
   - il laringografo, mai usato dall'allineatore, trova voce nel 3 % degli istanti di /s sh ch/ e
     nell'87 % di quelli delle vocali;
   - due allineatori addestrati su metà diverse mettono il 95 % dei limiti entro 10 ms;
-  - su 48 sibilanti a caso, guardate sullo spettrogramma, 44 avevano limiti giusti; le altre 4 erano
-    /z/ deboli con l'inizio troppo presto (quegli istanti sono ora esclusi).
+  - su 96 sibilanti a caso, guardate sullo spettrogramma, 95 erano al posto giusto e 87 avevano limiti
+    giusti; nelle altre, quasi tutte /z/ deboli, l'inizio era troppo presto (quegli istanti sono
+    esclusi).
 - **Canto:** scale e arpeggi su sole vocali (VocalSet, già in locale) come esempi di ciò che non è mai
   una sibilante.
 
@@ -51,9 +52,9 @@ di ±12 % non cambia nulla di misurabile; resta per coprire più tipi di voce.
 - **Voci reali mai viste:** F1 da 0,688 a 0,889; recall da 0,554 a 0,834; precision da 0,906 a 0,952.
 - **Canto di sole vocali:** falsi eventi da 15,7 a 0,09 al minuto.
 - **Voci sintetiche:** invariato (0,976 e 0,977).
-- **Più riduzione a parità di impostazioni:** con la soglia predefinita, /s/ da −1,75 a −2,61 dB. Chi
-  aggiorna sente il de-esser lavorare di più: va detto nelle note di rilascio, e i preset sono
-  ritarati.
+- **Più riduzione a parità di impostazioni:** con la soglia predefinita, il solo classificatore porta
+  /s/ da −1,75 a −2,61 dB (−3,10 con la [0008](0008-region-energy-and-event-duration.md)). Chi aggiorna
+  sente il de-esser lavorare di più: va detto nelle note di rilascio, e i preset sono ritarati.
 - **Regole:** restano come riferimento e ripiego, con le soglie calibrate per v0.1.0.
 - **Attribuzioni:** `THIRD_PARTY_NOTICES.md` cita PTDB-TUG (ODbL) e VocalSet (CC BY 4.0). Etichette e
   audio restano locali.

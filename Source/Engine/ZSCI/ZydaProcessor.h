@@ -99,6 +99,7 @@ private:
         ClassProbabilities probs {};
         RegionDemands demands;
         double target = 0.0;       // sibilant target probability after Sensitivity / Selectivity
+        double centreS = 7000.0, centreSh = 3400.0; // energy centroid of each region during sibilants (5 ms)
         double hfSignal = 0.0;     // >= 2 kHz band signal (adaptive link coherence)
         DelayLine detectorDelay;   // detection listen, aligned with the output
     };
@@ -106,7 +107,7 @@ private:
     struct Lane
     {
         DelayLine audioDelay, preDelay;
-        DelayLine peakDelay, transDelay, presenceDelay, severityDelay;
+        DelayLine peakDelay, centreSDelay, centreShDelay, transDelay, presenceDelay, severityDelay, voicingDelay;
         DelayLine guardDelay;      // Preserved monitor: guard minus request gain, aligned with the output
         GainShaper shapeS, shapeSh, shapeStage2, shapeBroadband, shapeReqS, shapeReqSh;
         DynamicBandCut cutS, cutSh, cutStage2;
@@ -116,9 +117,10 @@ private:
         // control-rate inputs of the lane (held between control steps)
         double demandS = 0.0, demandSh = 0.0, demandStage2 = 0.0, demandBroadband = 0.0;
         double requestS = 0.0, requestSh = 0.0;
-        double peakHz = 6000.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0;
+        double peakHz = 6000.0, centreS = 7000.0, centreSh = 3400.0, voicing = 0.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0;
         double releaseScale = 1.0;
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
+        double cutHzS = 7000.0, cutHzSh = 3400.0; // centres of the region cuts, aligned with the lookahead
     };
 
     /** Everything derived from the parameters (audio thread copy). */
@@ -183,6 +185,7 @@ private:
 
     // adaptive link coherence (on the >= 2 kHz band signals of the two analyses)
     double coLR = 0.0, coLL = 0.0, coRR = 0.0, aCoherence = 0.0, coherence = 1.0;
+    double aCentre = 0.0; // 5 ms smoothing of the region centroids, control rate
 
     // auto gain
     double pDry = 0.0, pOut = 0.0, aLoud = 0.0, autoGainDb = 0.0, aAutoGain = 0.0;

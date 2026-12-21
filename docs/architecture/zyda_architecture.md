@@ -316,14 +316,17 @@ un suo ingresso: la applica ZLPE, che può guardare avanti nell'evento (§4.7).
    sibilanti di questa voce: è la stessa misura del profilo (§5.6), quindi $\sigma$ vale 0 alla
    sibilante tipica e sotto, 1 a 6 dB sopra. La riduzione è moltiplicata per $1-AR\,(1-\sigma)$: le
    sibilanti tipiche sono risparmiate, quelle anomale no.
-6. **Ripartizione tra le regioni.** $\chi=S(\log_2(\max(f_{ev},100)/f_{split});-0{,}3,0{,}3)$,
-   con $f_{ev}$ picco dell'evento: la richiesta /s/ è moltiplicata per $0{,}25+0{,}75\chi$, quella
-   /sh/ per $0{,}25+0{,}75(1-\chi)$.
+6. **Ripartizione tra le regioni**, in base all'energia: con $\Delta=L_s-L_{sh}$ la richiesta /s/ è
+   moltiplicata per $0{,}25+0{,}75\,S(\Delta;-12,-3)$ e quella /sh/ per
+   $0{,}25+0{,}75\,S(-\Delta;-12,-3)$. Una regione riceve la richiesta piena finché è al massimo
+   3 dB più debole dell'altra, un quarto da 12 dB in giù. In v0.1.0 contava la posizione del picco
+   dell'evento: le /s/ reali, larghe da 3,5 a 10 kHz, hanno energia in entrambe le regioni e un picco
+   che salta dall'una all'altra, e nessuna delle due riceveva la riduzione piena.
 7. **ZIG** su ciascuna regione, con $E_{nat}=\rho-N$ misurato sulla regione stessa.
 8. **Vocal Brightness.** I frame sonori non sibilanti conservano la banda alta: fattore
    $1-B\,P_{voiced}(1-P_{sib})$.
 9. **Range** limita ciascuna regione. Lo **stadio 2** (opzionale) aggiunge una riduzione residua
-   sulla regione dominante, attorno al picco dell'evento: curva fissa (ratio 8, knee 3 dB) sul
+   attorno al picco dell'evento, sulla regione che lo contiene: curva fissa (ratio 8, knee 3 dB) sul
    livello che resta dopo lo stadio 1, soglia spostata di Stage 2 Threshold, fattore di Vocal
    Brightness, poi ZIG con il margine naturale di ciò che resta; limiti Stage 2 Range e Maximum
    Reduction.
@@ -381,8 +384,8 @@ questi metodi (la stessa numerazione è usata in [`technical_roadmap.md`](techni
 - **metodi B + C, STFT** (`SpectralEngine.h`): overlap-add pesato con finestre radice di Hann,
   passo $N/4$, latenza esattamente $N$; maschera prodotto di bande di tre forme (Bell, finestra a
   coseno rialzato in $\log_2 f$; Flat, tutti i bin; HighShelf, salita a coseno rialzato in
-  $\log_2 f$), pavimento per bin, protezione dei picchi armonici persistenti; guadagni reali, quindi
-  fase nulla in ogni frame;
+  $\log_2 f$), pavimento per bin, protezione dei picchi armonici persistenti mentre la voce è sonora;
+  guadagni reali, quindi fase nulla in ogni frame;
 - **metodo E, ibrido**: nella topologia Hybrid una parte della riduzione degli eventi molto severi
   passa dai tagli stretti a un guadagno a banda larga (broadband assist),
   $a=\text{BA}\cdot S(\sigma;0{,}6,1)\cdot\max(GR_s,GR_{sh})$, con BA = `broadbandAssist` della
@@ -405,9 +408,12 @@ Preservation/100, $f_{ev}$ il picco dell'evento allineato, $f_{typ,s}$ e $f_{typ
 del profilo e $f_{split}$ la frequenza di split adattiva già limitata all'intervallo di frequenza
 (§5.6). Geometria dei filtri, aggiornata a ogni passo di controllo:
 
-- taglio /s/: centro $f_{ev}$ se $f_{ev}\ge f_{split}$, altrimenti $f_{typ,s}$, limitato a
-  $[f_{lo},f_{hi}]$; $Q_s=\operatorname{clamp}(\texttt{cutQ}\cdot2^{1-2c},0{,}3,8)$;
-- taglio /sh/: centro $f_{ev}$ se $f_{ev}<f_{split}$, altrimenti $f_{typ,sh}$; $Q=0{,}8\,Q_s$;
+- taglio /s/: $Q_s=\operatorname{clamp}(\texttt{cutQ}\cdot2^{1-2c},0{,}3,8)$, centro sul baricentro
+  d'energia della regione /s/ (in $\log_2 f$, levigato in 5 ms durante le sibilanti), limitato a
+  $[f_{lo},f_{hi}]$;
+- taglio /sh/: lo stesso con la regione /sh/ e $Q=0{,}8\,Q_s$;
+- con $Q_s$ da 1,4 a 2,4 il centro passa gradualmente dal baricentro al picco $f_{ev}$, se cade in
+  quella regione: un taglio largo deve coprire l'energia, uno stretto deve colpire il picco;
 - taglio dello stadio 2: centro $f_{ev}$, $Q=4$;
 - nella STFT le larghezze sono $2\,\mathrm{BW}(Q_s)$ e $2\,\mathrm{BW}(0{,}8\,Q_s)$ ottave, con
   $\mathrm{BW}(Q)=2\operatorname{asinh}(1/(2Q))/\ln2$ (banda a −3 dB di un passa-banda del 2°
@@ -581,7 +587,7 @@ Usi del profilo:
   prior predefiniti vale $\sqrt{6500\cdot3500}\approx$ 4770 Hz;
 - **livello tipico** $\rho_{typ}$ (mediana del massimo della banda alta rispetto alla voce) per la
   severità di ZDCE, che confronta la stessa misura;
-- **centri dei tagli** quando il picco dell'evento cade nell'altra regione;
+- **punto di partenza dei centri dei tagli**, finché non arriva la prima sibilante;
 - **rampa del lookahead Auto**, dal tempo di salita tipico.
 
 **Apprendimento** (`startLearning(seconds)`): un secondo profilo senza oblio raccoglie gli eventi; il
@@ -707,7 +713,7 @@ $g$ = Intelligibility Guard/100).
 | `focus` (Detection Focus) | −100…+100 (0) | $t_s=T-4\varphi$, $t_{sh}=T+4\varphi$ |
 | `vocalCharacter` (Vocal Character) | −100…+100 (0) | prior $6500\cdot2^{0{,}25v}$ e $3500\cdot2^{0{,}15v}$ Hz; Vocal Brightness $+0{,}2\max(0,v)$ |
 | `transientSensitivity` (Transient Sensitivity) | 0–100 % (50) | $c_0=\operatorname{clamp}(0{,}6-0{,}5\,t_s,0{,}05,0{,}6)$, confidenza all'inizio dell'evento |
-| `eventDuration` (Event Duration) | 5–80 ms (25) | $d_{min}$ della rampa di confidenza (per modalità e profilo, ≥ 1 ms) |
+| `eventDuration` (Event Duration) | 5–80 ms (15) | $d_{min}$ della rampa di confidenza (per modalità e profilo, ≥ 1 ms) |
 | `confidenceThreshold` (Confidence Threshold) | 0–100 % (50) | $\theta_{on}=\operatorname{clamp}(0{,}2+0{,}6\,c+\Delta,0{,}1,0{,}9)$, $\theta_{off}=0{,}6\,\theta_{on}$ |
 
 ### 8.2 Dinamica e lookahead
@@ -735,7 +741,7 @@ $g$ = Intelligibility Guard/100).
 | `consonantProtection` (Consonant Protection) | 0–100 % (50) | il fattore $2c$ moltiplica $\lambda_f$ e $\lambda_t$ (50 % = neutro) |
 | `fricativeProtection` (Fricative Protection) | 0–100 % (60) | $\lambda_f=8\,g\,(2c)\,f$ |
 | `transientProtection` (Transient Protection) | 0–100 % (60) | $\lambda_t=12\,g\,(2c)\,t$; profondità del gate dei transienti $TG=t$ |
-| `harmonicPreservation` (Harmonic Preservation) | 0–100 % (60) | $\lambda_h=6\,g\,h$; protezione armonica della STFT $p_h=h$ |
+| `harmonicPreservation` (Harmonic Preservation) | 0–100 % (60) | $\lambda_h=6\,g\,h$; protezione armonica della STFT $p_h=h$ per la sonorità |
 | `vocalBrightness` (Vocal Brightness) | 0–100 % (50) | $B=\operatorname{clamp}_{[0,1]}(b+0{,}2\max(0,v))$ nel fattore $1-B\,P_{voiced}(1-P_{sib})$ |
 | `intelligibilityGuard` (Intelligibility Guard) | 0–100 % (60) | $g$, comando principale di tutti i pesi; $\lambda_s=8g$ |
 | `characterPreservation` (Character Preservation) | 0–100 % (50) | $Q\cdot2^{1-2c}$: più carattere, tagli più larghi; distanza dello split sotto il picco $0{,}6+0{,}8c$ ottave |

@@ -111,8 +111,8 @@ dall'addestramento.
 | Addestramento | 14: coppie 1, 2, 4, 5, 7, 8, 10 | 120 |
 | Scelta del modello | 4 di quelli (coppie 5 e 8), con un modello addestrato senza di loro | 80 |
 | Prova | 6: coppie 3, 6, 9, fissate prima di guardare i risultati | 80 |
-| Taratura dei preset | 8 di quelli di addestramento | 1 per categoria |
-| Verifica dei preset | i 6 di prova | 1 per categoria |
+| Taratura dei preset | 8 di quelli di addestramento (4 per sesso) | 2 per categoria |
+| Verifica dei preset | i 6 di prova (3 per sesso) | 2 o 4 per categoria |
 
 ## 4. Canto reale: VocalSet
 

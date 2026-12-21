@@ -150,8 +150,9 @@ void SibilanceTimeline::paint (juce::Graphics& g)
     g.drawText ("SIBILANCE PROBABILITY", probStrip.reduced (4.0f, 0.0f), juce::Justification::centredLeft);
     juce::ignoreUnused (lastX);
 
-    // Legend
-    auto legend = juce::Rectangle<float> (r.getX() + 6.0f, r.getY() + 2.0f, 520.0f, 14.0f);
+    // Legend, on the title row: inside the plot the reduction curves, which hang from the top, hid it.
+    auto legend = title.withTrimmedLeft (juce::GlyphArrangement::getStringWidth (font (11.5f, true), "SIBILANCE TIMELINE") + 22.0f)
+                      .withTrimmedRight (36.0f);
     const std::pair<const char*, juce::Colour> items[] = { { "S REDUCTION", c::regionS }, { "SH REDUCTION", c::regionSh },
                                                            { "STAGE 2", c::stage2 }, { "OUTPUT", c::accent },
                                                            { "FRICATIVE KEPT", c::protect }, { "TRANSIENT KEPT", c::transient } };

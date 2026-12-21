@@ -6,6 +6,8 @@
 #include "Engine/ZIG/IntelligibilityGuard.h"
 #include "Engine/ZSCE/SibilanceClassifier.h"
 
+#include <array>
+
 namespace zygote::dsp
 {
 /** Soft-knee static curve in the form of Giannoulis, Massberg & Reiss (JAES 2012):
@@ -35,6 +37,8 @@ struct RegionDemands
     double broadband = 0.0;   // for full-band processing
     double sRelDb = kFloorDb; // region levels re the voice (dB)
     double shRelDb = kFloorDb;
+    double centreSHz = 0.0;   // energy centroid of each region (log frequency): where to cut
+    double centreShHz = 0.0;
     double severity = 0.0;    // 0 at or below the typical sibilant of this voice, 1 at 6 dB above
     IntelligibilityGuard::Result guardS, guardSh, guardStage2;
     double requestS = 0.0, requestSh = 0.0; // requests before the guard (for the "Preserved" monitor)
@@ -73,6 +77,8 @@ public:
         shFrom = bank.firstBandAtOrAbove (lowHz * 0.89);
         sFrom = std::max (shFrom + 1, bank.firstBandAtOrAbove (splitHz * 0.95));
         sTo = std::max (sFrom + 1, std::min (bank.size(), bank.firstBandAtOrAbove (highHz * 1.12)));
+        for (int b = 0; b < bank.size() && b < (int) logCentre.size(); ++b)
+            logCentre[(std::size_t) b] = std::log2 (bank.centreHz (b));
     }
 
     /** Voice level used when no voiced frame has been seen yet (same fallback as the features). */
@@ -89,11 +95,19 @@ public:
                            double voiceDb, const Config& cfg) const noexcept
     {
         RegionDemands d;
-        double s = 0.0, sh = 0.0;
+        double s = 0.0, sh = 0.0, momentS = 0.0, momentSh = 0.0;
         for (int b = shFrom; b < sFrom; ++b)
+        {
             sh += bank.bandPower (b);
+            momentSh += bank.bandPower (b) * logCentre[(std::size_t) b];
+        }
         for (int b = sFrom; b < sTo; ++b)
+        {
             s += bank.bandPower (b);
+            momentS += bank.bandPower (b) * logCentre[(std::size_t) b];
+        }
+        d.centreSHz = std::exp2 (s > kMinPower ? momentS / s : logCentre[(std::size_t) sFrom]);
+        d.centreShHz = std::exp2 (sh > kMinPower ? momentSh / sh : logCentre[(std::size_t) shFrom]);
 
         const double voice = voiceReference (f, voiceDb);
         const double reference = cfg.relative ? voice : 0.0;
@@ -115,10 +129,12 @@ public:
         grS *= adapt;
         grSh *= adapt;
 
-        // Which region the event lives in (spectral peak re the split frequency).
-        const double shareS = smoothstep (std::log2 (std::max (eventPeakHz, 100.0) / cfg.splitHz), -0.3, 0.3);
-        d.requestS = grS * (0.25 + 0.75 * shareS);
-        d.requestSh = grSh * (0.25 + 0.75 * (1.0 - shareS));
+        // How much of the sibilant lives in each region: full request down to 3 dB below the stronger
+        // one, a quarter from 12 dB below. Real /s/ are broad (3.5-10 kHz) and carry energy in both
+        // regions, while their spectral peak jumps across the split from frame to frame.
+        const double balance = powerToDb (s) - powerToDb (sh);
+        d.requestS = grS * (0.25 + 0.75 * smoothstep (balance, -12.0, -3.0));
+        d.requestSh = grSh * (0.25 + 0.75 * smoothstep (-balance, -12.0, -3.0));
 
         // ZIG: guarded reductions; the natural headroom is measured on the region itself.
         d.guardS = IntelligibilityGuard::solve (d.requestS, d.sRelDb - cfg.naturalDb, c, cfg.weights);
@@ -131,9 +147,10 @@ public:
 
         if (cfg.stage2)
         {
-            // Residual of the dominant region after stage 1, against a threshold above the main one;
-            // guarded like stage 1 (natural headroom of what is left).
-            const bool sDominant = shareS >= 0.5;
+            // Residual, after stage 1, of the region where the event peak is (stage 2 cuts there),
+            // against a threshold above the main one; guarded like stage 1 (natural headroom of
+            // what is left).
+            const bool sDominant = eventPeakHz >= cfg.splitHz;
             const double residual = (sDominant ? sLevel - d.s : shLevel - d.sh);
             const double over = residual - ((sDominant ? tS : tSh) + cfg.stage2OffsetDb);
             const double request = softKneeReduction (over, 8.0, 3.0) * vowelGuard;
@@ -148,6 +165,7 @@ public:
 
 private:
     int shFrom = 0, sFrom = 1, sTo = 2;
+    std::array<double, 32> logCentre {};
 };
 
 } // namespace zygote::dsp

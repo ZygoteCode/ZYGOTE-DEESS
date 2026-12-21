@@ -96,7 +96,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
     {
         l.audioDelay.prepare (maxLook);
         l.preDelay.prepare (maxLook);
-        for (auto* d : { &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay })
+        for (auto* d : { &l.peakDelay, &l.centreSDelay, &l.centreShDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.voicingDelay })
             d->prepare (maxLook + maxFft);
         l.guardDelay.prepare (maxFft);
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
@@ -112,6 +112,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         d.prepare (maxLatency);
 
     aCoherence = onePoleCoefficient (0.03, fs);
+    aCentre = onePoleCoefficient (0.005, 1.0 / analyses[0].features.controlPeriodSeconds());
     aLoud = onePoleCoefficient (2.0, fs);
     aAutoGain = onePoleCoefficient (0.5, fs);
     profile.reset();
@@ -134,11 +135,13 @@ void ZydaProcessor::reset() noexcept
         a.detectorDelay.reset();
         a.probs = {};
         a.demands = {};
+        a.centreS = typicalS;
+        a.centreSh = typicalSh;
         a.target = a.hfSignal = 0.0;
     }
     for (auto& l : lanes)
     {
-        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.guardDelay })
+        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.centreSDelay, &l.centreShDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.voicingDelay, &l.guardDelay })
             d->reset();
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->reset();
@@ -151,8 +154,10 @@ void ZydaProcessor::reset() noexcept
         l.stftHq.reset();
         l.stftUltra.reset();
         l.demandS = l.demandSh = l.demandStage2 = l.demandBroadband = l.requestS = l.requestSh = 0.0;
-        l.trans = l.presence = l.severity = 0.0;
+        l.trans = l.presence = l.severity = l.voicing = 0.0;
         l.peakHz = typicalS;
+        l.centreS = l.cutHzS = typicalS;
+        l.centreSh = l.cutHzSh = typicalSh;
         l.releaseScale = 1.0;
         l.grS = l.grSh = l.grStage2 = l.grBroadband = 0.0;
     }
@@ -443,6 +448,11 @@ void ZydaProcessor::controlStep() noexcept
         const double voice = (c.p.stereo == StereoMode::DualMono || numAnalyses == 1) ? a.features.current().voiceDb : sharedVoice;
         a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.eventPeakHz(), a.zcfm.vector(),
                                         a.features.filterbank(), typicalRel, voice, c.dynamics);
+        if (a.probs[kClassSibilant] > 0.4)
+        {
+            a.centreS = a.demands.centreSHz + aCentre * (a.centreS - a.demands.centreSHz);
+            a.centreSh = a.demands.centreShHz + aCentre * (a.centreSh - a.demands.centreShHz);
+        }
     }
 
     double link = 0.0;
@@ -473,8 +483,14 @@ void ZydaProcessor::controlStep() noexcept
 
         const bool otherDominates = link > 0.5 && std::max (dt.s, dt.sh) > std::max (dm.s, dm.sh);
         const Analysis& lead = otherDominates ? other : own;
-        l.peakHz = lead.tracker.isActive() || lead.tracker.confidence() > 0.05 ? lead.tracker.eventPeakHz() : l.peakHz;
+        if (lead.tracker.isActive() || lead.tracker.confidence() > 0.05)
+        {
+            l.peakHz = lead.tracker.eventPeakHz();
+            l.centreS = lead.centreS;
+            l.centreSh = lead.centreSh;
+        }
         l.trans = std::max (own.zcfm.vector().trans, link * other.zcfm.vector().trans);
+        l.voicing = smoothstep (lead.features.current().periodicity, 0.6, 0.85);
         l.presence = std::max (own.tracker.confidence(), link * other.tracker.confidence());
         l.confidence = l.presence;
         l.severity = std::max (dm.severity, link * dt.severity);
@@ -502,14 +518,22 @@ void ZydaProcessor::controlStep() noexcept
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->setAttackScale (attackScale);
 
-        // Filter geometry follows the event peak aligned with the output.
+        // Filter geometry follows the event, aligned with the output. A wide cut sits on the energy
+        // centroid of its region; a narrow one (high Q) on the event peak when that is in its region.
         const double peakAligned = l.peakDelay.read (c.lookahead);
         const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz, split = c.dynamics.splitHz;
-        const double centreS = std::clamp (peakAligned >= split ? peakAligned : typicalS, lo, hi);
-        const double centreSh = std::clamp (peakAligned < split ? peakAligned : typicalSh, lo, hi);
         const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
-        l.cutS.setBand (centreS, qS);
-        l.cutSh.setBand (centreSh, 0.8 * qS);
+        const double narrow = smoothstep (qS, 1.4, 2.4);
+        const auto centre = [&] (double centroid, bool peakInside)
+        {
+            centroid = std::max (centroid, 100.0); // the delay lines start from 0
+            const double target = peakInside ? peakAligned : centroid;
+            return std::clamp (centroid * std::pow (target / centroid, narrow), lo, hi);
+        };
+        l.cutHzS = centre (l.centreSDelay.read (c.lookahead), peakAligned >= split);
+        l.cutHzSh = centre (l.centreShDelay.read (c.lookahead), peakAligned < split);
+        l.cutS.setBand (l.cutHzS, qS);
+        l.cutSh.setBand (l.cutHzSh, 0.8 * qS);
         l.cutStage2.setBand (std::clamp (peakAligned, lo, hi), 4.0);
         l.split.setFrequency (std::max (lo, std::min (peakAligned, typicalS) * std::pow (2.0, -c.splitShelfOct)));
         // Monitor probes listen to the output, which the STFT modes delay by N/2 more than the gains.
@@ -551,9 +575,12 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     const double reqSh = preserved ? l.shapeReqSh.process (l.requestSh, l.confidence) : 0.0;
 
     l.peakDelay.push (l.peakHz);
+    l.centreSDelay.push (l.centreS);
+    l.centreShDelay.push (l.centreSh);
     l.transDelay.push (l.trans);
     l.presenceDelay.push (l.presence);
     l.severityDelay.push (l.severity);
+    l.voicingDelay.push (l.voicing);
     const double transA = l.transDelay.read (c.lookahead);
     const double presA = l.presenceDelay.read (c.latency); // monitors: aligned with the output
     const double sevA = l.severityDelay.read (c.lookahead);
@@ -575,7 +602,9 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         l.preDelay.push (x);
         const double xin = l.preDelay.read (c.extra);
         SpectralEngine::Mask mask;
-        mask.harmonicProtection = c.harmonicProtection;
+        // Harmonics exist only while the voice is voiced: in an unvoiced /s/ the stable peaks are its
+        // own whistles and resonances, exactly what must be reduced.
+        mask.harmonicProtection = c.harmonicProtection * l.voicingDelay.read (c.lookahead);
         mask.floorGain = c.floorGain;
         const double peakA = l.peakDelay.read (c.lookahead);
         const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
@@ -602,11 +631,8 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
             {
                 if (c.processing == Processing::Hybrid)
                     assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
-                const double split = c.dynamics.splitHz;
-                const double cS = std::clamp (peakA >= split ? peakA : typicalS, lo, hi);
-                const double cSh = std::clamp (peakA < split ? peakA : typicalSh, lo, hi);
-                mask.bands[0] = { dbToAmplitude (-std::max (0.0, grS - assist)), cS, widthS };
-                mask.bands[1] = { dbToAmplitude (-std::max (0.0, grSh - assist)), cSh, widthSh };
+                mask.bands[0] = { dbToAmplitude (-std::max (0.0, grS - assist)), l.cutHzS, widthS };
+                mask.bands[1] = { dbToAmplitude (-std::max (0.0, grSh - assist)), l.cutHzSh, widthSh };
                 mask.bands[2] = { dbToAmplitude (-gr2), std::clamp (peakA, lo, hi), 0.6 };
                 mask.numBands = 3;
                 if (assist > 0.0) // broadband part inside the frame, so it stays time-aligned
