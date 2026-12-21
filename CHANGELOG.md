@@ -4,6 +4,71 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.2.0] — 2026-12-21
+
+Trained, corrected and calibrated on real voices.
+
+> **Upgrading from 0.1.0:** with the same settings the de-esser now works harder, because it catches
+> the sibilants it used to miss. On real voices the default settings remove about 3 dB from an /s/;
+> 0.1.0 removed about 1.6 dB. In existing sessions, raise **Threshold** if the result is too strong.
+
+### Changed
+- **Sibilance classifier retrained on real speech.** 0.1.0 was trained on synthetic voices only and
+  missed 45 % of the sibilant frames of real speakers.
+  - Training material: real speech with phone labels (PTDB-TUG, 14 speakers), synthetic voices, and
+    real singing on vowels (VocalSet, 14 singers).
+  - The model now also sees 8 ms and 30 ms averages of six descriptors and has 16 non-linear units.
+    It is still tiny: 734 coefficients, no dependency, no added latency.
+- **The reduction follows the energy of the sibilant, not its peak.** Real /s/ sounds are broad and
+  their peak jumps between the /sh/ and /s/ regions, so neither region received the full reduction.
+  Wide cuts now sit on the energy centre of their region.
+- **Faster confirmation of sibilants:** *Event Duration* now defaults to 15 ms (was 25 ms).
+- **High Quality and Ultra:** harmonic protection now acts only while the voice is voiced. It used to
+  protect the whistling resonances of unvoiced sibilants.
+- **All 200 factory presets recalibrated on real voices**, through the recording chain of their
+  category, and verified on other real voices.
+
+### Fixed
+- Loud, bright sung vowels (belting, forte) no longer trigger the de-esser: from 15.7 to 0.09 false
+  events per minute on singers never used in training.
+- The legend of the sibilance timeline is readable while the plug-in is reducing.
+
+### Measured
+On 6 real speakers and sentences never used in training or calibration (automatic phone labels):
+
+| Sibilant detection | 0.1.0 | 0.2.0 |
+|---|---|---|
+| Precision | 0.906 | 0.952 |
+| Recall | 0.554 | 0.834 |
+| F1 | 0.688 | 0.889 |
+
+| Change above 2 kHz, default settings (dB) | 0.1.0 | 0.2.0 |
+|---|---|---|
+| /s/ | −1.75 | −3.10 |
+| /z/ | −1.49 | −2.66 |
+| /sh/ | −1.42 | −3.56 |
+| /t/ | −0.20 | −0.27 |
+| /f/, /th/ | −0.03 | −0.09 |
+| Vowels | −0.06 | −0.13 |
+
+At the same 3 dB of work on the sibilants, stop bursts change by −0.10 dB; the classic split-band,
+wide-band and ratio designs implemented in this repository change them by −0.54 to −0.93 dB on the
+same voices. Presets on unseen voices: median −3.9 dB on sibilants, −0.07 dB on fricatives and stop
+bursts; 185 of 200 reach their design target (176 in 0.1.0, on synthetic voices).
+
+### Added
+- Research tools: forced alignment of the sentence texts (`align_ptdb.py`) with three independent
+  checks of the labels, and a per-phone comparison with the previous release
+  (`validate_real_speech.py`).
+- Tests: the C++ classifier matches the offline fit, belted vowels are not sibilants, broad sibilants
+  are reduced in both regions, whistling sibilants are reduced in the STFT modes.
+
+### Known limitations
+- Real speech is read English from one microphone; other recording chains are simulated. Sung
+  consonants are still synthetic.
+- /ch/ and /j/ are the hardest sounds: 63 % of them are detected.
+- Listening tests, DAW tests, pluginval and comparison with commercial de-essers are still to do.
+
 ## [0.1.0] — 2026-12-21
 
 First public release (early development).

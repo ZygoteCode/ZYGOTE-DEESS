@@ -5,12 +5,12 @@
   "category": "Extreme Repair",
   "description": "Maximum reduction for unusable sibilance for severely damaged sibilance (piercing, clipped, over-compressed). Mode Aggressive Repair, High Quality engine, lookahead 10 ms, range 20 dB.",
   "intendedSource": "Severely damaged sibilance (piercing, clipped, over-compressed)",
-  "intendedResult": "Maximum reduction for unusable sibilance: 11.7 dB of reduction measured on the sibilants of the reference source (design target 12.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Very strong reduction; expect audible changes, check consonants. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "Maximum reduction for unusable sibilance: 10.9 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 12.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Very strong reduction; expect audible changes, check consonants. Calibrated and verified by measurement, not by listening.",
   "intensity": "Very strong",
-  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -11.7 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.7 dB, vowel high band -0.3 dB; latency 736 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -33.7 dB re voice. Measured on real voices not used for calibration: sibilants -9.4 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.3 dB, vowel high band -0.5 dB; latency 736 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "High Quality",
     "lookahead": "10 ms",
@@ -25,6 +25,6 @@
     "characterPreservation": 50.0,
     "stage2Range": 10.0,
     "maxReduction": 26.0,
-    "threshold": -44.9
+    "threshold": -33.7
   }
 }

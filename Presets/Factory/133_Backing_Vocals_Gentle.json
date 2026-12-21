@@ -5,12 +5,12 @@
   "category": "Backing Vocals",
   "description": "A light touch that only softens the sharpest sibilants for backing vocals that should sit behind the lead. Mode Wide Control, Balanced engine, lookahead 5 ms, range 5 dB.",
   "intendedSource": "Backing vocals that should sit behind the lead",
-  "intendedResult": "A light touch that only softens the sharpest sibilants: 2.5 dB of reduction measured on the sibilants of the reference source (design target 2.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Too much on a lead vocal. Calibrated and verified by measurement on synthetic material, not by listening.",
-  "intensity": "Gentle",
-  "notes": "Threshold calibrated to -3.6 dB re voice. Measured on the reference source: sibilants -2.5 dB, non-sibilant fricatives -0.4 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "intendedResult": "A light touch that only softens the sharpest sibilants: 2.5 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 2.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Too much on a lead vocal. Calibrated and verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Threshold calibrated to -5.0 dB re voice. Measured on real voices not used for calibration: sibilants -2.5 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -23,6 +23,6 @@
     "naturalSibilance": -11.0,
     "adaptiveReduction": 55.0,
     "characterPreservation": 65.0,
-    "threshold": -3.6
+    "threshold": -5.0
   }
 }

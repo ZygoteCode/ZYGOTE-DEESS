@@ -36,6 +36,10 @@ Stesso numero di sibilanti in 800/800 frasi.
 | inizio | 3032 | 0 ms | 94.6 % | 96.2 % |
 | fine | 3032 | 0 ms | 95.1 % | 97.7 % |
 
+## 3. A occhio
+
+96 sibilanti a caso, due fogli da 48, spettrogrammi da 0 a 16 kHz con i limiti sovrapposti (esame visivo, non d'ascolto): il suono indicato è al posto giusto in 95 casi, uno è incerto. I limiti cadono sul rumore in 87; negli altri 9, quasi tutti /z/ deboli o affricate deboli, l'inizio è troppo presto di 20-60 ms. Quegli istanti sono esclusi dagli esempi e dalle misure del rilevatore (`zd/ptdb.py`).
+
 ## Durate
 
 | Classe | Segmenti | Mediana | 5° – 95° percentile |

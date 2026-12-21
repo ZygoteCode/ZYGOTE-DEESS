@@ -101,3 +101,38 @@ usa quindi 3 dB, il limite oltre il quale le fonti riportano la lisca.
 
 **Risultati:** sono nei report di `Research/Reports/` (classificatore, parlato reale, elaborazione,
 CPU), in `docs/presets/` e in `README.md`.
+
+## 2026-12-21 · v0.2.0 · Voci reali
+
+**Richiesta del proprietario:** migliorare il classificatore con parlato reale usando PTDB-TUG, già sul
+disco, e scaricando solo il dizionario CMUdict (3,6 MB). CMU ARCTIC, proposto prima, è a 16 kHz: non
+contiene la parte alta delle sibilanti.
+
+**Etichette.** I testi delle frasi c'erano, i tempi dei foni no. Allineatore scritto in NumPy e
+addestrato sul dataset stesso. Il primo giro sembrava buono, ma i controlli hanno trovato tre errori:
+1. **Pause:** i modelli di /h v dh/ si mangiavano le pause (durate oltre 600 ms), perché il livello
+   iniziale del silenzio era sbagliato di 17 dB in banda alta. Ora parte dal rumore misurato di ogni
+   parlante.
+2. **Respiri:** finivano nelle /h/. Ora hanno un modello proprio.
+3. **Inizio dei rumori:** era 20–35 ms in anticipo; lo mostravano sia il laringografo sia gli
+   spettrogrammi. Ora i limiti si ritoccano sul livello della banda alta.
+
+**Diagnosi rovesciata.** Il controllo di v0.1.0, con etichette deboli, diceva "troppi falsi allarmi".
+Con etichette vere il difetto era l'opposto: il 45 % degli istanti di sibilante non veniva visto. Sul
+canto, invece, le vocali forti e brillanti facevano scattare il rilevatore 15,7 volte al minuto.
+
+**Difetti del motore, invisibili sul sintetico** ([decisione 0008](decisions/0008-region-energy-and-event-duration.md)):
+- riduzione divisa male tra le due regioni, perché seguiva il picco;
+- conferma dell'evento troppo lenta per sibilanti di 80–90 ms;
+- protezione armonica che risparmiava i fischi delle /s/ in High Quality e Ultra.
+
+**Preset.** Tarati prima su sorgenti sintetiche, con alcune soglie finite a fondo scala. Ora si tarano
+su voci reali, contando ogni sibilante allo stesso modo invece che per energia, e si verificano su voci
+mai usate: 185 su 200 a bersaglio, scarto mediano 0,1 dB.
+
+**Controllo a occhio sul canto con testo.** Cinque brani di vocadito, senza etichette: la riduzione
+parte sui rumori visibili nello spettrogramma e non sulle vocali. È un controllo qualitativo, non una
+validazione.
+
+**Regola per il futuro.** Il corpus sintetico resta utile per la verità esatta, ma ogni scelta che
+dipende dalla forma o dalla durata delle sibilanti va misurata sulle voci reali.

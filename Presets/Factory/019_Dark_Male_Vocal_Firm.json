@@ -5,12 +5,12 @@
   "category": "Dark Male Vocal",
   "description": "Firm control for prominent sibilance for a dark male vocal (dynamic microphone, low sibilant peak). Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "A dark male vocal (dynamic microphone, low sibilant peak)",
-  "intendedResult": "Firm control for prominent sibilance: 5.4 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Can touch the presence of dark vowels if Brightness is lowered. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "Firm control for prominent sibilance: 6.2 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Can touch the presence of dark vowels if Brightness is lowered. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -5.4 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -35.6 dB re voice. Measured on real voices not used for calibration: sibilants -5.6 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -25,6 +25,6 @@
     "naturalSibilance": -20.0,
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
-    "threshold": -44.9
+    "threshold": -35.6
   }
 }

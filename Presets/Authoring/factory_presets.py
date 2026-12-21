@@ -1,29 +1,43 @@
 """Authoring, calibration and verification of the ZYGOTE DEESS factory presets.
 
 Every preset is designed for a source category (50 categories, docs/presets/preset_library.md)
-with a stated objective. Its threshold is NOT guessed: it is calibrated by bisection so that the
-preset reaches its target sibilant reduction on a labelled reference source built for its
-category (synthetic, zd/corpus.py), rendered through the production engine. Each preset is then
-verified on that source: reduction on sibilants, change on non-sibilant fricatives, stop bursts
-and on the high band of vowels, latency. Presets have NOT been verified by listening; they are
-measured. Results: docs/presets/preset_verification.md.
+with a stated objective. Its threshold is NOT guessed: it is searched until the preset reaches its
+target sibilant reduction on labelled reference sources of its category, rendered through the
+production engine:
 
-    .venv\\Scripts\\python.exe Presets\\Authoring\\factory_presets.py
+  speech categories   real voices (PTDB-TUG, 4 of the speakers used to train the detector, 2 sentences each)
+  singing categories  half real voices, half synthetic singing (zd/corpus.py): there is no labelled
+                      real singing with consonants here
+
+The real voices go through the category's own chain: louder or softer sibilants (gain on the
+labelled sibilants), brighter or darker top end, microphone, compression, saturation, noise. Each
+preset is then verified on 3 OTHER real voices, never used for training or calibration. Presets
+have NOT been verified by listening; they are measured. Results: docs/presets/preset_verification.md.
+
+    .venv\\Scripts\\python.exe Presets\\Authoring\\factory_presets.py [--library]     (--library: catalogue only)
+
+Needs the local PTDB-TUG copy with its phone labels (Research/Python/align_ptdb.py).
 """
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+import os
 
-import numpy as np
-from scipy import signal
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+import json  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+import time  # noqa: E402
+from concurrent.futures import ProcessPoolExecutor  # noqa: E402
+from functools import lru_cache  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import numpy as np  # noqa: E402
+from scipy import signal  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Research" / "Python"))
-from zd import corpus as C  # noqa: E402
+from zd import corpus as C, ptdb as R  # noqa: E402
 from zd.render import exe, render  # noqa: E402
 
 FS = 48000.0
@@ -86,7 +100,7 @@ CATEGORIES = [
         ("Sustained S", dict(release=90, persistence=40, adaptiveRelease=70), 5.0, "holds a smooth reduction through long, held sibilants"),
         "sustained, long sibilants (held S at phrase ends, slow singing)", "on fast speech the release can feel slow"),
     cat("Short Sibilance", dict(sex="male", style=SPEECH, bright=0.2, harsh=0.6),
-        dict(mode="Broadcast", profile="Short Sibilance", eventDuration=15),
+        dict(mode="Broadcast", profile="Short Sibilance", eventDuration=10),
         ("Snappy", dict(release=20, hold=2), 4.5, "short, fast events with quick recovery"),
         "short, intense sibilants in fast speech", "long held sibilants are released early"),
     cat("Strong S", dict(sex="female", style=SPEECH, bright=0.5, harsh=0.9),
@@ -114,8 +128,8 @@ CATEGORIES = [
         ("Harsh Screams", dict(range=14, selectivity=25), 7.0, "wider control for noisy, distorted sibilance"),
         "harsh, distorted metal vocals", "noisy screams blur the line between sibilance and distortion; expect some top-end loss"),
     cat("Rap Vocal", dict(sex="male", style=SPEECH, bright=0.3, harsh=0.6, compress=6.0),
-        dict(mode="Broadcast", profile="Short Sibilance", eventDuration=14, transientProtection=75),
-        ("Fast Delivery", dict(release=18, hold=1, eventDuration=10), 5.0, "keeps up with fast syllables without eating consonants"),
+        dict(mode="Broadcast", profile="Short Sibilance", eventDuration=10, transientProtection=75),
+        ("Fast Delivery", dict(release=18, hold=1, eventDuration=8), 5.0, "keeps up with fast syllables without eating consonants"),
         "a fast, dense rap vocal", "very slow, melodic rap may prefer the R&B presets"),
     cat("Hip-Hop Vocal", dict(sex="male", style=SPEECH, bright=0.0, harsh=0.5, compress=6.0),
         dict(mode="Natural Vocal", profile="Generic", transientProtection=75),
@@ -272,53 +286,141 @@ def to_value(pid, v):
     return float(v)
 
 
-def reference_source(ci, c):
+CALIBRATION_VOICES = {"male": ["M02", "M04", "M07", "M10"], "female": ["F01", "F02", "F05", "F07"]}
+CHECK_VOICES = {"male": ["M03", "M06", "M09", "M06"], "female": ["F03", "F06", "F09", "F03"]}   # zd/ptdb.py: TEST_SPEAKERS
+
+
+def is_stereo(c):
+    return c["base"].get("stereoMode") in ("Independent", "Adaptive Link", "Side Only", "Dual Mono")
+
+
+def double(audio, ci):
+    """A doubled voice: second channel slightly different and delayed by 9 ms."""
+    other = np.roll(audio, int(0.009 * FS)) * 0.9 + 0.002 * np.random.default_rng(ci).normal(size=audio.size)
+    return np.stack([audio, other])
+
+
+def chain_of(src):
+    return C.Chain(mic=src.get("mic", "flat"), compress_db=src.get("compress", 0.0), saturation=src.get("saturation", 0.0),
+                   noise_dbfs=src.get("noise", -72.0), level_dbfs=-20.0)
+
+
+@lru_cache(maxsize=4)
+def synthetic_source(ci):
+    c = CATEGORIES[ci]
     src = c["src"]
-    spk_rng = np.random.default_rng(10_000 + ci)
-    spk = C.make_speaker(spk_rng, sex=src["sex"], brightness=src["bright"], harsh=src["harsh"])
-    chain = C.Chain(mic=src.get("mic", "flat"), compress_db=src.get("compress", 0.0), saturation=src.get("saturation", 0.0),
-                    noise_dbfs=src.get("noise", -72.0), level_dbfs=-20.0)
-    parts = [C.synthesize(20_000 + ci * 10 + k, seconds=4.0, fs=FS, singing=src["style"] == SING, speaker=spk, chain=chain)
+    spk = C.make_speaker(np.random.default_rng(10_000 + ci), sex=src["sex"], brightness=src["bright"], harsh=src["harsh"])
+    parts = [C.synthesize(20_000 + ci * 10 + k, seconds=4.0, fs=FS, singing=src["style"] == SING, speaker=spk, chain=chain_of(src))
              for k in range(3)]
     audio = np.concatenate([u.audio for u in parts])
-    labels = np.concatenate([u.labels for u in parts])
-    stereo = c["base"].get("stereoMode") in ("Independent", "Adaptive Link", "Side Only", "Dual Mono")
-    if stereo:  # a double: second channel slightly different and delayed by 9 ms
-        rng = np.random.default_rng(ci)
-        other = np.roll(audio, int(0.009 * FS)) * 0.9 + 0.002 * rng.normal(size=audio.size)
-        audio = np.stack([audio, other])
-    return audio, labels
+    return double(audio, ci) if is_stereo(c) else audio, np.concatenate([u.labels for u in parts])     # exact labels
+
+
+@lru_cache(maxsize=4)
+def real_source(ci, check=False):
+    """Two sentences from each of 4 real voices of the category's sex, through the category's chain."""
+    c = CATEGORIES[ci]
+    src = c["src"]
+    audio, labels = [], []
+    for k, spk in enumerate((CHECK_VOICES if check else CALIBRATION_VOICES)[src["sex"]]):
+        ids = R.pick_sentences(spk, 236, seed=77)
+        st = R.stream(spk, [ids[(8 * ci + 2 * k + j) % len(ids)] for j in (0, 1)])
+        x = st.audio / (np.sqrt(np.mean(st.audio[st.labels == C.VOWEL] ** 2)) + 1e-9)
+        # sibilance: 0.5 = as recorded, 0..1 = -4..+4 dB on the labelled sibilants (5 ms ramps)
+        sib = np.convolve((st.labels == C.SIB).astype(float), np.ones(480) / 480, "same")
+        x = x * 10 ** (8.0 * (src["harsh"] - 0.5) * sib / 20)
+        # brightness: -1..1 = -4..+4 dB above 4 kHz
+        shelf = signal.sosfilt(signal.butter(1, 4000.0, "high", fs=FS, output="sos"), x)
+        audio.append(x + (10 ** (4.0 * src["bright"] / 20) - 1) * shelf)
+        labels.append(st.labels)
+    audio = C.apply_chain(np.random.default_rng(ci), np.concatenate(audio), FS, chain_of(src))
+    return double(audio, ci) if is_stereo(c) else audio, np.concatenate(labels)
 
 
 HP3K = signal.butter(4, 3000.0, "high", fs=FS, output="sos")
 
 
-def measure(audio, labels, settings):
+def change(x, y, mask):
+    return 10 * np.log10((np.sum(y[mask] ** 2) + 1e-20) / (np.sum(x[mask] ** 2) + 1e-20))
+
+
+def per_sound(x, y, mask):
+    """Mean dB change over the sounds marked by the mask, each weighted by its duration (at least
+    15 ms long): every sibilant counts, not only the loudest ones."""
+    e = np.flatnonzero(np.diff(np.concatenate([[0], mask.astype(int), [0]])))
+    a, b = e[::2], e[1::2]
+    keep = b - a >= 0.015 * FS
+    a, b = a[keep], b[keep]
+    if a.size == 0:
+        return 0.0
+    cx, cy = np.cumsum(np.append(0.0, x * x)), np.cumsum(np.append(0.0, y * y))
+    d = 10 * np.log10((cy[b] - cy[a] + 1e-14) / (cx[b] - cx[a] + 1e-14))
+    return float(np.sum(d * (b - a)) / np.sum(b - a))
+
+
+def measure(source, settings, full=False):
+    """Mean change of the sibilants (dB); with `full` also of what must stay untouched."""
+    audio, labels = source
     r = render(audio, FS, settings, telemetry=False)
-    x = np.atleast_2d(audio)[0]
-    y = r.output[0]
-    def change(mask, hf=False):
-        a, b = (signal.sosfilt(HP3K, x), signal.sosfilt(HP3K, y)) if hf else (x, y)
-        ein, eout = np.sum(a[mask] ** 2), np.sum(b[mask] ** 2)
-        return 10 * np.log10((eout + 1e-20) / (ein + 1e-20))
-    return {"sib": change(labels == C.SIB), "nonsib": change(labels == C.NONSIB), "plosive": change(labels == C.PLOSIVE),
-            "vowel_hf": change(labels == C.VOWEL, hf=True), "latency": r.latency}
+    x, y = np.atleast_2d(audio)[0], r.output[0]
+    m = {"sib": per_sound(x, y, labels == C.SIB), "latency": r.latency}
+    if full:
+        m.update(nonsib=per_sound(x, y, labels == C.NONSIB), plosive=per_sound(x, y, labels == C.PLOSIVE),
+                 vowel_hf=change(signal.sosfilt(HP3K, x), signal.sosfilt(HP3K, y), labels == C.VOWEL))
+    return m
 
 
-def calibrate(audio, labels, settings, target):
-    lo, hi = -45.0, 15.0  # threshold (dB re voice): lower = more reduction
-    best = None
-    for _ in range(9):
-        mid = 0.5 * (lo + hi)
-        s = dict(settings, threshold=mid)
-        m = measure(audio, labels, s)
-        if best is None or abs(-m["sib"] - target) < abs(-best[1]["sib"] - target):
-            best = (mid, m)
-        if -m["sib"] < target:
-            hi = mid
+LOWEST, HIGHEST = -36.0, 12.0       # threshold range searched (dB re voice)
+
+
+def calibrate(sources, settings, target):
+    """Threshold giving `target` dB of mean reduction over the sources (safeguarded secant search).
+    Where the curve is flat, because the intelligibility guard already holds the sibilants, the
+    highest threshold within 0.25 dB of the best one: a lower one would only reach weaker sounds."""
+    seen = {}
+
+    def reduction(thr):
+        if thr not in seen:
+            seen[thr] = -float(np.mean([measure(s, dict(settings, threshold=thr))["sib"] for s in sources]))
+        return seen[thr]
+
+    lo, hi = LOWEST, HIGHEST                       # reduction(lo) >= target >= reduction(hi)
+    x = -14.0 - 2.0 * (target - 4.0)
+    x = min(max(x, -30.0), 0.0)
+    for _ in range(7):
+        r = reduction(round(x, 1))
+        if abs(r - target) < 0.12:
+            break
+        if r < target:
+            hi = min(hi, x)
         else:
-            lo = mid
-    return best
+            lo = max(lo, x)
+        pts = sorted(seen.items(), key=lambda q: abs(q[1] - target))[:2]
+        slope = (pts[1][1] - pts[0][1]) / (pts[1][0] - pts[0][0]) if len(pts) == 2 and pts[1][0] != pts[0][0] else -0.35
+        x = pts[0][0] + (target - pts[0][1]) / min(slope, -0.08)
+        if not lo + 0.2 < x < hi - 0.2:
+            x = 0.5 * (lo + hi)
+        if hi - lo < 0.5:
+            break
+    miss = {t: abs(r - target) for t, r in seen.items()}
+    best = min(miss.values())
+    thr = max(t for t, m in miss.items() if m <= best + (0.25 if best > 0.12 else 0.0))
+    return thr, -seen[thr]
+
+
+def start_worker(parameter_specs):
+    global SPECS
+    SPECS = parameter_specs
+
+
+def calibrate_preset(p):
+    """Runs in a worker process: calibration, then verification on voices never used before."""
+    ci = p["ci"]
+    settings = {k: to_value(k, v) for k, v in p["params"].items()}
+    sources = [real_source(ci)] + ([synthetic_source(ci)] if CATEGORIES[ci]["src"]["style"] == SING else [])
+    thr, reached = calibrate(sources, settings, p["target"])
+    settings["threshold"] = thr
+    return thr, reached, measure(real_source(ci, True), settings, True), measure(synthetic_source(ci), settings, True)
 
 
 def build_presets():
@@ -338,33 +440,56 @@ def build_presets():
     return presets
 
 
+def write_library():
+    """docs/presets/preset_library.md: the catalogue, from the preset files themselves."""
+    presets = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(OUT.glob("*.json"))]
+    cats = {}
+    for p in presets:
+        cats.setdefault(p["category"], []).append(p)
+    L = ["# Libreria dei preset di fabbrica\n",
+         f"{len(presets)} preset in {len(cats)} categorie, generati, tarati e verificati da `Presets/Authoring/factory_presets.py` "
+         "(i testi dei preset sono in inglese, come l'interfaccia). Ogni categoria ha quattro preset con scopi diversi: **Gentle** "
+         "(tocco leggero, guardia alta), **Balanced** (controllo naturale), **Firm** (controllo deciso, livello naturale più basso) e "
+         "una variante specifica della categoria (per esempio latenza zero per il podcast, sibilanti lunghe per il canto, doppie "
+         "sfasate per le voci raddoppiate).\n",
+         "La soglia di ogni preset è tarata per misura: su voci reali per le categorie parlate, metà su voci reali e metà su canto "
+         "sintetico per quelle cantate, sempre attraverso la catena di ripresa della categoria. L'ultima colonna è la riduzione "
+         "misurata su **altre** voci reali, mai usate per tarare. Verifica completa: [`preset_verification.md`](preset_verification.md). "
+         "**Nessun preset è stato verificato all'ascolto.**\n",
+         "Campi di ogni preset (spec §10): nome, descrizione, modalità e parametri (inclusi lookahead e range), obiettivo "
+         "(`intendedResult`), tipologia di sorgente (`intendedSource`), intensità, limitazioni, note operative (soglia e misure).\n"]
+    for name, items in cats.items():
+        L += [f"## {name}\n", f"Sorgente: {items[0]['intendedSource']}\n",
+              "| Preset | Modo | Performance | Lookahead | Range | Soglia | Intensità | Sibilanti su voci di prova |", "|---|---|---|---|---|---|---|---|"]
+        for p in items:
+            q = p["parameters"]
+            got = p["notes"].split("sibilants ", 1)[1].split(" dB", 1)[0]
+            L.append(f"| {p['name']} | {q.get('mode', 'Natural Vocal')} | {q.get('performance', 'Balanced')} | {q.get('lookahead', '5 ms')} | "
+                     f"{q.get('range', 8):.0f} dB | {q['threshold']:+.1f} dB | {p['intensity']} | {got} dB |")
+        L.append(f"\nLimiti: {items[0]['limitations']}\n")
+    (DOCS / "preset_library.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
 def main():
     global SPECS
+    if "--library" in sys.argv:
+        return write_library()
     SPECS = specs()
+    t0 = time.time()
     presets = build_presets()
-    sources = {}
-    for ci, c in enumerate(CATEGORIES):
-        sources[ci] = reference_source(ci, c)
-
-    def work(p):
-        audio, labels = sources[p["ci"]]
-        settings = {k: to_value(k, v) for k, v in p["params"].items()}
-        thr, m = calibrate(audio, labels, settings, p["target"])
-        return p, round(thr, 1), m
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(work, presets))
+    workers = int(os.environ.get("ZYGOTE_WORKERS", "6"))
+    with ProcessPoolExecutor(workers, initializer=start_worker, initargs=(SPECS,)) as pool:
+        results = list(pool.map(calibrate_preset, presets, chunksize=2))
 
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.json"):
         old.unlink()
     DOCS.mkdir(parents=True, exist_ok=True)
     rows = []
-    for i, (p, thr, m) in enumerate(results):
+    for i, (p, (thr, reached, m, synth)) in enumerate(zip(presets, results)):
         c = p["category"]
-        params = dict(p["params"])
-        params["threshold"] = thr
-        intensity = next(label for limit, label in INTENSITY_OF_TARGET if -m["sib"] <= limit)
+        params = dict(p["params"], threshold=thr)
+        intensity = next(label for limit, label in INTENSITY_OF_TARGET if -reached <= limit)
         mode = params.get("mode", "Natural Vocal")
         perf = params.get("performance", "Balanced")
         look = params.get("lookahead", "5 ms")
@@ -378,49 +503,57 @@ def main():
                 json_params[k] = bool(v)
             else:
                 json_params[k] = float(v)
+        what = p["variant_desc"][0].upper() + p["variant_desc"][1:]
+        source = "real voices and synthetic singing" if c["src"]["style"] == SING else "real voices"
         doc = {
             "schema": "zygote-deess-preset", "schemaVersion": 1,
             "name": p["name"], "category": c["name"],
-            "description": f"{p['variant_desc'][0].upper() + p['variant_desc'][1:]} for {c['desc']}. Mode {mode}, {perf} engine, lookahead {look}, range {rng} dB.",
+            "description": f"{what} for {c['desc']}. Mode {mode}, {perf} engine, lookahead {look}, range {rng} dB.",
             "intendedSource": c["desc"][0].upper() + c["desc"][1:],
-            "intendedResult": f"{p['variant_desc'][0].upper() + p['variant_desc'][1:]}: {-m['sib']:.1f} dB of reduction measured on the "
-                              f"sibilants of the reference source (design target {p['target']:.1f} dB), with non-sibilant fricatives, stop bursts "
+            "intendedResult": f"{what}: {-reached:.1f} dB of reduction on the sibilants of the reference sources ({source} through the "
+                              f"category's recording chain; design target {p['target']:.1f} dB), with non-sibilant fricatives, stop bursts "
                               f"and the vowel high band changed as little as possible.",
-            "limitations": c["limits"][0].upper() + c["limits"][1:] + ". Calibrated and verified by measurement on synthetic material, not by listening.",
+            "limitations": c["limits"][0].upper() + c["limits"][1:] + ". Calibrated and verified by measurement, not by listening.",
             "intensity": intensity,
-            "notes": f"Threshold calibrated to {thr:+.1f} dB re voice. Measured on the reference source: sibilants {m['sib']:+.1f} dB, "
-                     f"non-sibilant fricatives {m['nonsib']:+.1f} dB, stop bursts {m['plosive']:+.1f} dB, vowel high band {m['vowel_hf']:+.1f} dB; "
-                     f"latency {m['latency']} samples at 48 kHz.",
-            "author": "ZygoteCode", "version": "1.0.0",
+            "notes": f"Threshold calibrated to {thr:+.1f} dB re voice. Measured on real voices not used for calibration: sibilants "
+                     f"{m['sib']:+.1f} dB, non-sibilant fricatives {m['nonsib']:+.1f} dB, stop bursts {m['plosive']:+.1f} dB, vowel high band "
+                     f"{m['vowel_hf']:+.1f} dB; latency {m['latency']} samples at 48 kHz.",
+            "author": "ZygoteCode", "version": "1.1.0",
             "parameters": json_params,
         }
         fname = f"{i + 1:03d}_" + "".join(ch if ch.isalnum() else "_" for ch in p["name"]).strip("_") + ".json"
         (OUT / fname).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-        ok = abs(-m["sib"] - p["target"]) <= max(1.0, 0.25 * p["target"])
-        rows.append((p["name"], c["name"], mode, intensity, p["target"], thr, m, ok))
+        ok = abs(-reached - p["target"]) <= max(1.0, 0.25 * p["target"])
+        rows.append((p["name"], c["name"], mode, intensity, p["target"], thr, reached, m, synth, ok))
 
+    n = len(rows)
     L = ["# Verifica dei preset di fabbrica\n",
-         f"Generato da `Presets/Authoring/factory_presets.py`. {len(rows)} preset in {len(CATEGORIES)} categorie. Ogni preset ha una "
-         "sorgente di riferimento sintetica ed etichettata costruita per la sua categoria (voce, registro, brillantezza, durezza delle "
-         "sibilanti, microfono, compressione, saturazione, rumore); la soglia è calibrata per bisezione sulla riduzione obiettivo delle "
-         "sibilanti, poi il preset è misurato sulla stessa sorgente. **Nessun preset è stato verificato all'ascolto.**\n",
-         "Colonne: riduzione misurata sulle sibilanti (obiettivo), variazione sulle fricative non sibilanti, sulle occlusive (burst e "
-         "aspirazione), sulla banda alta (> 3 kHz) delle vocali. OK = entro max(1 dB, 25 %) dall'obiettivo.\n",
-         "| # | Preset | Categoria | Modo | Intensità | Obiettivo (dB) | Soglia (dB re voce) | Sibilanti | Fricative | Occlusive | Vocali HF | Latenza | OK |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    for i, (name, catname, mode, inten, tgt, thr, m, ok) in enumerate(rows):
-        L.append(f"| {i + 1} | {name} | {catname} | {mode} | {inten} | {tgt:.1f} | {thr:+.1f} | {m['sib']:+.2f} | {m['nonsib']:+.2f} | "
-                 f"{m['plosive']:+.2f} | {m['vowel_hf']:+.2f} | {m['latency']} | {'sì' if ok else 'no'} |")
-    sib = np.array([r[6]["sib"] for r in rows])
-    fric = np.array([r[6]["nonsib"] for r in rows])
-    plo = np.array([r[6]["plosive"] for r in rows])
-    vow = np.array([r[6]["vowel_hf"] for r in rows])
+         f"Generato da `Presets/Authoring/factory_presets.py`. {n} preset in {len(CATEGORIES)} categorie. La soglia di ogni preset è cercata "
+         "finché la riduzione media sulle sibilanti raggiunge l'obiettivo sulle sorgenti di riferimento della sua categoria: voci reali "
+         "(PTDB-TUG, 4 voci) per le categorie parlate; metà voci reali e metà canto sintetico per quelle cantate. Le voci reali passano "
+         "nella catena della categoria (sibilanti più forti o più deboli, brillantezza, microfono, compressione, saturazione, rumore).\n",
+         "La verifica usa **altre** voci reali (parlanti di prova), mai usate per addestrare il rilevatore né per tarare i preset, nella "
+         "stessa catena. **Nessun preset è stato verificato all'ascolto.**\n",
+         "Ogni valore è la media in dB sui singoli suoni, pesata per la durata, così conta ogni sibilante e non solo le più forti (per le "
+         "vocali: energia sopra 3 kHz). Colonne: *Tarato* = riduzione sulle sorgenti di taratura; *Voci di prova* = variazione su "
+         "sibilanti, fricative non sibilanti, occlusive, vocali; *Sintetico* = sibilanti della voce sintetica della categoria. OK = taratura entro "
+         "max(1 dB, 25 %) dall'obiettivo.\n",
+         "| # | Preset | Categoria | Modo | Intensità | Obiettivo (dB) | Soglia (dB re voce) | Tarato | Voci di prova: sibilanti | fricative | "
+         "occlusive | vocali HF | Sintetico | Latenza | OK |", "|---" * 15 + "|"]
+    for i, (name, catname, mode, inten, tgt, thr, reached, m, syn, ok) in enumerate(rows):
+        L.append(f"| {i + 1} | {name} | {catname} | {mode} | {inten} | {tgt:.1f} | {thr:+.1f} | {reached:+.2f} | {m['sib']:+.2f} | "
+                 f"{m['nonsib']:+.2f} | {m['plosive']:+.2f} | {m['vowel_hf']:+.2f} | {syn['sib']:+.2f} | {m['latency']} | {'sì' if ok else 'no'} |")
+    med = lambda k, j=7: np.median([r[j][k] for r in rows])
+    diff = np.array([r[7]["sib"] - r[6] for r in rows])
     L.append("")
-    L.append(f"Riepilogo: obiettivo raggiunto in {sum(r[7] for r in rows)}/{len(rows)} preset. Mediane: sibilanti {np.median(sib):+.2f} dB, "
-             f"fricative {np.median(fric):+.2f} dB, occlusive {np.median(plo):+.2f} dB, vocali HF {np.median(vow):+.2f} dB. "
-             f"Rapporto mediano tra riduzione delle fricative e delle sibilanti: {np.median(fric / np.minimum(sib, -0.1)):.2f}.")
+    L.append(f"Riepilogo: obiettivo raggiunto in {sum(r[9] for r in rows)}/{n} preset. Mediane sulle voci di prova: sibilanti {med('sib'):+.2f} dB, "
+             f"fricative {med('nonsib'):+.2f} dB, occlusive {med('plosive'):+.2f} dB, vocali HF {med('vowel_hf'):+.2f} dB. Differenza tra voci di prova "
+             f"e taratura: mediana {np.median(diff):+.2f} dB, dal 10° al 90° percentile {np.percentile(diff, 10):+.2f} … {np.percentile(diff, 90):+.2f} dB. "
+             f"Soglie da {min(r[5] for r in rows):+.1f} a {max(r[5] for r in rows):+.1f} dB re voce.")
     (DOCS / "preset_verification.md").write_text("\n".join(L) + "\n", encoding="utf-8")
-    print("\n".join(L[-1:]))
+    write_library()
+    print(L[-1])
+    print(f"{time.time() - t0:.0f} s")
 
 
 if __name__ == "__main__":

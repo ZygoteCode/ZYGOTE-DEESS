@@ -6,6 +6,8 @@ category A, then measured on the three categories of the spec (12.7):
   B  problematic sibilants (harsh, bright, compressed, saturated)
   C  high-frequency consonants that must NOT be attenuated (sentences with /f v th dh h t k p/,
      no sibilants)
+and, with its own calibration to the same work, on R: 6 real voices the detector never saw
+(PTDB-TUG test speakers, automatic phone labels, zd/ptdb.py).
 Processors: ZYDA (Natural Vocal, Intelligent Hybrid, guard-off ablation) through the production
 engine, and three classic reference de-essers implemented here (split-band and wide-band
 compressor with a high-passed sidechain, and a level-independent high-band / full-band ratio
@@ -15,14 +17,21 @@ detector in the dbx 902 tradition). Plus the lookahead study (onset capture, bur
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import os
 
-import numpy as np
-from scipy import signal
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+import sys  # noqa: E402
+import time  # noqa: E402
+from concurrent.futures import ProcessPoolExecutor  # noqa: E402
+from functools import lru_cache  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import numpy as np  # noqa: E402
+from scipy import signal  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zd import corpus as C  # noqa: E402
+from zd import corpus as C, ptdb as R  # noqa: E402
 from zd.render import ROOT, render  # noqa: E402
 
 FS = 48000.0
@@ -60,6 +69,20 @@ def make_corpus(kind, n, seed0):
         audio.append(u.audio)
         labels.append(u.labels)
     return np.concatenate(audio), np.concatenate(labels)
+
+
+def real_voices():
+    """5 sentences from each test speaker, vowels at -20 dBFS."""
+    st = [R.stream(s, R.pick_sentences(s, 5, seed=9)) for s in R.TEST_SPEAKERS]
+    return (np.concatenate([0.1 * c.audio / np.sqrt(np.mean(c.audio[c.labels == C.VOWEL] ** 2)) for c in st]),
+            np.concatenate([c.labels for c in st]))
+
+
+@lru_cache(maxsize=1)
+def material(group):
+    if group == "R":
+        return {"R": real_voices()}
+    return {"A": make_corpus("A", 10, 70000), "B": make_corpus("B", 10, 71000), "C": make_corpus("C", 8, 72000)}
 
 
 # ------------------------------------------------------------------ classic reference de-essers
@@ -110,93 +133,100 @@ def changes(x, y, labels):
             "vowel_hf": ch(labels == C.VOWEL, hf=True)}
 
 
-def zyda(settings):
-    def run(x, thr):
-        return render(x, FS, dict(settings, threshold=thr), telemetry=False).output[0]
-    return run
+BASE = {"performance": 2, "lookahead": 3, "range": 12}
+OFF = dict(intelligibilityGuard=0, consonantProtection=0, fricativeProtection=0, transientProtection=0, harmonicPreservation=0,
+           vocalBrightness=0, selectivity=0)
+PROCESSORS = {   # name: (settings or classic kind, threshold range searched)
+    "ZYDA Natural Vocal": (dict(BASE, mode=0), (-45.0, 10.0)),
+    "ZYDA Intelligent Hybrid": (dict(BASE, mode=5), (-45.0, 10.0)),
+    "ZYDA Intelligent Hybrid, guardia spenta": (dict(BASE, mode=5, **OFF), (-45.0, 10.0)),
+    "Classico split-band (HP 4,5 kHz, 4:1)": ("split", (-70.0, -10.0)),
+    "Classico wide-band (HP 4,5 kHz, 4:1)": ("wide", (-70.0, -10.0)),
+    "Rapporto alta/piena (split-band, 4:1)": ("ratio", (-40.0, 5.0)),
+}
 
 
-def classic_runner(kind):
-    return lambda x, thr: classic(x, thr, kind)
+def run(name, x, thr):
+    kind = PROCESSORS[name][0]
+    if isinstance(kind, str):
+        return classic(x, thr, kind)
+    return render(x, FS, dict(kind, threshold=thr), telemetry=False).output[0]
 
 
-def calibrate(run, x, labels, lo, hi):
+def equal_work(args):
+    """Calibrates one processor on A (or on R) and measures it on A, B, C (or on R)."""
+    name, group = args
+    m = material(group)
+    x, labels = m["R" if group == "R" else "A"]
+    lo, hi = PROCESSORS[name][1]
     best = None
-    for _ in range(10):
+    for _ in range(9):
         mid = 0.5 * (lo + hi)
-        m = changes(x, run(x, mid), labels)
-        if best is None or abs(-m["sib"] - TARGET) < abs(-best[1]["sib"] - TARGET):
-            best = (mid, m)
-        if -m["sib"] < TARGET:
-            hi = mid
-        else:
-            lo = mid
-    return best[0]
+        done = -changes(x, run(name, x, mid), labels)["sib"]
+        if best is None or abs(done - TARGET) < abs(best[1] - TARGET):
+            best = (mid, done)
+        lo, hi = (lo, mid) if done < TARGET else (mid, hi)
+    return best[0], {k: changes(c[0], run(name, c[0], best[0]), c[1]) for k, c in m.items()}
+
+
+LOOK = ["Off", "1 ms", "2 ms", "5 ms", "10 ms", "15 ms", "20 ms", "30 ms"]
+PERF = ["Zero Latency", "Low Latency", "Balanced", "High Quality", "Ultra"]
+
+
+def onset(args):
+    """Reduction above 3 kHz (where the sibilant is; below there is still the vowel) in the first
+    10 ms of every sibilant, on the whole sibilant, on the bursts."""
+    group, look, perf, thr = args
+    x, lab = material(group)["R" if group == "R" else "A"]
+    first = np.zeros(lab.size, bool)
+    for s in np.flatnonzero(np.diff(np.concatenate([[0], (lab == C.SIB).astype(int)])) == 1):
+        first[s: s + int(0.010 * FS)] = True
+    r = render(x, FS, dict(mode=5, performance=perf, lookahead=look, range=12, threshold=thr), telemetry=False)
+    a, b = signal.sosfilt(HP3K, x), signal.sosfilt(HP3K, r.output[0])
+    ch = lambda m: 10 * np.log10((np.sum(b[m] ** 2) + 1e-20) / (np.sum(a[m] ** 2) + 1e-20))
+    return r.latency, ch(first & (lab == C.SIB)), ch(lab == C.SIB), ch(lab == C.PLOSIVE)
 
 
 def main():
-    A = make_corpus("A", 10, 70000)
-    B = make_corpus("B", 10, 71000)
-    Cc = make_corpus("C", 8, 72000)
-    base = {"performance": 2, "lookahead": 3}
-    processors = [
-        ("ZYDA Natural Vocal", zyda(dict(base, mode=0, range=12)), (-45.0, 15.0)),
-        ("ZYDA Intelligent Hybrid", zyda(dict(base, mode=5, range=12)), (-45.0, 15.0)),
-        ("ZYDA Intelligent Hybrid, guardia spenta", zyda(dict(base, mode=5, range=12, intelligibilityGuard=0, consonantProtection=0,
-                                                          fricativeProtection=0, transientProtection=0, harmonicPreservation=0,
-                                                          vocalBrightness=0, selectivity=0)), (-45.0, 15.0)),
-        ("Classico split-band (HP 4,5 kHz, 4:1)", classic_runner("split"), (-80.0, 0.0)),
-        ("Classico wide-band (HP 4,5 kHz, 4:1)", classic_runner("wide"), (-80.0, 0.0)),
-        ("Rapporto alta/piena (split-band, 4:1)", classic_runner("ratio"), (-40.0, 10.0)),
-    ]
-    rows = []
-    for name, run, (lo, hi) in processors:
-        thr = calibrate(run, A[0], A[1], lo, hi)
-        res = {k: changes(c[0], run(c[0], thr), c[1]) for k, c in (("A", A), ("B", B), ("C", Cc))}
-        rows.append((name, thr, res))
-        print(name, thr, res["A"], res["C"])
-
+    t0 = time.time()
+    with ProcessPoolExecutor(6) as pool:
+        jobs = [(n, g) for g in ("R", "S") for n in PROCESSORS]
+        res = dict(zip(jobs, pool.map(equal_work, jobs)))
+        study = [(0, 0), (1, 1), (2, 1), (3, 2), (4, 2), (6, 3), (7, 3)]
+        looks = {g: list(pool.map(onset, [(g, a, b, res[("ZYDA Intelligent Hybrid", g)][0]) for a, b in study])) for g in ("R", "S")}
+    f = lambda v: f"{v:+.2f}"
     L = ["# Benchmark di elaborazione a parità di lavoro\n",
-         f"Ogni processore è calibrato (bisezione sulla soglia) a **{TARGET:.0f} dB di riduzione media delle sibilanti sulla categoria A**, "
-         "poi misurato sulle tre categorie della specifica. Materiale sintetico ed etichettato (`zd/corpus.py`): A = 10 enunciati di "
-         "voci ordinarie (parlato e canto); B = 10 enunciati con sibilanti dure, voce brillante, compressione 6-12 dB, saturazione; "
-         "C = 8 enunciati senza sibilanti, ricchi di /f v θ ð h t k p d b g/. Valori in dB di variazione d'energia (negativo = "
-         "attenuato); 'vocali HF' = banda sopra 3 kHz delle vocali. ZYDA: modo Balanced, lookahead 5 ms, Range 12 dB. I processori "
-         "classici sono implementazioni di riferimento in questo script, non prodotti commerciali.\n",
-         "| Processore | Soglia | A sibilanti | A fricative | A occlusive | A vocali HF | B sibilanti | B fricative | B occlusive | B vocali HF | C fricative | C occlusive | C vocali HF |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    for name, thr, r in rows:
-        L.append(f"| {name} | {thr:+.1f} | " + " | ".join(f"{r['A'][k]:+.2f}" for k in ("sib", "nonsib", "plosive", "vowel_hf")) + " | "
-                 + " | ".join(f"{r['B'][k]:+.2f}" for k in ("sib", "nonsib", "plosive", "vowel_hf")) + " | "
-                 + " | ".join(f"{r['C'][k]:+.2f}" for k in ("nonsib", "plosive", "vowel_hf")) + " |")
-    L.append("")
-
-    # Lookahead study: onset capture and burst preservation, ZYDA Intelligent Hybrid at a fixed threshold.
-    L.append("## Lookahead: cattura dell'onset\n")
-    L.append("ZYDA Intelligent Hybrid, soglia fissa (quella della calibrazione sopra), modo Balanced o High Quality. *Onset* = riduzione "
-             "nei primi 10 ms di ogni sibilante; *intera* = riduzione sull'intera sibilante; *occlusive* = variazione sui burst e "
-             "sulle aspirazioni (categoria A).\n")
-    L.append("| Lookahead | Performance | Latenza (campioni) | Onset (dB) | Intera (dB) | Occlusive (dB) |")
-    L.append("|---|---|---|---|---|---|")
-    thr = rows[1][1]
-    x, lab = A
-    onset = np.zeros(lab.size, bool)
-    starts = np.flatnonzero(np.diff(np.concatenate([[0], (lab == C.SIB).astype(int)])) == 1)
-    for s in starts:
-        onset[s:s + int(0.010 * FS)] = True
-    onset &= lab == C.SIB
-    for look, perf in ((0, 0), (1, 1), (2, 1), (3, 2), (4, 2), (6, 3), (7, 3)):
-        settings = dict(mode=5, performance=perf, lookahead=look, range=12, threshold=thr)
-        r = render(x, FS, settings, telemetry=False)
-        y = r.output[0]
-        def ch(mask):
-            return 10 * np.log10((np.sum(y[mask] ** 2) + 1e-20) / (np.sum(x[mask] ** 2) + 1e-20))
-        names = ["Off", "1 ms", "2 ms", "5 ms", "10 ms", "15 ms", "20 ms", "30 ms"]
-        perf_names = ["Zero Latency", "Low Latency", "Balanced", "High Quality", "Ultra"]
-        L.append(f"| {names[look]} | {perf_names[perf]} | {r.latency} | {ch(onset):+.2f} | {ch(lab == C.SIB):+.2f} | {ch(lab == C.PLOSIVE):+.2f} |")
-    out = ROOT / "Research" / "Reports" / "processing_benchmark.md"
-    out.write_text("\n".join(L) + "\n", encoding="utf-8")
+         f"Ogni processore è calibrato (bisezione sulla soglia) a **{TARGET:.0f} dB di riduzione media delle sibilanti**, poi si misura che cosa "
+         "succede a tutto il resto. Valori in dB di variazione d'energia (negativo = attenuato); *vocali HF* = banda sopra 3 kHz delle "
+         "vocali. ZYDA: Balanced, lookahead 5 ms, Range 12 dB. I processori classici sono implementazioni di riferimento in questo "
+         "script, **non prodotti commerciali**.\n",
+         "## Voci reali mai viste\n",
+         f"PTDB-TUG, 6 parlanti di prova ({', '.join(R.TEST_SPEAKERS)}), 5 frasi ciascuno, etichette di fono automatiche "
+         "([controllo](alignment_check.md)); calibrazione e misura sulle stesse voci.\n",
+         "| Processore | Soglia | Sibilanti | Fricative /f v th dh h/ | Occlusive | Vocali HF |", "|---|---|---|---|---|---|"]
+    for n in PROCESSORS:
+        thr, r = res[(n, "R")]
+        L.append(f"| {n} | {thr:+.1f} | " + " | ".join(f(r["R"][k]) for k in ("sib", "nonsib", "plosive", "vowel_hf")) + " |")
+    L += ["", "## Voci sintetiche\n",
+          "Etichette esatte (`zd/corpus.py`), calibrazione sulla categoria A. A = 10 enunciati di voci ordinarie (parlato e canto); B = 10 "
+          "enunciati con sibilanti dure, voce brillante, compressione 6-12 dB, saturazione; C = 8 enunciati senza sibilanti, ricchi di "
+          "/f v θ ð h t k p d b g/.\n",
+          "| Processore | Soglia | A sibilanti | A fricative | A occlusive | A vocali HF | B sibilanti | B fricative | B occlusive | B vocali HF | C fricative | C occlusive | C vocali HF |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for n in PROCESSORS:
+        thr, r = res[(n, "S")]
+        L.append(f"| {n} | {thr:+.1f} | " + " | ".join(f(r[c][k]) for c, ks in (("A", ("sib", "nonsib", "plosive", "vowel_hf")), ("B", ("sib", "nonsib", "plosive", "vowel_hf")),
+                                                                                    ("C", ("nonsib", "plosive", "vowel_hf"))) for k in ks) + " |")
+    L += ["", "## Lookahead: cattura dell'onset\n",
+          "ZYDA Intelligent Hybrid, soglia fissa (quella della calibrazione sopra); variazione sopra 3 kHz. *Onset* = primi 10 ms di ogni sibilante; "
+          "*intera* = sull'intera sibilante; *occlusive* = su burst e aspirazioni.\n",
+          "| Lookahead | Performance | Latenza (campioni) | Reali: onset | intera | occlusive | Sintetiche A: onset | intera | occlusive |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for (a, b), x, y in zip(study, looks["R"], looks["S"]):
+        L.append(f"| {LOOK[a]} | {PERF[b]} | {x[0]:.0f} | " + " | ".join(f(v) for v in x[1:] + y[1:]) + " |")
+    (ROOT / "Research" / "Reports" / "processing_benchmark.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
+    print(f"{time.time() - t0:.0f} s")
 
 
 if __name__ == "__main__":

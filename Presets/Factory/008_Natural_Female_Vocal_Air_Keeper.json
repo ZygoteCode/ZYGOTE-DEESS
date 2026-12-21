@@ -5,12 +5,12 @@
   "category": "Natural Female Vocal",
   "description": "Keeps the top end of the vowels intact while taming the S for an unprocessed female lead vocal with ordinary sibilance. Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "An unprocessed female lead vocal with ordinary sibilance",
-  "intendedResult": "Keeps the top end of the vowels intact while taming the S: 3.5 dB of reduction measured on the sibilants of the reference source (design target 3.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Female sibilants sit higher; very bright voices need Bright Female Vocal. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "Keeps the top end of the vowels intact while taming the S: 3.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 3.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Female sibilants sit higher; very bright voices need Bright Female Vocal. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -25.3 dB re voice. Measured on the reference source: sibilants -3.5 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -18.8 dB re voice. Measured on real voices not used for calibration: sibilants -3.2 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -24,6 +24,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 75.0,
     "vocalBrightness": 80.0,
-    "threshold": -25.3
+    "threshold": -18.8
   }
 }

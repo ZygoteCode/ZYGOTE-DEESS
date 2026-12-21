@@ -5,12 +5,12 @@
   "category": "Creative",
   "description": "Deliberately removes the S for a lisped, muffled effect for creative processing of vocals. Mode Creative, Balanced engine, lookahead 5 ms, range 30 dB.",
   "intendedSource": "Creative processing of vocals",
-  "intendedResult": "Deliberately removes the S for a lisped, muffled effect: 13.0 dB of reduction measured on the sibilants of the reference source (design target 16.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "These settings deliberately damage sibilants. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "Deliberately removes the S for a lisped, muffled effect: 15.6 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 16.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "These settings deliberately damage sibilants. Calibrated and verified by measurement, not by listening.",
   "intensity": "Very strong",
-  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -13.0 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.8 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -35.2 dB re voice. Measured on real voices not used for calibration: sibilants -14.0 dB, non-sibilant fricatives -0.3 dB, stop bursts -0.2 dB, vowel high band -0.5 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -24,6 +24,6 @@
     "characterPreservation": 50.0,
     "processing": "Split Band",
     "maxReduction": 36.0,
-    "threshold": -44.9
+    "threshold": -35.2
   }
 }

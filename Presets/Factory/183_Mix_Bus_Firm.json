@@ -5,12 +5,12 @@
   "category": "Mix Bus",
   "description": "Firm control for prominent sibilance for a full mix or vocal bus (cymbals and other high content present). Mode Split-Band, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "A full mix or vocal bus (cymbals and other high content present)",
-  "intendedResult": "Firm control for prominent sibilance: 7.0 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Cymbals and hi-hats can trigger it; keep it gentle. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "Firm control for prominent sibilance: 7.0 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Cymbals and hi-hats can trigger it; keep it gentle. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -27.3 dB re voice. Measured on the reference source: sibilants -7.0 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.4 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -21.4 dB re voice. Measured on real voices not used for calibration: sibilants -5.3 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.1 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -24,6 +24,6 @@
     "naturalSibilance": -20.0,
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
-    "threshold": -27.3
+    "threshold": -21.4
   }
 }

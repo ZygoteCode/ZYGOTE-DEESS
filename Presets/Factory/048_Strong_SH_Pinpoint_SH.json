@@ -5,12 +5,12 @@
   "category": "Strong SH",
   "description": "A cut that follows the /sh/ peak for a voice with heavy /sh/ and /ch/ sounds. Mode Precision Sibilance, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "A voice with heavy /sh/ and /ch/ sounds",
-  "intendedResult": "A cut that follows the /sh/ peak: 2.3 dB of reduction measured on the sibilants of the reference source (design target 5.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Does little for high /s/. Calibrated and verified by measurement on synthetic material, not by listening.",
-  "intensity": "Gentle",
-  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -2.3 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "intendedResult": "A cut that follows the /sh/ peak: 3.8 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 5.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Does little for high /s/. Calibrated and verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Threshold calibrated to -29.9 dB re voice. Measured on real voices not used for calibration: sibilants -2.2 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -24,6 +24,6 @@
     "naturalSibilance": -14.0,
     "adaptiveReduction": 40.0,
     "characterPreservation": 30.0,
-    "threshold": -44.9
+    "threshold": -29.9
   }
 }

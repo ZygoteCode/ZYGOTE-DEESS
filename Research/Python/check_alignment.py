@@ -34,6 +34,12 @@ from zd import lexicon as LX  # noqa: E402
 from zd.audio import read_wav  # noqa: E402
 
 REPORT = LX.ROOT / "Research" / "Reports" / "alignment_check.md"
+# Result of looking at two sheets of 48 random sibilants (seeds 11 and 2026); update it when the
+# labels change.
+REVIEW = ("96 sibilanti a caso, due fogli da 48, spettrogrammi da 0 a 16 kHz con i limiti sovrapposti (esame visivo, non d'ascolto): il "
+          "suono indicato è al posto giusto in 95 casi, uno è incerto. I limiti cadono sul rumore in 87; negli altri 9, quasi tutti /z/ "
+          "deboli o affricate deboli, l'inizio è troppo presto di 20-60 ms. Quegli istanti sono esclusi dagli esempi e dalle misure "
+          "del rilevatore (`zd/ptdb.py`).")
 INSIDE_S = 0.015            # frames this far from the limits of a segment are judged
 GROUPS = {
     "vocali": LX.VOWELS, "sonoranti (l r m n w y)": LX.SONORANTS, "/s sh ch/": {"S", "SH", "CH"}, "/z zh jh/": {"Z", "ZH", "JH"},
@@ -196,6 +202,7 @@ def main():
             x = 1000 * np.abs(x)
             L.append(f"| {n} | {x.size} | {np.median(x):.0f} ms | {100 * np.mean(x <= 10.1):.1f} % | {100 * np.mean(x <= 20.1):.1f} % |")
         L.append("")
+    L += ["## 3. A occhio\n", REVIEW, ""]
     dur = {g: 1000 * np.array([p[4] - p[3] for p in phones if p[0] in m]) for g, m in GROUPS.items()}
     L += ["## Durate\n", "| Classe | Segmenti | Mediana | 5° – 95° percentile |", "|---|---|---|---|"]
     L += [f"| {g} | {d.size} | {np.median(d):.0f} ms | {np.percentile(d, 5):.0f} – {np.percentile(d, 95):.0f} ms |" for g, d in dur.items() if d.size]

@@ -5,12 +5,12 @@
   "category": "Soft Sibilance",
   "description": "A light touch that only softens the sharpest sibilants for a voice whose sibilance is already moderate. Mode Precision Sibilance, Balanced engine, lookahead 5 ms, range 5 dB.",
   "intendedSource": "A voice whose sibilance is already moderate",
-  "intendedResult": "A light touch that only softens the sharpest sibilants: 1.6 dB of reduction measured on the sibilants of the reference source (design target 2.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "It will not tame a really harsh voice. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "A light touch that only softens the sharpest sibilants: 2.4 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 2.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "It will not tame a really harsh voice. Calibrated and verified by measurement, not by listening.",
   "intensity": "Gentle",
-  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -1.6 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -33.1 dB re voice. Measured on real voices not used for calibration: sibilants -2.0 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -22,6 +22,6 @@
     "naturalSibilance": -11.0,
     "adaptiveReduction": 55.0,
     "characterPreservation": 65.0,
-    "threshold": -44.9
+    "threshold": -33.1
   }
 }

@@ -5,12 +5,12 @@
   "category": "Voiceover",
   "description": "The clean, controlled top of commercial voiceover for voiceover recorded close on a condenser. Mode Broadcast, Balanced engine, lookahead 5 ms, range 10 dB.",
   "intendedSource": "Voiceover recorded close on a condenser",
-  "intendedResult": "The clean, controlled top of commercial voiceover: 4.1 dB of reduction measured on the sibilants of the reference source (design target 6.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Very soft reads may need a lower threshold. Calibrated and verified by measurement on synthetic material, not by listening.",
-  "intensity": "Moderate",
-  "notes": "Threshold calibrated to -44.9 dB re voice. Measured on the reference source: sibilants -4.1 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
+  "intendedResult": "The clean, controlled top of commercial voiceover: 4.6 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 6.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Very soft reads may need a lower threshold. Calibrated and verified by measurement, not by listening.",
+  "intensity": "Strong",
+  "notes": "Threshold calibrated to -29.8 dB re voice. Measured on real voices not used for calibration: sibilants -6.9 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.1 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -23,6 +23,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
     "stage2": true,
-    "threshold": -44.9
+    "threshold": -29.8
   }
 }

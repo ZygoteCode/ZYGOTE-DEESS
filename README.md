@@ -10,10 +10,10 @@ harmonics that make a voice sound natural — and stops before a voice starts to
 
 ![ZYGOTE DEESS user interface](docs/images/zygote_deess_ui.png)
 
-> **Status: v0.1.0 (early development).** The engine is verified by automated tests and by
-> measurements on labelled synthetic material and on real speech (PTDB-TUG). It has **not yet**
-> been validated with listening tests, in DAWs, or against commercial de-essers. Every number below
-> says what material it comes from.
+> **Status: v0.2.0 (early development).** The detector is trained and tested on real voices, and the
+> engine is verified by automated tests and by measurements on real speech, real singing and labelled
+> synthetic material. It has **not yet** been validated with listening tests, in DAWs, or against
+> commercial de-essers. Every number below says what material it comes from.
 
 ---
 
@@ -30,21 +30,23 @@ pushed. ZYDA addresses them by design:
 | Lisping, over-reduction | **Intelligibility Guard**: the reduction minimises an intervention cost and saturates near a *natural sibilance* level relative to the voice |
 | Threshold dilemma, level changes, compression before the de-esser | Threshold **relative to the running voice level** (absolute mode available) |
 | T, K, F, SH, breaths caught | Multi-feature **classifier** (spectral moments, sibilance index, voicing, duration, level re voice) plus fricative / transient / harmonic protection |
-| Dull vocals | Vocal Brightness protection; reductions follow the sibilant peak; no reduction carried into vowels |
+| Dull vocals | Vocal Brightness protection; reductions sit on the energy of the sibilant; no reduction carried into vowels |
 | Short events | **Lookahead** that anticipates the event's confidence (0–30 ms, reported to the host) and keeps stop bursts out of the ramp |
 
 ## Features
 
 - **ZYDA engine** (JUCE-independent C++20):
-  - **ZSCE**: zero-latency 4th-order third-octave analysis. A six-class classifier (multinomial
-    logistic regression trained offline, with deterministic literature-based rules as reference).
+  - **ZSCE**: zero-latency 4th-order third-octave analysis and a six-class classifier trained
+    offline on real speech, synthetic voices and real singing (734 coefficients, with deterministic
+    literature-based rules as reference).
   - **ZTPE**: sibilant events with phases and duration-based confidence.
   - **ZCFM**: consonant vector.
   - **ZIG**: Intelligibility Guard, a closed-form minimiser of the intervention cost.
-  - **ZDCE**: /s/ and /sh/ regions, relative threshold, stage 2.
+  - **ZDCE**: /s/ and /sh/ regions weighted by their energy, relative threshold, stage 2.
   - **ZLPE**: lookahead with event anticipation.
-  - **ZSSE/ZRPE**: IIR dynamic cuts that follow the sibilant peak, bit-exact at unity gain; dynamic
-    shelf; wide band; linear-phase STFT spectral engine with harmonic protection; hybrid.
+  - **ZSSE/ZRPE**: IIR dynamic cuts that follow the sibilant, bit-exact at unity gain; dynamic
+    shelf; wide band; linear-phase STFT spectral engine that protects the harmonics of the voice;
+    hybrid.
 - **10 modes**, each a different engine strategy: Natural Vocal, Precision Sibilance, Wide Control,
   Split-Band, Full-Band, Intelligent Hybrid, Broadcast, Singing, Aggressive Repair, Creative.
 - **5 performance modes**, each a different engine with measured latency: Zero Latency, Low
@@ -56,7 +58,7 @@ pushed. ZYDA addresses them by design:
   guard kept), Sibilance Only, Residual, Detection; **gain-matched A/B**.
 - **Sibilance Profile**: adaptive statistics of the voice, Bright / Dark / Strong / Soft / Long /
   Short priors, and a 20-second **LEARN** that stores a Custom profile in the session.
-- **200 factory presets** in 50 categories, each calibrated and verified by measurement.
+- **200 factory presets** in 50 categories, calibrated on real voices and verified on others.
 - **GUI** in the ZYGOTE family style:
   - sibilance timeline (events, probability, per-region reduction, protected consonants, lookahead
     window);
@@ -68,51 +70,50 @@ pushed. ZYDA addresses them by design:
 
 ## Measured results
 
-### Detection (classifier)
+### Real voices the plug-in has never seen
 
-Labelled synthetic corpus, rendered through the production analysis, train and test with
-disjoint seeds, speakers and recording chains (1.33 M training rows, 0.51 M test rows,
-[report](Research/Reports/classifier_fit.md)). *False positives* = share of frames of a non-sibilant
-class called sibilant.
+Six speakers from PTDB-TUG (three women, three men), reading sentences that were never used to train
+the detector or to calibrate a preset. Phone labels are automatic, from forced alignment of the
+sentence texts, and were [checked in three independent ways](Research/Reports/alignment_check.md).
 
-| Detector | Precision | Recall | F1 | False positives on F/TH/H | on stop bursts | on vowels |
+**Detection** ([report](Research/Reports/classifier_fit.md)). *False positives* = share of the time in
+which that sound is called a sibilant.
+
+| Detector | Precision | Recall | F1 | False positives on F, V, TH, H | on stop bursts and clicks | on vowels |
 |---|---|---|---|---|---|---|
-| **ZSCE (learned)** | **0.984** | **0.967** | **0.975** | **0.1 %** | **1.4 %** | **0.1 %** |
-| ZSCE (rules) | 0.960 | 0.827 | 0.889 | 1.7 % | 6.8 % | 0.1 % |
-| Classic: high band above a threshold re voice (best F1) | 0.649 | 0.715 | 0.681 | 23.4 % | 17.9 % | 7.0 % |
+| **v0.2.0** | **0.952** | **0.834** | **0.889** | 1.1 % | 3.0 % | **0.2 %** |
+| v0.1.0 | 0.906 | 0.554 | 0.688 | 0.5 % | 3.2 % | 0.5 % |
+| Classic: high band above a threshold re voice (best threshold for this test) | 0.356 | 0.679 | 0.467 | 7.3 % | 22.3 % | 16.2 % |
 
-**Real speech** (PTDB-TUG, 20 speakers reading TIMIT sentences SA1 and SA2,
-[report](Research/Reports/real_speech_ptdb.md)): the classifier was trained on synthetic material
-only. On these sentences it produces **4.95 confident events per SA1 sentence (4 sibilants
-expected)** and **1.45 per SA2 (1 expected)**. The sentence count is exact in 48 % of the files and
-within ±1 in 70 %. Spectrogram review shows the expected sibilants detected; the extra events come
-from lip clicks and stop releases. Frame-level scores against semi-automatic labels are reported
-too, but those labels are weak and the scores are lower bounds. Real phone-labelled training data
-is the main next step.
+**Effect on the sound**, default settings ([report](Research/Reports/real_speech_ptdb.md)). Change of the
+energy above 2 kHz inside each sound, in dB:
+
+| | /s/ | /z/ | /sh/ | /ch/ /j/ | /t/ | /k/ /p/ | /f/ /th/ | Vowels |
+|---|---|---|---|---|---|---|---|---|
+| **v0.2.0** | **−3.10** | **−2.66** | **−3.56** | −1.02 | −0.27 | −0.03 | −0.09 | −0.13 |
+| v0.1.0 | −1.75 | −1.49 | −1.42 | −0.58 | −0.20 | −0.02 | −0.03 | −0.06 |
+
+**Singing.** On 11 minutes of scales, arpeggios and long notes on vowels by six other singers
+(VocalSet), where nothing should happen, false events fall from 15.7 per minute in v0.1.0 to **0.09**.
 
 ### Processing at equal work
 
-Every processor is calibrated to the **same 3 dB mean reduction of the sibilants** on ordinary
-voices (category A), then measured on the three categories of the specification. The material is
-synthetic and labelled ([report](Research/Reports/processing_benchmark.md)). Category C contains
-sentences **without sibilants**, rich in F, TH, H, T, K and P: everything a de-esser should leave
-alone. Values are dB of energy change.
+Every processor is set to the **same 3 dB mean reduction of the sibilants**, then everything else is
+measured ([report](Research/Reports/processing_benchmark.md)). Values are dB of energy change.
 
-| Processor | A: fricatives | A: stop bursts | B (harsh voices): sibilants | B: fricatives | C: fricatives | C: stop bursts |
-|---|---|---|---|---|---|---|
-| **ZYDA Natural Vocal** | **−0.01** | **−0.19** | −4.75 | **−0.05** | **0.00** | **−0.08** |
-| ZYDA Intelligent Hybrid | −0.01 | −0.20 | −4.39 | −0.04 | 0.00 | −0.08 |
-| ZYDA, guard switched off (ablation) | −0.06 | −0.29 | −4.62 | −0.30 | −0.29 | −0.28 |
-| Classic split-band (high-pass sidechain, LR4 split, 4:1) | −0.48 | −1.00 | −6.48 | −2.79 | −1.31 | −0.64 |
-| Classic wide-band (same detector, 4:1) | −0.35 | −1.03 | −11.61 | −3.60 | −0.55 | −0.61 |
-| High-band / full-band ratio detector (split-band, 4:1) | −1.28 | −1.55 | −4.24 | −2.37 | −2.25 | −1.07 |
+| Processor | Real voices: F, V, TH, H | Stop bursts | Vowels above 3 kHz | Synthetic voices without sibilants: F, TH, H | Stop bursts |
+|---|---|---|---|---|---|
+| **ZYDA Natural Vocal** | 0.00 | **−0.10** | **−0.06** | **0.00** | **−0.01** |
+| ZYDA Intelligent Hybrid | 0.00 | −0.11 | −0.05 | −0.01 | −0.01 |
+| ZYDA, guard switched off (ablation) | 0.00 | −0.18 | −0.08 | −0.67 | −0.09 |
+| Classic split-band (high-pass sidechain, LR4 split, 4:1) | +0.01 | −0.62 | −0.31 | −1.32 | −0.65 |
+| Classic wide-band (same detector, 4:1) | −0.04 | −0.54 | −0.15 | −0.55 | −0.61 |
+| High-band / full-band ratio detector (split-band, 4:1) | −0.04 | −0.93 | −0.49 | −2.25 | −1.07 |
 
-What this shows: at the same sibilant reduction, ZYDA leaves non-sibilant fricatives and stop
-bursts **5–100 times less altered** than the classic designs implemented in this repository. Most
-of the gain comes from detection; the guard roughly divides the remaining collateral damage by
-five. On harsh voices ZYDA reduces more than on ordinary ones, but stops near the natural
-sibilance level instead of following the level of the S down. These are reference designs
-implemented here, **not** commercial products, and the material is synthetic.
+What this shows: for the same work on the sibilants, ZYDA changes stop bursts 5–9 times less and the top
+end of the vowels 2–8 times less than the classic designs. On these real voices F and TH are too weak to
+trigger anyone; the difference there appears on the harder synthetic material. The classic processors
+are reference designs implemented in this repository, **not** commercial products.
 
 ### Lookahead
 
@@ -127,9 +128,10 @@ The reported latency equals the latency measured with an impulse in every perfor
 | High Quality | 512 samples with Hybrid / Spectral processing or linear phase (STFT 512; the lookahead fits in its half window), else 240 |
 | Ultra | 1024 samples with Hybrid / Spectral processing or linear phase (STFT 1024), else 240 |
 
-More lookahead also means better onset handling: in the benchmark the reduction of the first 10 ms
-of each sibilant grows from −0.17 dB (off) to −0.87 dB (30 ms), and on the whole sibilant from
-−2.86 to −3.47 dB at a fixed threshold.
+More lookahead also handles the start of a sibilant better. On the unseen real voices, at a fixed
+threshold, the reduction above 3 kHz in the first 10 ms of each sibilant grows from −0.4 dB without
+lookahead to −0.8 dB with 5 ms and about −0.9 dB from 10 ms on; over the whole sibilant it goes from
+−3.3 to about −3.6 dB.
 
 ### Presets
 
@@ -141,15 +143,22 @@ dynamic, harsh, vintage, repair, extreme repair, mix bus, dialogue, film, creati
 Each category has four presets with different purposes: Gentle, Balanced, Firm and a
 category-specific one, for example *Podcast Live Zero Latency* or *Long Sibilance Sustained S*.
 
-Every threshold is **calibrated by measurement**: a bisection on a labelled reference source built
-for the category (voice, register, brightness, sibilance severity, microphone, compression,
-saturation, noise). Every preset is then verified on that source
-([catalogue](docs/presets/preset_library.md), [verification](docs/presets/preset_verification.md)).
-Over the 200 presets the median changes are: sibilants **−4.43 dB**, non-sibilant fricatives
-**−0.02 dB**, stop bursts **−0.19 dB**, vowel high band **−0.05 dB**. 176 of the 200 presets reach
-their design target within max(1 dB, 25 %). The others stop earlier, mostly because the
-Intelligibility Guard holds the sibilants at their natural level, and their descriptions state the
-measured value. Presets are not verified by listening.
+Every threshold is **calibrated by measurement on real voices**: four speakers, passed through the
+recording chain of the category (louder or softer sibilants, brightness, microphone, compression,
+saturation, noise). Singing categories use half real voices and half synthetic singing, because there
+is no labelled real singing with consonants here. Every preset is then verified on **other real
+voices** ([catalogue](docs/presets/preset_library.md),
+[verification](docs/presets/preset_verification.md)):
+
+- median change on the unseen voices: sibilants **−3.9 dB**, non-sibilant fricatives −0.07 dB, stop
+  bursts −0.07 dB, vowels above 3 kHz −0.15 dB;
+- 185 of the 200 presets reach their design target within max(1 dB, 25 %). The others stop earlier,
+  because of their narrow or side-only processing or because the Intelligibility Guard holds the
+  sibilants at their natural level, and their descriptions state the measured value;
+- on the unseen voices the result differs from the calibration by +0.1 dB in the median, and by −0.5
+  to +1.4 dB for eight presets out of ten.
+
+Presets are not verified by listening.
 
 ### CPU
 
@@ -159,10 +168,10 @@ load at the median block time ([report](Research/Reports/perf.md)):
 
 | Performance | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |
 |---|---|---|---|---|
-| Zero Latency | 4.0–4.7 % | 4.4–4.8 % | 7.3–8.0 % | 13.7–14.7 % |
-| Balanced | 5.2–5.7 % | 5.4–6.2 % | 9.9–10.4 % | 19.2–20.9 % |
-| High Quality (STFT 512) | 11.2–12.1 % | 12.4–13.3 % | 12.2–20.6 % | 22.5–35.1 % |
-| Ultra (STFT 1024) | 5.9–8.4 % | 6.3–8.6 % | 11.5–17.9 % | 21.7–36.0 % |
+| Zero Latency | 3.6–4.2 % | 4.0–4.9 % | 5.4–8.5 % | 13.7–14.5 % |
+| Balanced | 4.0–4.6 % | 6.0–6.4 % | 10.3–10.8 % | 13.7–15.2 % |
+| High Quality (STFT 512) | 9.0–10.5 % | 9.2–9.8 % | 12.7–19.8 % | 23.8–39.7 % |
+| Ultra (STFT 1024) | 6.6–7.5 % | 5.8–7.9 % | 8.2–14.0 % | 14.9–35.1 % |
 
 The measurements were taken while other builds were running on the same machine, so treat them as
 indicative; the mean and the 99th percentile in the report include that interference. The engine
@@ -171,7 +180,7 @@ configuration (mono, no stage 2) costs less.
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-DEESS-v0.1.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-DEESS-v0.2.0-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-DEESS/releases).
 2. Extract it and copy the whole **`ZYGOTE DEESS.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -213,16 +222,20 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
   - STFT reconstruction (< −200 dB error);
   - bit-exact transparency of the IIR paths;
   - latency measured in 5 modes × 6 sample rates;
+  - the C++ classifier against the offline fit, and the errors that real voices revealed;
   - zero allocations in the audio callback, block-size invariance, NaN robustness, de-essing
     behaviour;
   - plug-in integration, presets, and hosting of the built VST3 through JUCE's VST3 host.
 - **Python research harness** (`Research/Python`) driving the production DSP through
-  `zygote_render`: labelled synthetic corpus, classifier fit, real-speech check, equal-work
-  benchmark, preset calibration.
+  `zygote_render`: phone labels for real speech, labelled synthetic corpus, classifier fit, effect per
+  phone on unseen voices, equal-work benchmark, preset calibration. The recordings are not included:
+  the [dataset specification](docs/validation/dataset_specification.md) says where they come from.
 
 ```powershell
+.venv\Scripts\python.exe Research\Python\align_ptdb.py features      # then: train, align (phone labels)
+.venv\Scripts\python.exe Research\Python\check_alignment.py         # three checks of the labels
 .venv\Scripts\python.exe Research\Python\fit_classifier.py          # trains ZSCE, writes ClassifierModel.h
-.venv\Scripts\python.exe Research\Python\validate_real_speech.py    # PTDB-TUG check (local dataset)
+.venv\Scripts\python.exe Research\Python\validate_real_speech.py    # effect per phone, against v0.1.0
 .venv\Scripts\python.exe Research\Python\benchmark_processing.py    # equal-work benchmark + lookahead
 .venv\Scripts\python.exe Presets\Authoring\factory_presets.py       # calibrates and verifies the presets
 ```
@@ -252,17 +265,23 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
 
 ## Known limitations
 
-- **Classifier:** trained on synthetic material. On real speech it finds the expected sibilants
-  but also reacts to some lip clicks and stop releases. Real phone-labelled speech and recordings
-  are needed to retrain and validate it.
+- **Real material:** the real speech is read English from one microphone, with automatic phone labels;
+  other microphones, compression and noise are simulated on it. Sung consonants are still synthetic.
+- **Affricates:** /ch/ and /j/ are the hardest sounds, 63 % of them are detected.
 - **Not yet done:** listening tests, DAW tests, pluginval, and comparison with commercial
   de-essers. Presets are verified by measurement, not by listening.
-- **Lookahead:** without it, the first milliseconds of a sibilant pass, because the event
-  confidence needs time to build. Use 10–30 ms when latency allows.
+- **Lookahead:** without it, the first milliseconds of a sibilant pass, because the detector needs
+  time to be sure. Use 10–30 ms when latency allows.
 - **Stage 2:** a narrow refinement around the event peak, not a separate detector.
 - **Platform:** Windows x64 VST3 and Standalone only; binaries are not code-signed.
 - **Patents:** the research found patents on de-essing techniques (`docs/decisions/0006-patents.md`).
   No legal review has been done.
+
+## Data
+
+The classifier coefficients were fitted, and the presets calibrated, on descriptors computed from
+**PTDB-TUG** (Graz University of Technology, ODbL 1.0) and **VocalSet** (Wilkins et al., ISMIR 2018,
+CC BY 4.0). No recording or label file is included. Full attributions in `THIRD_PARTY_NOTICES.md`.
 
 ## License
 

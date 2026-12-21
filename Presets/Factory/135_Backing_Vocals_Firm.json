@@ -5,12 +5,12 @@
   "category": "Backing Vocals",
   "description": "Firm control for prominent sibilance for backing vocals that should sit behind the lead. Mode Wide Control, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "Backing vocals that should sit behind the lead",
-  "intendedResult": "Firm control for prominent sibilance: 7.0 dB of reduction measured on the sibilants of the reference source (design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
-  "limitations": "Too much on a lead vocal. Calibrated and verified by measurement on synthetic material, not by listening.",
+  "intendedResult": "Firm control for prominent sibilance: 7.0 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "limitations": "Too much on a lead vocal. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -12.0 dB re voice. Measured on the reference source: sibilants -7.0 dB, non-sibilant fricatives -0.9 dB, stop bursts -0.2 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -13.8 dB re voice. Measured on real voices not used for calibration: sibilants -6.9 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.1 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "parameters": {
     "performance": "Balanced",
     "lookahead": "5 ms",
@@ -23,6 +23,6 @@
     "naturalSibilance": -20.0,
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
-    "threshold": -12.0
+    "threshold": -13.8
   }
 }
