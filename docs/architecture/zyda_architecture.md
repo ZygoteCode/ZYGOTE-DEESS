@@ -2,13 +2,15 @@
 
 Questo documento descrive come è costruito ZYDA, il motore che decide e applica la riduzione delle
 sibilanti in ZYGOTE DEESS. È scritto a partire dal codice in `Source/DSP/**` e `Source/Engine/**`
-(motore DSP 0.1.0, `Source/DSP/Core/DspInfo.h`). Il codice è l'unica fonte di verità: se testo e
+(motore DSP 0.3.0, `Source/DSP/Core/DspInfo.h`). Il codice è l'unica fonte di verità: se testo e
 codice divergono vale il codice, e questo documento va corretto.
 
 | Documento collegato | Contenuto |
 |---|---|
 | [`lookahead_engine.md`](lookahead_engine.md) | ZLPE: lookahead, rampa, allineamenti, latenza per modo e frequenza di campionamento |
 | [`consonant_preservation.md`](consonant_preservation.md) | ZCFM e ZIG: vettore consonantico, funzione di costo, pesi, validazione |
+| [`sibilance_leveler.md`](sibilance_leveler.md) | ZSLE, S Leveler (facoltativo): un guadagno per sibilante al posto della soglia |
+| [`whistle_suppressor.md`](whistle_suppressor.md) | ZWSE, De-Whistle (facoltativo): tagli stretti che seguono il fischio dentro la S |
 | [`../mathematics/dsp_formulation.md`](../mathematics/dsp_formulation.md) | formulazione matematica completa: filterbank, descrittori, classificatore, filtri, STFT |
 
 ## 1. Convenzioni
@@ -73,6 +75,12 @@ Lo schema, in sequenza:
    ritardato con i filtri IIR o con la STFT (ZSSE).
 5. L'uscita della lane viene miscelata con il dry, compensata in livello se Auto Gain è attivo e
    scalata dall'Output; un declick copre i cambi di topologia.
+
+Due stadi facoltativi, spenti di fabbrica, si inseriscono tra i passi 3 e 4: ZSLE (S Leveler) mette a zero
+le richieste a soglia e dà a ogni sibilante un solo guadagno; ZWSE (De-Whistle) aggiunge fino a due tagli
+stretti prima degli altri filtri. Da spenti non eseguono codice e l'uscita è identica bit per bit a quella
+di v0.2.0 (`Research/Python/regression_check.py`, 623 casi). Il resto di questo documento descrive il
+motore senza di loro.
 
 Il percorso di rilevamento non tocca mai l'audio: attraversa il confine solo come valori di
 controllo, ritardati per allinearsi all'audio
@@ -139,6 +147,8 @@ agiscono già da quel campione.
 | ZDCE | richieste di livello per regione (/s/, /sh/, stadio 2, banda larga) | `Engine/ZDCE/DynamicControl.h` |
 | ZLPE | combinazione con la confidenza dell'evento, modellazione temporale e lookahead | `Engine/ZLPE/GainShaper.h` |
 | ZSSE | applicazione: filtri IIR dinamici (metodo A), STFT con mappa armonica (metodi B + C) | `Engine/ZSSE/` |
+| ZSLE | *facoltativo*: livello di ogni sibilante rispetto alla voce, un guadagno per evento | `Engine/ZSLE/SibilanceLeveler.h` |
+| ZWSE | *facoltativo*: risonanze strette dentro la sibilante, due tagli che le seguono | `Engine/ZWSE/WhistleSuppressor.h` |
 | ZSCI | coordinamento: canali, stereo, sidechain, ascolti, profilo, parametri, telemetria | `Engine/ZSCI/` |
 
 ### 4.1 ZSCE: descrittori acustici
@@ -600,15 +610,16 @@ alta. Alla fine le mediane diventano il profilo Custom (con i valori tipici corr
 
 ### 5.7 Telemetria e meter
 
-- **Telemetria** (`Telemetry.h`): 51 colonne per riga (descrittori, probabilità, stato dell'evento,
-  ZCFM, richieste, riduzioni, frequenze dei tagli, ingresso e uscita), una riga ogni `decimation`
+- **Telemetria** (`Telemetry.h`): 68 colonne per riga (descrittori, probabilità, stato dell'evento,
+  ZCFM, richieste, riduzioni, frequenze dei tagli, ingresso e uscita; le ultime cinque per ZSLE e ZWSE:
+  guadagno, livello previsto, riferimento di voce, frequenza e profondità del taglio), una riga ogni `decimation`
   campioni, per l'analisi e l'uscita del canale 0. È lo strumento di misura degli script in
   `Research/Python/`: `fit_classifier.py` usa una riga ogni 48 campioni a 48 kHz, cioè ogni ms.
 - **Meter** di blocco (`ZydaMeters`): massimi di riduzione per regione, probabilità, confidenza e
   fase, vettore ZCFM e costo della guardia, livelli e picchi, correlazione d'uscita (stessa formula
   della coerenza, $\tau$ = 30 ms), descrittori principali, profilo, latenza, topologia effettiva,
   Auto Gain. La riduzione totale mostrata è $\min(\max(GR_s,GR_{sh})+GR_2,\ \text{Max})$, con Wide Band
-  $\min(GR_{bb}+GR_2,\ \text{Max})$. Il meter `cIntell` e la colonna `c_intell` della telemetria
+  $\min(GR_{bb}+GR_2,\ \text{Max})$; con S Leveler si aggiunge la sua riduzione (non quando alza). Il meter `cIntell` e la colonna `c_intell` della telemetria
   riportano entrambi il minimo delle due regioni.
 
 ## 6. Performance mode
@@ -690,7 +701,7 @@ risultati di misura. I pesi effettivi di ZIG per modalità sono in
 
 ## 8. Parametri utente e comportamento del motore
 
-I 51 parametri sono definiti una sola volta in `ParameterSpecs.cpp` (ID, nome, intervallo, valore
+I 57 parametri sono definiti una sola volta in `ParameterSpecs.cpp` (ID, nome, intervallo, valore
 predefinito) e usati da plugin, preset, renderer offline e documentazione; il plugin aggiunge
 `bypass`. Le percentuali sono divise per 100 prima dell'uso; i valori fuori intervallo vengono
 limitati da `setParameter()`. Le lettere minuscole indicano il controllo normalizzato (per esempio
@@ -768,6 +779,22 @@ $g$ = Intelligibility Guard/100).
 | `listen` (Listen) | 7 scelte (Output) | §5.3; escluso dai preset |
 | `bypass` (Bypass, solo plugin) | Off, On (Off) | dissolvenza di 10 ms verso l'ingresso ritardato della latenza |
 
+### 8.5 Stadi facoltativi
+
+Aggiunti in fondo all'elenco in 0.3.0: sessioni e preset precedenti non li contengono e partono dai valori
+predefiniti, cioè spenti.
+
+| ID (nome) | Intervallo (predefinito) | Effetto nel motore |
+|---|---|---|
+| `leveler` (S Leveler) | Off, On (Off) | attiva ZSLE al posto degli stadi a soglia |
+| `levelerTarget` (S Level) | −20…0 dB (−12) | livello voluto $T$ delle sibilanti rispetto alla voce |
+| `levelerEvenness` (S Evenness) | 0–100 % (100) | $e$: 100 = tutte uguali, 0 = si sposta solo la sibilante tipica |
+| `levelerLift` (Lift Soft S) | 0–6 dB (3) | $U$: quanto può salire una sibilante debole |
+| `whistle` (De-Whistle) | Off, On (Off) | attiva ZWSE |
+| `whistleAmount` (Whistle Amount) | 0–100 % (100) | $A$: quota della sporgenza tolta |
+
+Con S Leveler acceso 19 controlli non hanno effetto ([`sibilance_leveler.md` §7](sibilance_leveler.md#7-che-cosa-sostituisce)).
+
 ## 9. Limiti e riferimenti
 
 Che cosa questo documento **non** afferma:
@@ -795,6 +822,11 @@ Proprietà citate e test che le verificano (`Tests/`):
 | rampa ZLPE completa quando l'evento raggiunge l'uscita | `ZLPE: a lookahead demand is reached exactly when the event reaches the output` |
 | confidenza raggiunta dopo l'inizio dell'evento contata dal primo campione | `ZLPE: confidence reached later in the event counts from its first sample (event anticipation)` |
 | split come scaffale monotono, senza esaltazione | `ZSSE: the dynamic split is a monotonic shelf: no boost anywhere` |
+| ZSLE: sibilanti forti e deboli al livello chiesto, un guadagno per sibilante | `S Leveler: loud and soft sibilants end up at the level asked for`, `S Leveler: one gain per sibilant, and Lift limits the raise` |
+| ZSLE: i controlli attenuati nell'editor non hanno davvero effetto | `S Leveler: the controls the editor dims really change nothing while it is on` |
+| ZWSE: il fischio se ne va, la sibilante resta, le vocali sono identiche bit per bit | `De-Whistle: the whistle goes, the sibilant stays`, `De-Whistle: a clean sibilant and a vowel are left alone` |
+| i due stadi insieme: la sibilante senza fischio è ancora al livello chiesto | `Both stages: a whistling sibilant without its whistle is still at the level asked for` |
+| i due stadi non cambiano la latenza e si accendono senza clic | `Optional stages: switching them never changes the latency`, `Optional stages: switching them on and off is silent, and off means off` |
 
 Riferimenti (solo fonti presenti nel report di ricerca):
 

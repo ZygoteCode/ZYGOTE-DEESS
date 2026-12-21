@@ -1,5 +1,7 @@
 // zygote_perf: CPU cost of the ZYDA engine per performance mode, sample rate and block size.
 // Prints a Markdown table (median / 99th percentile time per block and real-time load).
+//
+//   zygote_perf [--optional]      --optional: with S Leveler and De-Whistle on
 #include "DSP/Core/DspInfo.h"
 #include "Engine/ZSCI/ParameterSpecs.h"
 #include "Engine/ZSCI/ZydaProcessor.h"
@@ -9,13 +11,15 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <string_view>
 #include <vector>
 
 using namespace zygote;
 
-int main()
+int main (int argc, char** argv)
 {
-    std::printf ("# zygote_perf (DSP %s)\n\n", dsp::DspInfo::versionString());
+    const bool optional = argc > 1 && std::string_view (argv[1]) == "--optional";
+    std::printf ("# zygote_perf (DSP %s%s)\n\n", dsp::DspInfo::versionString(), optional ? ", S Leveler and De-Whistle on" : "");
     std::printf ("| performance | fs (Hz) | block | latency (samples) | median per block (us) | p99 per block (us) | load at the median (%%) | mean load (%%) |\n");
     std::printf ("|---|---|---|---|---|---|---|---|\n");
     const char* names[] = { "Zero Latency", "Low Latency", "Balanced", "High Quality", "Ultra" };
@@ -28,6 +32,7 @@ int main()
                 p.mode = dsp::DeessMode::IntelligentHybrid;
                 p.lookahead = dsp::LookaheadChoice::Ms10;
                 p.stage2 = true;
+                p.leveler = p.whistle = optional;
                 p.stereo = dsp::StereoMode::AdaptiveLink;
                 dsp::ZydaProcessor proc;
                 proc.setParameters (p);

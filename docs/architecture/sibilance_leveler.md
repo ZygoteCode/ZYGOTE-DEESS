@@ -73,6 +73,17 @@ irregolarità del rumore. $w$ e $b$ sono adattati su 1096 sibilanti di 14 voci:
 Con il lookahead la previsione usata per l'attacco è già quella di qualche millisecondo dopo. Dentro
 una sibilante il guadagno si sposta in media di 1,1 dB.
 
+Il livello è misurato prima dei tagli di De-Whistle. Un fischio porta buona parte dell'energia della sua S:
+quando i tagli sono aperti il guadagno sconta quanto tolgono sopra 2 kHz, $G=\operatorname{clamp}(\ell-W-\Delta,\,-U,\,M)$ con
+
+$$
+\Delta=10\log_{10}\frac{\sum_k P_k}{\sum_k P_k\,\lvert H(f_k)\rvert^2},\qquad
+\lvert H(f)\rvert^2=\prod_j\frac{g_j^2+x_j^2}{1+x_j^2},\quad x_j=Q\Bigl(\frac{f}{f_j}-\frac{f_j}{f}\Bigr)
+$$
+
+($P_k$ spettro mediato di ZWSE, $g_j$ guadagno del taglio). Senza lo sconto, sulle voci di progetto, il livello
+mediano con i due stadi accesi era −13,2 dB per −12 chiesti; con lo sconto è −12,4.
+
 ## 5. Quando agisce
 
 Il guadagno viene moltiplicato per tre fattori tra 0 e 1:

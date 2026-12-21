@@ -151,7 +151,7 @@ private:
         std::array<DelayLine, WhistleTracker::kNotches> notchHzDelay, notchDepthDelay;
         std::array<WhistleTracker::Notch, WhistleTracker::kNotches> notchTarget {}, notchNow {};
         bool whistleCandidate = false, whistleActive = false;
-        double whistleAgeMs = 0.0, whistleStrength = 0.0;
+        double whistleAgeMs = 0.0, whistleStrength = 0.0, whistleLoss = 0.0;
         [[nodiscard]] bool notchesOpen() const noexcept { return notchNow[0].depthDb > 0.0 || notchNow[1].depthDb > 0.0; }
     };
 

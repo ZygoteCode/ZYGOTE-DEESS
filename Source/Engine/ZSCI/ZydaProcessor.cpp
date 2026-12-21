@@ -631,6 +631,7 @@ void ZydaProcessor::restartOptionalStages (bool levelerStarts, bool whistleStart
         for (auto& l : lanes)
         {
             l.whistle.reset();
+            l.whistleLoss = 0.0;
             l.notchTarget = {};
             for (auto* group : { &l.notchHzDelay, &l.notchDepthDelay })
                 for (auto& d : *group)
@@ -680,7 +681,9 @@ void ZydaProcessor::laneLevelerControl (Lane& l, const Analysis& own, const Anal
         const SibilanceLeveler& theirs = other.leveler;
         const bool follow = &own != &other && theirs.gate() > 0.0 && (mine.gate() <= 0.0 || theirs.plateauDb() > mine.plateauDb());
         const double k = follow ? link : 0.0;
-        l.levelGain = (1.0 - k) * mine.gainDb() + k * theirs.gainDb();
+        // Measured before the whistle is cut: what the cuts take away needs no reduction.
+        const double excess = (1.0 - k) * mine.excessDb() + k * theirs.excessDb();
+        l.levelGain = SibilanceLeveler::limited (excess - (config.whistle ? l.whistleLoss : 0.0), config.level);
         l.levelGate = (1.0 - k) * mine.gate() + k * theirs.gate();
         const Analysis& lead = k > 0.5 ? other : own;
         l.levelTop = lead.leveler.plateauDb();
@@ -712,6 +715,7 @@ void ZydaProcessor::laneWhistleControl (Lane& l, const Lane& otherLane, const An
     l.whistleStrength = c.whistleAmount * (1.0 - l.voicing * l.body); // in a voiced /z/ the peaks may be harmonics
     const Lane& from = link > 0.5 && otherLane.whistle.totalDepthDb() > l.whistle.totalDepthDb() ? otherLane : l;
     l.notchTarget = from.whistle.targets();
+    l.whistleLoss = from.whistle.lossDb();
     if (! c.whistle)
         for (auto& w : l.notchTarget)
             w.depthDb = 0.0;

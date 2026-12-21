@@ -274,6 +274,23 @@ TEST_CASE ("De-Whistle: the whistle goes, the sibilant stays", "[zwse]")
     REQUIRE (above / count < 0.7);
 }
 
+TEST_CASE ("Both stages: a whistling sibilant without its whistle is still at the level asked for", "[zsle][zwse]")
+{
+    // The whistle holds two thirds of the energy: reducing by the level measured with it would leave
+    // the sibilant 4 dB too soft.
+    const auto in = phrase (14.0, kUneven, [] (double u) { return 5200.0 + 300.0 * u; }, 3.0);
+    int latency = 0;
+    auto p = base (GENERATE (2, 3));
+    p.lookahead = LookaheadChoice::Ms10;
+    p.leveler = p.whistle = true;
+    p.levelerLiftDb = 6.0;
+    p.levelerTargetDb = -12.0;
+    const auto after = sibilantLevels (run (in, p, latency), in, latency, 4.0);
+    INFO ("spread " << range (after) << " dB, mean " << mean (after));
+    REQUIRE (range (after) < 4.0);
+    REQUIRE (std::abs (mean (after) + 12.0) < 1.5);
+}
+
 TEST_CASE ("De-Whistle: a clean sibilant and a vowel are left alone", "[zwse]")
 {
     const auto in = phrase (8.0, { -7.0 });
@@ -413,4 +430,50 @@ TEST_CASE ("Optional stages: real-time safe, independent of the block size, robu
         REQUIRE (std::isfinite (v));
     for (const float v : right)
         REQUIRE (std::isfinite (v));
+}
+
+TEST_CASE ("Optional stages: every parameter at random while playing, both stages coming and going", "[processor][rt]")
+{
+    const double fs = GENERATE (44100.0, 96000.0);
+    const auto left = phrase (20.0, kUneven, [] (double u) { return 4800.0 + 900.0 * u; });
+    std::mt19937 rng (11);
+    std::uniform_real_distribution<double> uniform (0.0, 1.0);
+    ZydaParameters p;
+    p.leveler = p.whistle = true;
+    ZydaProcessor proc;
+    proc.setParameters (p);
+    proc.prepare (fs, 256, 2);
+    const auto specs = parameterSpecs();
+    double highest = 0.0;
+    int changes = 0;
+    std::array<std::array<float, 256>, 2> buffer {};
+    zygote::test::ScopedAllocationCounter counter;
+    for (std::size_t start = 0; start + 256 <= left.size(); start += 256)
+    {
+        for (int k = 0; k < 256; ++k)
+        {
+            buffer[0][(std::size_t) k] = left[start + (std::size_t) k];
+            buffer[1][(std::size_t) k] = 0.6f * left[(start + (std::size_t) k + 37) % left.size()];
+        }
+        while (uniform (rng) < 0.5) // about one change per block, any parameter
+        {
+            const auto& s = specs[(std::size_t) (uniform (rng) * 0.9999 * (double) specs.size())];
+            const double v = s.min + uniform (rng) * (s.max - s.min);
+            setParameter (p, s.id, s.kind == ParamSpec::Kind::Float ? v : std::round (v));
+            ++changes;
+        }
+        if (uniform (rng) < 0.2) // the switches would be off half of the time: give them more of it
+            p.leveler = p.whistle = true;
+        proc.setParameters (p);
+        float* io[] = { buffer[0].data(), buffer[1].data() };
+        proc.process (io, 2, 256);
+        for (const auto& channel : buffer)
+            for (const float v : channel)
+                highest = std::isfinite (v) ? std::max (highest, (double) std::abs (v)) : 1.0e9;
+    }
+    const auto allocations = counter.allocations(); // before INFO, which allocates its text
+    INFO (changes << " changes, highest sample " << highest);
+    REQUIRE (allocations == 0);
+    REQUIRE (changes > 2000);
+    REQUIRE (highest < 60.0); // full scale, +24 dB of Output, +6 dB of Lift
 }

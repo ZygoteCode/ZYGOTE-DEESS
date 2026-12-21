@@ -11,6 +11,8 @@ Every setting is the same for all the voices.
              sibilants longer than 54 ms; "whistling" = 3 dB more than plain noise of the same
              length reaches in 99 % of the cases
   cost       change above 2 kHz of the other sounds
+  singing    VocalSet, vowels only (scales, arpeggios, long tones; by default the 6 test singers):
+             every change is a false alarm
 
     .venv\\Scripts\\python.exe Research\\Python\\validate_leveler.py [--train]
 
@@ -32,7 +34,9 @@ import numpy as np  # noqa: E402
 from scipy import signal  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import singing_rows as SG  # noqa: E402
 from zd import corpus as C, lexicon as LX, ptdb as R  # noqa: E402
+from zd.audio import read_wav  # noqa: E402
 from zd.render import ROOT, render  # noqa: E402
 
 FS = 48000.0
@@ -40,6 +44,7 @@ HP = signal.butter(4, 2000.0, "high", fs=FS, output="sos")
 SIB = {"S", "Z", "SH"}
 OTHERS = [("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}), ("/ch j/", {"CH", "JH"}), ("vocali", LX.VOWELS)]
 BASE = {"mode": 0, "performance": 2}
+TEST_SINGERS = ["female7", "female8", "female9", "male9", "male10", "male11"]
 SETTINGS = {
     "originale": None,
     "v0.2.0 (soglia)": {},
@@ -95,6 +100,26 @@ def voice(args):
     return spk, np.array([j - i for i, j, _ in sib]), out
 
 
+def singer(args):
+    """Change above 2 kHz (dB) of every audible 10 ms of singing without consonants, per setting."""
+    name, count, settings = args
+    audio, rate = [], None
+    for p in SG.files(name, count):
+        fs, x = read_wav(p)
+        x = x if x.ndim == 1 else x[0]
+        rate = rate or fs
+        if fs == rate:
+            audio.append(x[: int(15 * fs)] / (np.max(np.abs(x)) + 1e-9) * 0.5)
+    x = np.concatenate(audio)
+    hp = signal.butter(4, 2000.0, "high", fs=rate, output="sos")
+    n = int(0.010 * rate)
+    frames = lambda v: np.mean(signal.sosfilt(hp, v)[: v.size // n * n].reshape(-1, n) ** 2, 1)
+    ref = frames(x)
+    heard = ref > 1e-7  # -70 dBFS
+    return {k: 10 * np.log10((frames(render(x, rate, {**BASE, **s}, telemetry=False).output[0])[heard] + 1e-14) / (ref[heard] + 1e-14))
+            for k, s in settings.items() if s is not None}
+
+
 def spread(v):
     return np.percentile(v, 90) - np.percentile(v, 10)
 
@@ -114,8 +139,10 @@ def main():
     speakers = R.TRAIN_SPEAKERS if a.train else R.TEST_SPEAKERS
     with ProcessPoolExecutor(6) as pool:
         limit = pool.submit(noise_limit)
+        sung = [pool.submit(singer, (s, 5, settings)) for s in ([s for s in SG.SINGERS if s not in TEST_SINGERS] if a.train else TEST_SINGERS)]
         res = list(pool.map(voice, [(s, a.count, settings) for s in speakers]))
         lx, ly = limit.result()
+        sung = [f.result() for f in sung]
     n = sum(len(r[1]) for r in res)
     head = ["| Impostazione | Dentro una voce (10°–90°) | Tra voci: mediane | Livello mediano | Variazione media delle S | " + " | ".join(k for k, _ in OTHERS) + " |", "|---" * (5 + len(OTHERS)) + "|"]
     L = [f"# S Leveler e De-Whistle su voci reali\n",
@@ -142,6 +169,13 @@ def main():
         L.append(f"| {name} | {100 * np.mean(p[ok] > lim[ok]):.0f} % | {np.median(p[wh]):.1f} | {100 * np.mean(p[ok & ~wh] > ref[ok & ~wh] + 1):.0f} % |")
     L.append(f"\n{ok.sum()} sibilanti lunghe; il rumore semplice della stessa durata arriva a {min(ly):.1f}–{max(ly):.1f} dB nel 99 % dei casi, e la sua sporgenza "
              "tipica non è zero: il traguardo non è 0 dB ma l'ordine di grandezza del rumore.")
+    L += ["", "## Canto senza consonanti\n", f"{len(sung)} cantanti ({'di addestramento' if a.train else 'di prova'}), VocalSet: scale, arpeggi e note lunghe su vocali. "
+          f"Ogni intervento è un falso allarme. {sum(len(next(iter(s.values()))) for s in sung) / 100:.0f} s di suono udibile sopra 2 kHz, a finestre di 10 ms.\n",
+          "| Impostazione | Variazione media (dB) | Tempo con più di 1 dB in meno | Tempo con più di 1 dB in più | Estremi, 0,1 % del tempo (dB) |", "|---|---|---|---|---|"]
+    for name in settings:
+        if settings[name] is not None:
+            d = np.concatenate([s[name] for s in sung])
+            L.append(f"| {name} | {d.mean():+.3f} | {100 * np.mean(d < -1):.2f} % | {100 * np.mean(d > 1):.2f} % | {np.percentile(d, 0.1):+.1f} … {np.percentile(d, 99.9):+.1f} |")
     if not a.train and not a.only and not a.set:
         (ROOT / "Research" / "Reports" / "leveler_whistle.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L[3:]))

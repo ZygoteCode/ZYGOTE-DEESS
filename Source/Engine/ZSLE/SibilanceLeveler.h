@@ -65,7 +65,7 @@ public:
         ageMs = top = latch = energy = energyMs = 0.0;
         referenceDb = plateau = kFloorDb;
         typical = kTypicalPriorDb;
-        gain = gateValue = level = 0.0;
+        gain = excess = gateValue = level = 0.0;
         finished = 0;
         lastLevel = lastGain = 0.0;
     }
@@ -118,12 +118,19 @@ public:
         const double w = 1.0 - 0.55 * std::exp (-ageMs / 21.0);
         level = w * (plateau - referenceDb) + (1.0 - w) * typical - 3.2 + 6.4 * std::exp (-ageMs / 27.0);
         const double wanted = c.targetDb + (1.0 - clamp01 (c.evenness)) * (level - typical);
-        gain = std::clamp (level - wanted, -std::max (0.0, c.liftDb), std::max (0.0, c.maxReductionDb));
+        excess = level - wanted;
+        gain = limited (excess, c);
         gateValue = latch * smoothstep (p, 0.15, 0.4); // full for the whole sound, closed as soon as it ends
     }
 
     /** Gain for the current sibilant (dB): > 0 reduces, < 0 raises. Holds after the event. */
     [[nodiscard]] double gainDb() const noexcept { return gain; }
+    /** The same before the limits: how far the sibilant is from the wanted level. */
+    [[nodiscard]] double excessDb() const noexcept { return excess; }
+    [[nodiscard]] static double limited (double excessDb, const Config& c) noexcept
+    {
+        return std::clamp (excessDb, -std::max (0.0, c.liftDb), std::max (0.0, c.maxReductionDb));
+    }
     /** 0..1: how much of it applies now. */
     [[nodiscard]] double gate() const noexcept { return gateValue; }
     /** High-band level reached by the current sibilant (dB, absolute). */
@@ -170,7 +177,7 @@ private:
     int historyCount = 0, historyWrite = 0;
     double ageMs = 0.0, top = 0.0, latch = 0.0, energy = 0.0, energyMs = 0.0;
     double referenceDb = kFloorDb, plateau = kFloorDb, typical = kTypicalPriorDb;
-    double gain = 0.0, gateValue = 0.0, level = 0.0;
+    double gain = 0.0, excess = 0.0, gateValue = 0.0, level = 0.0;
     int finished = 0;
     double lastLevel = 0.0, lastGain = 0.0;
 };

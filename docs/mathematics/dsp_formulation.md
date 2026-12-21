@@ -1,11 +1,13 @@
 # Formulazione matematica del DSP di ZYDA
 
 Questo documento raccoglie le equazioni di ZYDA così come sono implementate in `Source/DSP/**` e
-`Source/Engine/**` (motore DSP 0.1.0). Il codice è l'unica fonte di verità: ogni costante qui
+`Source/Engine/**` (motore DSP 0.3.0). Il codice è l'unica fonte di verità: ogni costante qui
 riportata è quella del file indicato. La descrizione architetturale è in
 [`zyda_architecture.md`](../architecture/zyda_architecture.md); lookahead e latenze in
 [`lookahead_engine.md`](../architecture/lookahead_engine.md); la guardia ZIG, con la derivazione
-completa, in [`consonant_preservation.md`](../architecture/consonant_preservation.md).
+completa, in [`consonant_preservation.md`](../architecture/consonant_preservation.md). Le formule dei due
+stadi facoltativi sono nei loro documenti: [`sibilance_leveler.md`](../architecture/sibilance_leveler.md) e
+[`whistle_suppressor.md`](../architecture/whistle_suppressor.md).
 
 La numerazione delle sezioni 0, 2, 3, 3.4, 6 e 7 è quella citata nei commenti del codice (per
 esempio `MathUtils.h` rimanda al §0). Nel flusso del segnale ZLPE (§9) viene prima di ZSSE (§7–§8).

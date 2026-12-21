@@ -65,6 +65,7 @@ public:
         prominence.assign ((std::size_t) bins, 0.0);
         from.assign ((std::size_t) bins, 0);
         to.assign ((std::size_t) bins, 0);
+        firstHigh = std::min (bins - 1, (int) std::ceil (2000.0 / width));
         first = std::max (2, (int) std::ceil (2500.0 / width));
         last = std::min (bins - 3, (int) std::floor (std::min (12000.0, 0.42 * fs) / width));
         guard = std::max (2, (int) std::lround (160.0 / width));
@@ -83,6 +84,7 @@ public:
         std::fill (ring.begin(), ring.end(), 0.0);
         write = sinceFrame = 0;
         averaging = false;
+        loss = 0.0;
         notches.fill ({});
     }
 
@@ -135,11 +137,16 @@ public:
             found[(std::size_t) count++] = { (best + shift) * fs / n, std::clamp (b - 1.0, 0.0, 15.0) * clamp01 (strength) };
         }
         assign (found, count);
+        updateLoss();
     }
 
     /** Wanted centre and depth of each cut (the lane smooths them). */
     [[nodiscard]] const std::array<Notch, kNotches>& targets() const noexcept { return notches; }
     [[nodiscard]] double totalDepthDb() const noexcept { return notches[0].depthDb + notches[1].depthDb; }
+    /** What the cuts take away from the sound above 2 kHz (dB, >= 0); holds after the sound. A whistle
+        carries much of the energy of its sibilant: the S Leveler, which measures before the cuts,
+        allows for it. */
+    [[nodiscard]] double lossDb() const noexcept { return loss; }
 
 private:
     void updateSpectrum() noexcept
@@ -168,6 +175,29 @@ private:
             prominence[(std::size_t) k] = levelDb[(std::size_t) k] - around;
         }
         prominence[(std::size_t) first - 1] = prominence[(std::size_t) last + 1] = 0.0;
+    }
+
+    void updateLoss() noexcept
+    {
+        loss = 0.0;
+        if (totalDepthDb() <= 0.0)
+            return;
+        double total = 1.0e-20, kept = 1.0e-20;
+        std::array<double, kNotches> floor {};
+        for (std::size_t j = 0; j < floor.size(); ++j)
+            floor[j] = std::pow (10.0, -0.1 * notches[j].depthDb);
+        for (int k = firstHigh; k <= n / 2; ++k)
+        {
+            double g = 1.0;
+            for (std::size_t j = 0; j < floor.size(); ++j)
+            {
+                const double r = k * fs / n / notches[j].hz, x = kNotchQ * (r - 1.0 / r);
+                g *= (floor[j] + x * x) / (1.0 + x * x); // |H|^2 of DynamicBandCut
+            }
+            total += average[(std::size_t) k];
+            kept += average[(std::size_t) k] * g;
+        }
+        loss = powerToDb (total / kept);
     }
 
     /** A cut is already open near bin k. */
@@ -214,10 +244,10 @@ private:
 
     double fs = 48000.0;
     Fft fft;
-    int n = 512, hop = 128, first = 27, last = 128, guard = 2;
+    int n = 512, hop = 128, firstHigh = 22, first = 27, last = 128, guard = 2;
     int write = 0, sinceFrame = 0;
     bool averaging = false;
-    double aAverage = 0.0;
+    double aAverage = 0.0, loss = 0.0;
     std::vector<double> window, ring, average, levelDb, prefix, prominence;
     std::vector<int> from, to;
     std::vector<std::complex<double>> frame;
