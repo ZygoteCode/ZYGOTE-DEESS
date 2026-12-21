@@ -102,6 +102,14 @@ const std::array kSpecs {
     ZD_FLOAT ("mix", "Mix", "Output", 0.0, 100.0, 100.0, 0.0, "%", mix),
     ZD_SWITCH ("autoGain", "Auto Gain", "Output", 0.0, autoGain),
     ZD_CHOICE ("listen", "Listen", "Output", kListen, 0.0, ListenMode, listen),
+
+    // Added in 0.3.0, after everything that existed before.
+    ZD_SWITCH ("leveler", "S Leveler", "Leveler", 0.0, leveler),
+    ZD_FLOAT ("levelerTarget", "S Level", "Leveler", -20.0, 0.0, -12.0, 0.0, "dB", levelerTargetDb),
+    ZD_FLOAT ("levelerEvenness", "S Evenness", "Leveler", 0.0, 100.0, 100.0, 0.0, "%", levelerEvenness),
+    ZD_FLOAT ("levelerLift", "Lift Soft S", "Leveler", 0.0, 6.0, 3.0, 0.0, "dB", levelerLiftDb),
+    ZD_SWITCH ("whistle", "De-Whistle", "Whistle", 0.0, whistle),
+    ZD_FLOAT ("whistleAmount", "Whistle Amount", "Whistle", 0.0, 100.0, 100.0, 0.0, "%", whistleAmount),
 };
 
 #undef ZD_FLOAT

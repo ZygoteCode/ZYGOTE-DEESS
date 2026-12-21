@@ -13,9 +13,11 @@
 #include "Engine/ZSCI/SibilanceProfile.h"
 #include "Engine/ZSCI/Telemetry.h"
 #include "Engine/ZSCI/ZydaParameters.h"
+#include "Engine/ZSLE/SibilanceLeveler.h"
 #include "Engine/ZSSE/DynamicFilters.h"
 #include "Engine/ZSSE/SpectralEngine.h"
 #include "Engine/ZTPE/EventTracker.h"
+#include "Engine/ZWSE/WhistleSuppressor.h"
 
 #include <array>
 
@@ -42,6 +44,15 @@ struct ZydaMeters
     bool spectralActive = false, linearPhaseActive = false, spectralUnavailable = false;
     float autoGainDb = 0.0f;
     int blockSamples = 0;
+
+    // S Leveler: gain now (signed, > 0 reduces), this voice's usual sibilant level and the last
+    // finished sibilant (level re the voice as sung, gain it got); levelerEvents counts them.
+    bool levelerOn = false;
+    float levelerGainDb = 0.0f, levelerTypicalDb = 0.0f, levelerLastLevelDb = 0.0f, levelerLastGainDb = 0.0f;
+    int levelerEvents = 0;
+    // De-Whistle: centre and depth of the narrow cuts (block maxima)
+    bool whistleOn = false;
+    std::array<float, WhistleTracker::kNotches> whistleHz {}, whistleDb {};
 };
 
 /** ZSCI - ZYGOTE Sibilance Coordination Intelligence: the complete ZYDA engine
@@ -100,6 +111,8 @@ private:
         RegionDemands demands;
         double target = 0.0;       // sibilant target probability after Sensitivity / Selectivity
         double centreS = 7000.0, centreSh = 3400.0; // energy centroid of each region during sibilants (5 ms)
+        SibilanceLeveler leveler;  // runs only while the S Leveler is on
+        double shelfHz = 2800.0;   // corner of the leveler's shelf: below the energy of the sibilant
         double hfSignal = 0.0;     // >= 2 kHz band signal (adaptive link coherence)
         DelayLine detectorDelay;   // detection listen, aligned with the output
     };
@@ -121,6 +134,24 @@ private:
         double releaseScale = 1.0;
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
         double cutHzS = 7000.0, cutHzSh = 3400.0; // centres of the region cuts, aligned with the lookahead
+
+        // S Leveler
+        LevelShaper levelShaper;
+        LevelShelf levelShelf;
+        DelayLine levelHfDelay, levelHzDelay;
+        DelayLine bodyDelay;       // both optional stages: how much low band a voice would explain
+        double body = 1.0;
+        double levelGain = 0.0, levelGate = 0.0, levelHf = kFloorDb, levelTop = kFloorDb, levelHz = 2800.0;
+        double grLevel = 0.0;      // applied, signed (dB, > 0 reduces)
+
+        // De-Whistle
+        WhistleTracker whistle;
+        std::array<DynamicBandCut, WhistleTracker::kNotches> notch;
+        std::array<DelayLine, WhistleTracker::kNotches> notchHzDelay, notchDepthDelay;
+        std::array<WhistleTracker::Notch, WhistleTracker::kNotches> notchTarget {}, notchNow {};
+        bool whistleCandidate = false, whistleActive = false;
+        double whistleAgeMs = 0.0, whistleStrength = 0.0;
+        [[nodiscard]] bool notchesOpen() const noexcept { return notchNow[0].depthDb > 0.0 || notchNow[1].depthDb > 0.0; }
     };
 
     /** Everything derived from the parameters (audio thread copy). */
@@ -150,6 +181,10 @@ private:
         double sPrior = 6500.0, shPrior = 3500.0, relPrior = -8.0, risePrior = 15.0;
         double profileThresholdOffset = 0.0;
         double outputGain = 1.0, mix = 1.0;
+        bool leveler = false, whistle = false;  // the two optional stages
+        SibilanceLeveler::Config level;
+        double whistleAmount = 1.0;
+        int whistleDelay = 0;     // how much older than the newest analysis the audio at the cuts is, beyond 10 ms
     };
 
     void applyConfig (const ZydaParameters& p) noexcept;
@@ -158,6 +193,16 @@ private:
     double processLane (Lane& lane, double x, double dryAligned, double& probeIn, double& probeOut) noexcept;
     void writeTelemetry (double input, double output) noexcept;
     void updateProfileDerived() noexcept;
+
+    // Optional stages: none of this runs while they are off (and at rest).
+    void restartOptionalStages (bool levelerStarts, bool whistleStarts) noexcept;
+    void levelerControl() noexcept;
+    void laneLevelerControl (Lane& lane, const Analysis& own, const Analysis& other, double link) noexcept;
+    void laneWhistleControl (Lane& lane, const Lane& otherLane, const Analysis& lead, double link) noexcept;
+    double levelerSample (Lane& lane, double burstGate) noexcept;
+    void whistleSample (Lane& lane, double x) noexcept;
+    [[nodiscard]] bool levelerRuns (const Lane& l) const noexcept { return config.leveler || ! l.levelShaper.idle(); }
+    [[nodiscard]] bool whistleRuns (const Lane& l) const noexcept { return config.whistle || l.notchesOpen(); }
 
     double fs = 48000.0;
     int channels = 2, maxBlock = 512;
@@ -186,6 +231,7 @@ private:
     // adaptive link coherence (on the >= 2 kHz band signals of the two analyses)
     double coLR = 0.0, coLL = 0.0, coRR = 0.0, aCoherence = 0.0, coherence = 1.0;
     double aCentre = 0.0; // 5 ms smoothing of the region centroids, control rate
+    double aNotch = 0.0;  // 3 ms smoothing of the whistle cuts, per sample
 
     // auto gain
     double pDry = 0.0, pOut = 0.0, aLoud = 0.0, autoGainDb = 0.0, aAutoGain = 0.0;

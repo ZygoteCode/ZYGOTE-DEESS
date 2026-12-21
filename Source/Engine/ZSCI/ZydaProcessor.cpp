@@ -91,6 +91,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         a.zcfm.prepare (controlRate);
         a.dynamics.prepare (a.features.filterbank());
         a.detectorDelay.prepare (maxLatency);
+        a.leveler.prepare (controlRate);
     }
     for (auto& l : lanes)
     {
@@ -107,12 +108,24 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         l.split.prepare (fs);
         l.stftHq.prepare (fs, fftSizeFor (PerformanceMode::HighQuality, fs));
         l.stftUltra.prepare (fs, fftSizeFor (PerformanceMode::Ultra, fs));
+        l.levelShaper.prepare (fs, maxLook + maxFft);
+        l.levelShelf.prepare (fs);
+        l.levelHfDelay.prepare (maxLook + maxFft);
+        l.levelHzDelay.prepare (maxLook + maxFft);
+        l.bodyDelay.prepare (maxLook + maxFft);
+        l.whistle.prepare (fs);
+        for (auto& f : l.notch)
+            f.prepare (fs);
+        for (auto* group : { &l.notchHzDelay, &l.notchDepthDelay })
+            for (auto& d : *group)
+                d.prepare (maxLook + maxFft);
     }
     for (auto& d : dryDelay)
         d.prepare (maxLatency);
 
     aCoherence = onePoleCoefficient (0.03, fs);
     aCentre = onePoleCoefficient (0.005, 1.0 / analyses[0].features.controlPeriodSeconds());
+    aNotch = onePoleCoefficient (0.003, fs);
     aLoud = onePoleCoefficient (2.0, fs);
     aAutoGain = onePoleCoefficient (0.5, fs);
     profile.reset();
@@ -160,7 +173,11 @@ void ZydaProcessor::reset() noexcept
         l.centreSh = l.cutHzSh = typicalSh;
         l.releaseScale = 1.0;
         l.grS = l.grSh = l.grStage2 = l.grBroadband = 0.0;
+        l.levelShaper.reset();
+        l.notchNow = {};
+        l.grLevel = 0.0;
     }
+    restartOptionalStages (true, true);
     for (auto& d : dryDelay)
         d.reset();
     coLR = coLL = coRR = 0.0;
@@ -207,6 +224,7 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     const bool wasAuto = c.autoLookahead;
     const int previousLookahead = c.lookahead, previousRamp = c.rampSamples;
     const bool stage2Was = c.dynamics.stage2, preservedWas = c.p.listen == ListenMode::Preserved;
+    const bool levelerWas = c.leveler, whistleWas = c.whistle;
     c.p = p;
     c.strategy = strategyFor (p.mode);
     const ModeStrategy& s = c.strategy;
@@ -335,6 +353,17 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     c.outputGain = dbToAmplitude (std::clamp (p.outputDb, -24.0, 24.0));
     c.mix = clamp01 (p.mix / 100.0);
 
+    // Optional stages
+    c.leveler = p.leveler;
+    c.level.targetDb = std::clamp (p.levelerTargetDb, -20.0, 0.0);
+    c.level.evenness = clamp01 (p.levelerEvenness / 100.0);
+    c.level.liftDb = std::clamp (p.levelerLiftDb, 0.0, 6.0);
+    c.level.maxReductionDb = d.maxReductionDb;
+    c.whistle = p.whistle;
+    c.whistleAmount = clamp01 (p.whistleAmount / 100.0);
+    c.whistleDelay = std::max (0, c.lookahead - (int) std::lround (0.010 * fs));
+    restartOptionalStages (c.leveler && ! levelerWas, c.whistle && ! whistleWas);
+
     const bool stereo = channels == 2;
     const bool midSide = stereo && (p.stereo == StereoMode::MidOnly || p.stereo == StereoMode::SideOnly);
     numAnalyses = stereo && ! midSide ? 2 : 1;
@@ -357,6 +386,8 @@ void ZydaProcessor::configureShapers (Lane& l) noexcept
     const Config& c = config;
     for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
         s->configure (c.lookahead, c.rampSamples, c.holdSamples, c.attackS, c.releaseS);
+    // The leveler lets go faster than the threshold stages: its gain does not fade with the level.
+    l.levelShaper.configure (c.lookahead, c.rampSamples, c.attackS, 0.3 * c.releaseS);
 }
 
 void ZydaProcessor::updateProfileDerived() noexcept
@@ -454,6 +485,8 @@ void ZydaProcessor::controlStep() noexcept
             a.centreSh = a.demands.centreShHz + aCentre * (a.centreSh - a.demands.centreShHz);
         }
     }
+    if (c.leveler)
+        levelerControl();
 
     double link = 0.0;
     switch (c.p.stereo)
@@ -540,6 +573,18 @@ void ZydaProcessor::controlStep() noexcept
         const double peakOut = std::clamp (l.peakDelay.read (c.latency), lo, hi);
         l.probeIn.setParameters (peakOut, 1.4, fs);
         l.probeOut.setParameters (peakOut, 1.4, fs);
+
+        if (levelerRuns (l) || whistleRuns (l))
+        {
+            // A strong whistle looks periodic to the pitch tracker, but a voice also has a body: 95 % of
+            // the voiced sibilant frames measured have their low band less than 21 dB below the voice.
+            const SibilanceFeatures& f = lead.features.current();
+            l.body = smoothstep (f.lfDb - f.voiceDb, -26.0, -16.0);
+        }
+        if (levelerRuns (l))
+            laneLevelerControl (l, own, other, link);
+        if (whistleRuns (l))
+            laneWhistleControl (l, lanes[(std::size_t) (numLanes > 1 ? 1 - li : li)], lead, link);
     }
 
     if (learning)
@@ -558,6 +603,138 @@ void ZydaProcessor::controlStep() noexcept
             learning = false;
             updateProfileDerived();
         }
+    }
+}
+
+void ZydaProcessor::restartOptionalStages (bool levelerStarts, bool whistleStarts) noexcept
+{
+    if (levelerStarts)
+    {
+        for (auto& a : analyses)
+        {
+            a.leveler.reset();
+            a.shelfHz = 2800.0;
+        }
+        for (auto& l : lanes)
+        {
+            l.levelGain = l.levelGate = 0.0;
+            l.levelHf = l.levelTop = kFloorDb;
+            l.levelHz = 2800.0;
+            l.levelHfDelay.reset();
+            l.levelHzDelay.reset();
+            l.bodyDelay.reset();
+            if (l.levelShaper.idle()) // switched on again while the last gain fades: keep the filter running
+                l.levelShelf.reset();
+        }
+    }
+    if (whistleStarts)
+        for (auto& l : lanes)
+        {
+            l.whistle.reset();
+            l.notchTarget = {};
+            for (auto* group : { &l.notchHzDelay, &l.notchDepthDelay })
+                for (auto& d : *group)
+                    d.reset();
+            if (! l.notchesOpen())
+                for (auto& f : l.notch)
+                    f.reset();
+        }
+}
+
+/** S Leveler, analysis side: voice levels, event gains; the threshold stages rest. */
+void ZydaProcessor::levelerControl() noexcept
+{
+    const Config& c = config;
+    double shared = 0.0;
+    for (int ai = 0; ai < numAnalyses; ++ai)
+    {
+        Analysis& a = analyses[(std::size_t) ai];
+        a.leveler.trackVoice (a.features.current());
+        shared = std::max (shared, a.leveler.voicePowerMean());
+    }
+    for (int ai = 0; ai < numAnalyses; ++ai)
+    {
+        Analysis& a = analyses[(std::size_t) ai];
+        const bool own = c.p.stereo == StereoMode::DualMono || numAnalyses == 1;
+        a.leveler.update (a.features.current(), a.tracker, own ? a.leveler.voicePowerMean() : shared, c.level);
+        if (a.probs[kClassSibilant] > 0.4)
+        {
+            // The shelf starts below the energy of the sibilant: below the /sh/ region when that one
+            // carries part of it, below the /s/ region otherwise.
+            const double w = smoothstep (a.demands.shRelDb - a.demands.sRelDb, -12.0, -3.0);
+            const double hz = std::clamp (0.45 * a.centreS * std::pow (a.centreSh / a.centreS, w), 1200.0, 6000.0);
+            a.shelfHz = hz + aCentre * (a.shelfHz - hz);
+        }
+        auto& d = a.demands;
+        d.s = d.sh = d.stage2 = d.broadband = d.requestS = d.requestSh = 0.0;
+    }
+}
+
+/** S Leveler, lane side: linked channels take the gain of the channel where the sibilant is louder,
+    so the image does not move. */
+void ZydaProcessor::laneLevelerControl (Lane& l, const Analysis& own, const Analysis& other, double link) noexcept
+{
+    if (config.leveler)
+    {
+        const SibilanceLeveler& mine = own.leveler;
+        const SibilanceLeveler& theirs = other.leveler;
+        const bool follow = &own != &other && theirs.gate() > 0.0 && (mine.gate() <= 0.0 || theirs.plateauDb() > mine.plateauDb());
+        const double k = follow ? link : 0.0;
+        l.levelGain = (1.0 - k) * mine.gainDb() + k * theirs.gainDb();
+        l.levelGate = (1.0 - k) * mine.gate() + k * theirs.gate();
+        const Analysis& lead = k > 0.5 ? other : own;
+        l.levelTop = lead.leveler.plateauDb();
+        l.levelHf = lead.features.current().hfDb;
+        l.levelHz = lead.shelfHz;
+    }
+    else
+    {
+        l.levelGate = 0.0; // switched off: the last gain fades out
+    }
+    l.levelShelf.setFrequency (std::max (500.0, l.levelHzDelay.read (config.lookahead)));
+}
+
+double ZydaProcessor::levelerSample (Lane& l, double burstGate) noexcept
+{
+    l.levelHfDelay.push (l.levelHf);
+    l.levelHzDelay.push (l.levelHz);
+    const double presence = smoothstep (l.levelHfDelay.read (config.lookahead) - l.levelTop, -18.0, -8.0);
+    return l.levelShaper.process (l.levelGain, l.levelGate, presence) * burstGate;
+}
+
+/** De-Whistle, lane side. Linked channels share the cuts of the channel that whistles more. */
+void ZydaProcessor::laneWhistleControl (Lane& l, const Lane& otherLane, const Analysis& lead, double link) noexcept
+{
+    const Config& c = config;
+    l.whistleCandidate = c.whistle && lead.tracker.smoothedProbability() > 0.25;
+    l.whistleActive = lead.tracker.isActive();
+    l.whistleAgeMs = lead.tracker.ageMilliseconds();
+    l.whistleStrength = c.whistleAmount * (1.0 - l.voicing * l.body); // in a voiced /z/ the peaks may be harmonics
+    const Lane& from = link > 0.5 && otherLane.whistle.totalDepthDb() > l.whistle.totalDepthDb() ? otherLane : l;
+    l.notchTarget = from.whistle.targets();
+    if (! c.whistle)
+        for (auto& w : l.notchTarget)
+            w.depthDb = 0.0;
+    for (std::size_t k = 0; k < l.notch.size(); ++k)
+        l.notch[k].setBand (l.notchNow[k].hz, WhistleTracker::kNotchQ);
+}
+
+void ZydaProcessor::whistleSample (Lane& l, double x) noexcept
+{
+    l.whistle.push (x);
+    if (l.whistle.due())
+        l.whistle.analyse (l.whistleCandidate, l.whistleActive, l.whistleAgeMs, l.whistleStrength);
+    for (std::size_t k = 0; k < l.notchNow.size(); ++k)
+    {
+        l.notchHzDelay[k].push (l.notchTarget[k].hz);
+        l.notchDepthDelay[k].push (l.notchTarget[k].depthDb);
+        const double hz = l.notchHzDelay[k].read (config.whistleDelay), depth = l.notchDepthDelay[k].read (config.whistleDelay);
+        auto& now = l.notchNow[k];
+        if (depth > 0.0) // a closed cut opens where the whistle is; an open one follows it
+            now.hz = now.depthDb < 0.5 ? hz : hz + aNotch * (now.hz - hz);
+        now.depthDb = depth + aNotch * (now.depthDb - depth);
+        if (depth == 0.0 && now.depthDb < 1.0e-3)
+            now.depthDb = 0.0;
     }
 }
 
@@ -595,6 +772,14 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     l.grSh = grSh;
     l.grStage2 = gr2;
     l.grBroadband = grBb;
+
+    // Optional stages: S Leveler (one signed gain per sibilant) and De-Whistle (narrow cuts).
+    const bool levelling = levelerRuns (l), whistling = whistleRuns (l);
+    l.grLevel = levelling ? levelerSample (l, gate) : 0.0;
+    if (whistling)
+        whistleSample (l, x);
+    if (levelling || whistling)
+        l.bodyDelay.push (l.body);
 
     double y = 0.0;
     if (c.spectral)
@@ -640,13 +825,29 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
                 break;
             }
         }
+        if (levelling || whistling)
+            mask.harmonicProtection *= l.bodyDelay.read (c.lookahead);
+        if (l.grLevel != 0.0)
+        {
+            const bool flat = c.processing == Processing::WideBand;
+            mask.bands[mask.numBands++] = { dbToAmplitude (-l.grLevel), 1.2 * l.levelHz, 0.5,
+                                            flat ? SpectralEngine::Shape::Flat : SpectralEngine::Shape::HighShelf };
+        }
+        if (whistling)
+            for (const auto& w : l.notchNow)
+                if (w.depthDb > 0.0) // as wide as the IIR cut: twice its -3 dB bandwidth
+                    mask.bands[mask.numBands++] = { dbToAmplitude (-w.depthDb), w.hz, 2.0 * bandwidthOctaves (WhistleTracker::kNotchQ),
+                                                    SpectralEngine::Shape::Bell, true };
         SpectralEngine& engine = c.ultra ? l.stftUltra : l.stftHq;
         y = engine.process (xin, mask);
     }
     else
     {
         l.audioDelay.push (x);
-        const double xd = l.audioDelay.read (c.lookahead);
+        double xd = l.audioDelay.read (c.lookahead);
+        if (whistling)
+            for (std::size_t k = 0; k < l.notch.size(); ++k)
+                xd = l.notch[k].process (xd, dbToAmplitude (-l.notchNow[k].depthDb));
         switch (c.processing)
         {
             case Processing::WideBand:
@@ -668,6 +869,8 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
                 break;
             }
         }
+        if (levelling)
+            y = c.processing == Processing::WideBand ? y * dbToAmplitude (-l.grLevel) : l.levelShelf.process (y, l.grLevel);
     }
 
     // Monitors (band probes around the aligned event peak).
@@ -725,6 +928,12 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
         r[kTelAverage8ms + i] = (float) f.average8ms[(std::size_t) i];
         r[kTelAverage30ms + i] = (float) f.average30ms[(std::size_t) i];
     }
+    const auto& deeper = l.notchNow[1].depthDb > l.notchNow[0].depthDb ? l.notchNow[1] : l.notchNow[0];
+    r[kTelLevelerGain] = (float) l.grLevel;
+    r[kTelLevelerLevel] = (float) a.leveler.levelDb();
+    r[kTelLevelerVoice] = (float) powerToDb (a.leveler.voicePowerMean());
+    r[kTelWhistleHz] = (float) deeper.hz;
+    r[kTelWhistleDepth] = (float) deeper.depthDb;
     ++telRows;
 }
 
@@ -917,6 +1126,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
                         s->reset();
                     l.stftHq.reset();
                     l.stftUltra.reset();
+                    l.levelShaper.reset();
                 }
                 switching = false;
                 refreshLocals();
@@ -956,6 +1166,14 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         m.grShDb = std::max (m.grShDb, (float) l0.grSh);
         m.grStage2Db = std::max (m.grStage2Db, (float) l0.grStage2);
         m.grBroadbandDb = std::max (m.grBroadbandDb, (float) l0.grBroadband);
+        if (std::abs (l0.grLevel) > std::abs (m.levelerGainDb))
+            m.levelerGainDb = (float) l0.grLevel;
+        for (std::size_t k = 0; k < m.whistleDb.size(); ++k)
+            if ((float) l0.notchNow[k].depthDb > m.whistleDb[k])
+            {
+                m.whistleDb[k] = (float) l0.notchNow[k].depthDb;
+                m.whistleHz[k] = (float) l0.notchNow[k].hz;
+            }
         writeTelemetry (dry[0], out[0]);
     }
 
@@ -967,6 +1185,17 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
     double total = std::max (m.grSDb, m.grShDb);
     if (c.processing == Processing::WideBand)
         total = m.grBroadbandDb;
+    total += std::max (0.0f, m.levelerGainDb);
+    m.levelerOn = c.leveler;
+    m.whistleOn = c.whistle;
+    if (c.leveler)
+    {
+        const SibilanceLeveler& s = a0.leveler;
+        m.levelerTypicalDb = (float) s.typicalLevel();
+        m.levelerLastLevelDb = (float) s.lastLevelDb();
+        m.levelerLastGainDb = (float) s.lastGainDb();
+        m.levelerEvents = s.finishedEvents();
+    }
     m.grTotalDb = (float) std::min (total + m.grStage2Db, c.dynamics.maxReductionDb);
     m.sibilanceProbability = (float) a0.target;
     m.confidence = (float) a0.tracker.confidence();

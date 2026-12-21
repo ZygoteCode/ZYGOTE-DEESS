@@ -39,11 +39,14 @@ public:
         double centreHz = 6000.0;
         double widthOct = 1.0;
         Shape shape = Shape::Bell;
+        bool overProtection = false; // applied after the harmonic protection, which cannot undo it
     };
+
+    static constexpr int kMaxBands = 8;
 
     struct Mask
     {
-        Band bands[4] {};
+        Band bands[kMaxBands] {};
         int numBands = 0;
         double harmonicProtection = 0.5; // 0..1
         double floorGain = 0.03;         // per-bin floor (Gain Floor)
@@ -146,7 +149,7 @@ private:
         for (int k = 0; k < bins; ++k)
         {
             const double f = std::max (1.0, k * fs / n);
-            double g = 1.0;
+            double g = 1.0, late = 1.0;
             for (int b = 0; b < mask.numBands; ++b)
             {
                 const Band& band = mask.bands[b];
@@ -161,10 +164,15 @@ private:
                     const double t = std::log2 (f / band.centreHz) / std::max (band.widthOct, 1.0e-3) + 0.5;
                     w = t <= 0.0 ? 0.0 : t >= 1.0 ? 1.0 : 0.5 * (1.0 - std::cos (kPi * t));
                 }
-                g *= 1.0 - (1.0 - band.gain) * w;
+                if (band.overProtection)
+                    late *= 1.0 - (1.0 - band.gain) * w;
+                else
+                    g *= 1.0 - (1.0 - band.gain) * w;
             }
             g = std::max (g, mask.floorGain);
             g += (1.0 - g) * clamp01 (mask.harmonicProtection) * harmonic[(std::size_t) k];
+            if (late != 1.0)
+                g = std::max (g * late, mask.floorGain);
             gains[(std::size_t) k] = g;
             const double e = std::norm (frame[(std::size_t) k]);
             eIn += e;

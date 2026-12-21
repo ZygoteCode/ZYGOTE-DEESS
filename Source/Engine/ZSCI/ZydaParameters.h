@@ -100,6 +100,16 @@ struct ZydaParameters
     double mix = 100.0;
     bool autoGain = false;
     ListenMode listen = ListenMode::Output;
+
+    // S Leveler (ZSLE): replaces the threshold stages with one gain per sibilant. Off by default.
+    bool leveler = false;
+    double levelerTargetDb = -12.0;    // wanted level of the sibilants re the voice
+    double levelerEvenness = 100.0;    // 100: every sibilant on the target; 0: only the typical one
+    double levelerLiftDb = 3.0;        // most a soft sibilant may be raised
+
+    // De-Whistle (ZWSE): narrow cuts that follow the whistle inside a sibilant. Off by default.
+    bool whistle = false;
+    double whistleAmount = 100.0;
 };
 
 /** What a mode changes in the engine logic (docs/architecture/zyda_architecture.md, section 7).

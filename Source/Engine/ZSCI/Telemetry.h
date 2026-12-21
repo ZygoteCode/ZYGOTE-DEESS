@@ -21,7 +21,9 @@ enum TelemetryColumn : int
     kTelInput, kTelOutput,
     kTelAverage8ms,                                  // kNumAveraged columns
     kTelAverage30ms = kTelAverage8ms + kNumAveraged, // kNumAveraged columns
-    kTelNumColumns = kTelAverage30ms + kNumAveraged
+    kTelLevelerGain = kTelAverage30ms + kNumAveraged, // applied, signed (> 0 reduces)
+    kTelLevelerLevel, kTelLevelerVoice, kTelWhistleHz, kTelWhistleDepth,
+    kTelNumColumns
 };
 
 inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
@@ -35,7 +37,8 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "gr_s", "gr_sh", "gr_stage2", "gr_broadband", "cut_hz_s", "cut_hz_sh", "split_hz",
     "input", "output",
     "hf_ratio_8", "contrast_8", "periodicity_8", "rel_hf_8", "flatness_8", "log_zcr_8",
-    "hf_ratio_30", "contrast_30", "periodicity_30", "rel_hf_30", "flatness_30", "log_zcr_30"
+    "hf_ratio_30", "contrast_30", "periodicity_30", "rel_hf_30", "flatness_30", "log_zcr_30",
+    "leveler_gain", "leveler_level", "leveler_voice", "whistle_hz", "whistle_db"
 };
 
 } // namespace zygote::dsp
