@@ -840,8 +840,8 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         if (whistling)
             for (const auto& w : l.notchNow)
                 if (w.depthDb > 0.0) // as wide as the IIR cut: twice its -3 dB bandwidth
-                    mask.bands[mask.numBands++] = { dbToAmplitude (-w.depthDb), w.hz, 2.0 * bandwidthOctaves (WhistleTracker::kNotchQ),
-                                                    SpectralEngine::Shape::Bell, true };
+                    mask.bands[mask.numBands + mask.numOverProtection++] = { dbToAmplitude (-w.depthDb), w.hz,
+                                                                             2.0 * bandwidthOctaves (WhistleTracker::kNotchQ) };
         SpectralEngine& engine = c.ultra ? l.stftUltra : l.stftHq;
         y = engine.process (xin, mask);
     }
@@ -1170,14 +1170,15 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         m.grShDb = std::max (m.grShDb, (float) l0.grSh);
         m.grStage2Db = std::max (m.grStage2Db, (float) l0.grStage2);
         m.grBroadbandDb = std::max (m.grBroadbandDb, (float) l0.grBroadband);
-        if (std::abs (l0.grLevel) > std::abs (m.levelerGainDb))
+        if (l0.grLevel != 0.0 && std::abs (l0.grLevel) > std::abs (m.levelerGainDb))
             m.levelerGainDb = (float) l0.grLevel;
-        for (std::size_t k = 0; k < m.whistleDb.size(); ++k)
-            if ((float) l0.notchNow[k].depthDb > m.whistleDb[k])
-            {
-                m.whistleDb[k] = (float) l0.notchNow[k].depthDb;
-                m.whistleHz[k] = (float) l0.notchNow[k].hz;
-            }
+        if (whistleRuns (l0))
+            for (std::size_t k = 0; k < m.whistleDb.size(); ++k)
+                if ((float) l0.notchNow[k].depthDb > m.whistleDb[k])
+                {
+                    m.whistleDb[k] = (float) l0.notchNow[k].depthDb;
+                    m.whistleHz[k] = (float) l0.notchNow[k].hz;
+                }
         writeTelemetry (dry[0], out[0]);
     }
 

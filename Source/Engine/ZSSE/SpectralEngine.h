@@ -35,19 +35,20 @@ public:
 
     struct Band
     {
-        double gain = 1.0;      // linear gain at the centre (or above the edge)
-        double centreHz = 6000.0;
-        double widthOct = 1.0;
-        Shape shape = Shape::Bell;
-        bool overProtection = false; // applied after the harmonic protection, which cannot undo it
+        double gain;      // linear gain at the centre (or above the edge)
+        double centreHz;
+        double widthOct;
+        Shape shape;      // Bell when left out of the braces
     };
 
     static constexpr int kMaxBands = 8;
 
     struct Mask
     {
-        Band bands[kMaxBands] {};
+        Band bands[kMaxBands];           // written by whoever adds them: a mask is built at every sample
         int numBands = 0;
+        int numOverProtection = 0;       // more bands, after the first numBands, applied after the
+                                         // harmonic protection, which therefore cannot undo them
         double harmonicProtection = 0.5; // 0..1
         double floorGain = 0.03;         // per-bin floor (Gain Floor)
     };
@@ -104,6 +105,29 @@ public:
     [[nodiscard]] double lastFrameEnergyGain() const noexcept { return lastEnergyGain; }
 
 private:
+    /** Product of the gains of the bands [from, to) at frequency f. */
+    static double gainOf (const Mask& mask, int from, int to, double f) noexcept
+    {
+        double g = 1.0;
+        for (int b = from; b < to; ++b)
+        {
+            const Band& band = mask.bands[b];
+            double w = 1.0;
+            if (band.shape == Shape::Bell)
+            {
+                const double d = std::abs (std::log2 (f / band.centreHz)) / std::max (band.widthOct * 0.5, 1.0e-3);
+                w = d < 1.0 ? 0.5 * (1.0 + std::cos (kPi * d)) : 0.0;
+            }
+            else if (band.shape == Shape::HighShelf)
+            {
+                const double t = std::log2 (f / band.centreHz) / std::max (band.widthOct, 1.0e-3) + 0.5;
+                w = t <= 0.0 ? 0.0 : t >= 1.0 ? 1.0 : 0.5 * (1.0 - std::cos (kPi * t));
+            }
+            g *= 1.0 - (1.0 - band.gain) * w;
+        }
+        return g;
+    }
+
     void computeFrame (const Mask& mask) noexcept
     {
         // Frame = the latest N input samples, oldest first.
@@ -149,30 +173,10 @@ private:
         for (int k = 0; k < bins; ++k)
         {
             const double f = std::max (1.0, k * fs / n);
-            double g = 1.0, late = 1.0;
-            for (int b = 0; b < mask.numBands; ++b)
-            {
-                const Band& band = mask.bands[b];
-                double w = 1.0;
-                if (band.shape == Shape::Bell)
-                {
-                    const double d = std::abs (std::log2 (f / band.centreHz)) / std::max (band.widthOct * 0.5, 1.0e-3);
-                    w = d < 1.0 ? 0.5 * (1.0 + std::cos (kPi * d)) : 0.0;
-                }
-                else if (band.shape == Shape::HighShelf)
-                {
-                    const double t = std::log2 (f / band.centreHz) / std::max (band.widthOct, 1.0e-3) + 0.5;
-                    w = t <= 0.0 ? 0.0 : t >= 1.0 ? 1.0 : 0.5 * (1.0 - std::cos (kPi * t));
-                }
-                if (band.overProtection)
-                    late *= 1.0 - (1.0 - band.gain) * w;
-                else
-                    g *= 1.0 - (1.0 - band.gain) * w;
-            }
-            g = std::max (g, mask.floorGain);
+            double g = std::max (gainOf (mask, 0, mask.numBands, f), mask.floorGain);
             g += (1.0 - g) * clamp01 (mask.harmonicProtection) * harmonic[(std::size_t) k];
-            if (late != 1.0)
-                g = std::max (g * late, mask.floorGain);
+            if (mask.numOverProtection > 0)
+                g = std::max (g * gainOf (mask, mask.numBands, mask.numBands + mask.numOverProtection, f), mask.floorGain);
             gains[(std::size_t) k] = g;
             const double e = std::norm (frame[(std::size_t) k]);
             eIn += e;
