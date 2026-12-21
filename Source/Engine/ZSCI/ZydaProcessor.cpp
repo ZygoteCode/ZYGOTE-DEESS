@@ -608,6 +608,11 @@ void ZydaProcessor::controlStep() noexcept
 
 void ZydaProcessor::restartOptionalStages (bool levelerStarts, bool whistleStarts) noexcept
 {
+    // The delay of `body` serves both stages: neutral at the start, untouched if one is already running.
+    const bool running = (config.leveler && ! levelerStarts) || (config.whistle && ! whistleStarts);
+    if ((levelerStarts || whistleStarts) && ! running)
+        for (auto& l : lanes)
+            l.bodyDelay.reset (1.0);
     if (levelerStarts)
     {
         for (auto& a : analyses)
@@ -621,8 +626,7 @@ void ZydaProcessor::restartOptionalStages (bool levelerStarts, bool whistleStart
             l.levelHf = l.levelTop = kFloorDb;
             l.levelHz = 2800.0;
             l.levelHfDelay.reset();
-            l.levelHzDelay.reset();
-            l.bodyDelay.reset();
+            l.levelHzDelay.reset (l.levelHz);
             if (l.levelShaper.idle()) // switched on again while the last gain fades: keep the filter running
                 l.levelShelf.reset();
         }

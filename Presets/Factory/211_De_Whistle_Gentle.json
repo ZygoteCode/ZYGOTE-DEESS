@@ -1,0 +1,22 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "De-Whistle Gentle",
+  "category": "De-Whistle",
+  "description": "Halves the whistle inside the S and leaves everything else as it is. De-Whistle 50 %. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "A voice with a slight whistle that belongs to its character",
+  "intendedResult": "Halves the whistle inside the S and leaves everything else as it is. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 10.0 dB, the median S of the voices lies between -12.9 and -5.0 dB re the voice, and 20 % of the long S whistle instead of 41 %.",
+  "limitations": "A strong whistle stays audible. Verified by measurement, not by listening.",
+  "intensity": "Gentle",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -1.0 dB, /f th/ -0.0 dB, /t/ -0.1 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "whistle": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "range": 0.0,
+    "whistleAmount": 50.0
+  }
+}

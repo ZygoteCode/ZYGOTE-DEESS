@@ -122,3 +122,19 @@ commerciale.**
 Ogni build esegue i test automatici: latenza, trasparenza bit-exact, invarianza a blocchi, assenza
 di allocazioni, robustezza, comportamento sui segnali di prova, preset e caricamento del VST3 in un
 host. I report di misura si rigenerano con gli script indicati in testa a ciascun report.
+
+**Confronto con la versione precedente.** Quando una versione promette di non cambiare il suono, la
+promessa si prova: `regression_check.py` elabora 903 casi con il renderer pubblicato e con quello nuovo e
+pretende campioni, latenza e telemetria identici, bit per bit. La prova è sensibile: spostare l'uscita di
+0,0001 dB la fa fallire. Il renderer di riferimento si compila dal tag della versione.
+
+## 8. Stadi facoltativi (S Leveler, De-Whistle)
+
+`validate_leveler.py`, stesse impostazioni per tutte le voci. Si progetta con `--train` (14 voci e 14 cantanti
+di addestramento); le 6 voci e i 6 cantanti di prova si usano una volta, a progetto chiuso.
+
+- **Uniformità:** livello di ogni sibilante sopra 2 kHz rispetto alle vocali entro 1,5 s; distanza tra il 10° e il
+  90° percentile dentro una voce, e mediane a confronto tra le voci.
+- **Fischi:** quota di sibilanti con un picco stretto che supera di 3 dB quello che il rumore semplice della
+  stessa durata raggiunge nel 99 % dei casi.
+- **Costo:** variazione sugli altri suoni; sul canto senza consonanti ogni intervento è un falso allarme.

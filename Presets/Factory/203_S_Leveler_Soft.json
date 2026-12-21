@@ -1,0 +1,23 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "S Leveler Soft",
+  "category": "S Leveler",
+  "description": "Every S well below the voice, for bright mixes and bright microphones. S Level -15 dB, Evenness 100 %, Lift Soft S 2 dB. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "Bright or heavily compressed voices, and voices that will be brightened later",
+  "intendedResult": "Every S well below the voice, for bright mixes and bright microphones. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 5.6 dB, the median S of the voices lies between -15.3 and -14.2 dB re the voice, and 39 % of the long S whistle instead of 41 %.",
+  "limitations": "Two or three dB lower than this and an S starts to sound like TH. Verified by measurement, not by listening.",
+  "intensity": "Strong",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -5.7 dB, /f th/ -0.2 dB, /t/ -0.4 dB, vowels above 2 kHz -0.1 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "leveler": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "levelerTarget": -15.0,
+    "levelerEvenness": 100.0,
+    "levelerLift": 2.0
+  }
+}

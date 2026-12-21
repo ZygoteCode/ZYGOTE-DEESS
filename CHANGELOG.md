@@ -4,6 +4,56 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.3.0] — 2026-12-21
+
+Every S at the level you choose, without its whistle: two optional stages and a page with three knobs.
+
+> **Upgrading from 0.2.0:** nothing changes until you switch the new stages on. Existing sessions and
+> presets open with both off, and with both off the output is bit-identical to 0.2.0.
+
+### Added
+- **S Leveler** (off by default). A de-esser with a threshold treats every voice differently and leaves
+  loud and soft S far apart. The S Leveler takes the place of the threshold: choose how loud an S should
+  be against the voice (**S Level**) and each one gets a single gain that brings it there, as an engineer
+  does by hand. **Evenness** keeps some of the natural difference; **Lift Soft S** limits how far a soft S
+  is raised.
+- **De-Whistle** (off by default). Nearly half of the long S of real voices contain a narrow whistle that
+  a de-esser lowers together with everything else, so it still sticks out. De-Whistle finds up to two of
+  them and follows them with narrow cuts, only while the S lasts. **Whistle** sets how much of it goes.
+- **EASY page**, the first one: two switches, three knobs, and a display of the last 24 S as sung and as
+  they leave the plug-in.
+- **12 presets** for the new stages (201–212). The 200 existing ones are unchanged.
+- The timeline shows what the S Leveler lowers and raises; the frequency display shows its shelf and the
+  whistle cuts.
+
+### Changed
+- The editor opens on the EASY page the first time, then on the page last used in the session.
+- Controls that do nothing with the current switches are dimmed, and their tooltip says why.
+
+### Measured
+Six real speakers never used to design the new stages, same settings for all:
+
+| | Loud and soft S in the same voice | Median S of the six voices | Long S that whistle |
+|---|---|---|---|
+| As recorded | 10.6 dB apart | −12.6 … −4.8 dB | 42 % |
+| 0.2.0, default | 8.1 dB | −14.1 … −7.5 dB | 38 % |
+| S Leveler at −12 dB | 5.8 dB | −13.1 … −11.3 dB | 42 % |
+| S Leveler + De-Whistle, 10 ms lookahead | 6.0 dB | −13.6 … −11.6 dB | 15 % |
+
+- Cost on the other sounds: about that of the threshold de-esser (/t/ −0.23 dB, /f/ /th/ −0.10, vowels
+  −0.07). /ch/ and /j/ are treated like an S (−2.1 dB).
+- Singing without consonants, six unseen singers: at most 0.02 % of the time changes by more than 1 dB.
+- **No regression:** 903 cases (200 presets, every mode and performance, every control at both ends, 60
+  random combinations, six sample rates, several block sizes) are bit-identical to 0.2.0 with the new
+  stages off. Same latency, no measurable change of CPU load; both stages on add less than one point at
+  48 kHz.
+
+### Known limitations
+- The S Leveler needs to hear a vowel first, and a raised S brings up the noise under it.
+- De-Whistle needs about 10 ms to see a whistle: use 10 ms of lookahead. It looks between 2.5 and 12 kHz.
+- Measured, not verified by listening. DAW tests, pluginval and comparison with commercial de-essers are
+  still to do.
+
 ## [0.2.0] — 2026-12-21
 
 Trained, corrected and calibrated on real voices.

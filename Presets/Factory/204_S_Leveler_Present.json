@@ -1,0 +1,23 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "S Leveler Present",
+  "category": "S Leveler",
+  "description": "Every S clear and close to the voice: loud ones a little down, dull ones up. S Level -7 dB, Evenness 100 %, Lift Soft S 6 dB. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "Dark, distant or lisping voices whose S get lost",
+  "intendedResult": "Every S clear and close to the voice: loud ones a little down, dull ones up. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 6.7 dB, the median S of the voices lies between -10.0 and -7.2 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "limitations": "Raises the noise under the soft S by up to 6 dB; needs a clean recording. Verified by measurement, not by listening.",
+  "intensity": "Gentle",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants +0.3 dB, /f th/ -0.0 dB, /t/ +0.0 dB, vowels above 2 kHz +0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "leveler": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "levelerTarget": -7.0,
+    "levelerEvenness": 100.0,
+    "levelerLift": 6.0
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "De-Whistle and De-Ess",
+  "category": "De-Whistle",
+  "description": "The default de-esser, plus the whistle. De-Whistle 100 %. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "A voice whose S are both too loud and whistling",
+  "intendedResult": "The default de-esser, plus the whistle. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 7.8 dB, the median S of the voices lies between -14.6 and -8.2 dB re the voice, and 13 % of the long S whistle instead of 41 %.",
+  "limitations": "The threshold is the default one: a much softer or harsher voice needs its own, or the S Leveler. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -3.8 dB, /f th/ -0.2 dB, /t/ -0.3 dB, vowels above 2 kHz -0.1 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "whistle": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms"
+  }
+}

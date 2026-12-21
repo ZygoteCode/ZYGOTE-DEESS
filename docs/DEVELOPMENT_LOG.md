@@ -136,3 +136,31 @@ validazione.
 
 **Regola per il futuro.** Il corpus sintetico resta utile per la verità esatta, ma ogni scelta che
 dipende dalla forma o dalla durata delle sibilanti va misurata sulle voci reali.
+
+## 2026-12-21 · v0.3.0 · Livellare ogni S, togliere i fischi
+
+**Richiesta del proprietario:** le due migliorie più utili trovate misurando i margini di v0.2.0, senza la
+minima regressione e con un interruttore ciascuna. Più una pagina semplice con tre controlli.
+
+**Prima la rete, poi il lavoro.** Il renderer di v0.2.0 è stato messo da parte e `regression_check.py` scritto
+prima di toccare il motore: 623 casi, identici bit per bit, rilanciati dopo ogni modifica. Prima della
+release sono diventati 903, con ogni controllo ai due estremi e 60 combinazioni a caso.
+
+**Che cosa hanno insegnato le misure.**
+- *Il riferimento conta più del guadagno.* La media in dB della voce oscilla di 5 dB attorno alle vocali vicine,
+  la media della potenza di 2,6–2,9. Con la prima nessun livellatore può funzionare.
+- *Una S che fischia sembra una vocale.* Il rilevatore di periodicità la trova sonora e il taglio si apriva e
+  si richiudeva. L'ha scoperto un test con un fischio che scivola; con un fischio fermo sembrava tutto a
+  posto. Ora si guarda anche la banda bassa: una voce ha un corpo.
+- *Due stadi giusti possono sbagliare insieme.* Il livellatore misurava la S con il fischio dentro, poi il
+  fischio veniva tolto: 1,2 dB sotto il livello chiesto. Ora il guadagno sconta l'energia dei tagli.
+- *La STFT proteggeva i fischi.* Per la mappa armonica un picco stretto e stabile è voce: i tagli vanno dopo.
+
+**Interfaccia.** Diciannove controlli non hanno effetto con il livellatore acceso: l'elenco è stato misurato, non
+dedotto, e un test lo tiene vero. L'editor li attenua e il suggerimento spiega perché.
+
+**Validazione.** Una sola volta, a motore chiuso, su voci e cantanti mai usati
+([`leveler_whistle.md`](../Research/Reports/leveler_whistle.md)): differenza tra S forti e deboli 10,6 → 5,8 dB
+(8,1 con la soglia), mediane delle voci entro 1,8 dB invece di 7,8, S che fischiano dal 42 al 15 %.
+
+**Non fatto.** Nessun ascolto. Le S cantate restano sintetiche: il canto reale disponibile è di sole vocali.

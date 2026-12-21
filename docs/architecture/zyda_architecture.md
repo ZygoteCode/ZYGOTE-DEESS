@@ -79,7 +79,7 @@ Lo schema, in sequenza:
 Due stadi facoltativi, spenti di fabbrica, si inseriscono tra i passi 3 e 4: ZSLE (S Leveler) mette a zero
 le richieste a soglia e dà a ogni sibilante un solo guadagno; ZWSE (De-Whistle) aggiunge fino a due tagli
 stretti prima degli altri filtri. Da spenti non eseguono codice e l'uscita è identica bit per bit a quella
-di v0.2.0 (`Research/Python/regression_check.py`, 623 casi). Il resto di questo documento descrive il
+di v0.2.0 (`Research/Python/regression_check.py`, 903 casi). Il resto di questo documento descrive il
 motore senza di loro.
 
 Il percorso di rilevamento non tocca mai l'audio: attraversa il confine solo come valori di

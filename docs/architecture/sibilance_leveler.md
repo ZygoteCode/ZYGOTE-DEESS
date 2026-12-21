@@ -132,7 +132,7 @@ Le fricative /f θ/ non sono protette da una guardia ma dal rilevatore: senza ev
   viene spento a metà di una S).
 - La latenza non cambia mai: `latencyFor()` non legge i nuovi parametri.
 - Accendere e spegnere durante la riproduzione non fa clic: il guadagno parte da zero e sfuma.
-- `Research/Python/regression_check.py` confronta 623 casi con il renderer di v0.2.0, campione per
+- `Research/Python/regression_check.py` confronta 903 casi con il renderer di v0.2.0, campione per
   campione.
 
 ## 9. Stereo

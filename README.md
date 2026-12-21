@@ -8,9 +8,13 @@ non-sibilant fricative, stop burst, vowel, breath, noise), follows each sibilant
 time, and reduces sibilance while an **Intelligibility Guard** keeps the consonants, transients and
 harmonics that make a voice sound natural — and stops before a voice starts to lisp.
 
-![ZYGOTE DEESS user interface](docs/images/zygote_deess_ui.png)
+Two optional stages go further. The **S Leveler** has no threshold: you choose how loud an S should be
+against the voice and it brings every S there, up or down, with one gain each. **De-Whistle** finds the
+whistle inside an S and follows it with a narrow cut. Both live on the **EASY** page, with three knobs.
 
-> **Status: v0.2.0 (early development).** The detector is trained and tested on real voices, and the
+![ZYGOTE DEESS user interface: the EASY page](docs/images/zygote_deess_ui.png)
+
+> **Status: v0.3.0 (early development).** The detector is trained and tested on real voices, and the
 > engine is verified by automated tests and by measurements on real speech, real singing and labelled
 > synthetic material. It has **not yet** been validated with listening tests, in DAWs, or against
 > commercial de-essers. Every number below says what material it comes from.
@@ -32,6 +36,8 @@ pushed. ZYDA addresses them by design:
 | T, K, F, SH, breaths caught | Multi-feature **classifier** (spectral moments, sibilance index, voicing, duration, level re voice) plus fricative / transient / harmonic protection |
 | Dull vocals | Vocal Brightness protection; reductions sit on the energy of the sibilant; no reduction carried into vowels |
 | Short events | **Lookahead** that anticipates the event's confidence (0–30 ms, reported to the host) and keeps stop bursts out of the ramp |
+| A threshold to set again for every voice; loud and soft S in the same take | **S Leveler** (optional): a wanted level instead of a threshold, one gain per S |
+| S that whistle | **De-Whistle** (optional): narrow cuts that follow the whistle, only while the S lasts |
 
 ## Features
 
@@ -47,6 +53,12 @@ pushed. ZYDA addresses them by design:
   - **ZSSE/ZRPE**: IIR dynamic cuts that follow the sibilant, bit-exact at unity gain; dynamic
     shelf; wide band; linear-phase STFT spectral engine that protects the harmonics of the voice;
     hybrid.
+- **S Leveler** (ZSLE), off by default: takes the place of the threshold. It measures each S against the
+  voice around it, predicts its level from the first milliseconds, and applies one gain to all of it.
+  *S Level*, *Evenness* (how much of the natural difference goes) and *Lift Soft S* (how far a soft S may
+  be raised).
+- **De-Whistle** (ZWSE), off by default: up to two narrow cuts that find and follow the resonances
+  sticking out of an S. It works with the S Leveler, with the threshold de-esser or alone.
 - **10 modes**, each a different engine strategy: Natural Vocal, Precision Sibilance, Wide Control,
   Split-Band, Full-Band, Intelligent Hybrid, Broadcast, Singing, Aggressive Repair, Creative.
 - **5 performance modes**, each a different engine with measured latency: Zero Latency, Low
@@ -58,17 +70,46 @@ pushed. ZYDA addresses them by design:
   guard kept), Sibilance Only, Residual, Detection; **gain-matched A/B**.
 - **Sibilance Profile**: adaptive statistics of the voice, Bright / Dark / Strong / Soft / Long /
   Short priors, and a 20-second **LEARN** that stores a Custom profile in the session.
-- **200 factory presets** in 50 categories, calibrated on real voices and verified on others.
+- **212 factory presets**: 200 in 50 categories, calibrated on real voices and verified on others, and
+  12 for the S Leveler and De-Whistle.
 - **GUI** in the ZYGOTE family style:
   - sibilance timeline (events, probability, per-region reduction, protected consonants, lookahead
     window);
-  - frequency display (spectra, detection range, attenuation bands);
+  - frequency display (spectra, detection range, attenuation bands, whistle cuts);
   - analysis panel (class probabilities, consonant vector, descriptors, latency, CPU, profile);
-  - six control pages.
+  - an **EASY** page: two switches, three knobs and the last 24 S, as sung and as they leave the plug-in;
+  - six more pages with every control; the ones that do nothing with the current switches are dimmed.
 
-![Preservation page](docs/images/zygote_deess_preservation.png)
+![The full set of controls: the DETECTION page](docs/images/zygote_deess_detection.png)
 
 ## Measured results
+
+### S Leveler and De-Whistle
+
+Same settings for everyone, on six real speakers never used to design the two stages (459 sibilants,
+[report](Research/Reports/leveler_whistle.md)). Levels above 2 kHz against the vowels nearby.
+
+| | Loud and soft S in the same voice (10th–90th percentile) | Median S of the six voices | Long S that whistle |
+|---|---|---|---|
+| As recorded | 10.6 dB apart | −12.6 … −4.8 dB | 42 % |
+| De-esser with a threshold (default) | 8.1 dB | −14.1 … −7.5 dB | 38 % |
+| **S Leveler** at −12 dB | **5.8 dB** | **−13.1 … −11.3 dB** | 42 % |
+| **S Leveler + De-Whistle**, 10 ms lookahead | 6.0 dB | −13.6 … −11.6 dB | **15 %** |
+
+- One setting suits every voice: the six medians land within 2 dB of each other. As recorded they are 8 dB
+  apart, after the threshold de-esser 7.
+- Cost on the other sounds, S Leveler against the threshold: /t/ −0.23 dB (−0.15), /f/ /th/ −0.10
+  (−0.14), vowels −0.07 (−0.09). /ch/ and /j/ are treated like an S: −2.1 dB (−0.8).
+- Singing without consonants (six unseen singers), where nothing should happen: at most 0.02 % of the time
+  changes by more than 1 dB, in any configuration.
+- The S do not become identical: about 2 dB of error remains, mostly from how loud "the voice" is at any
+  moment.
+
+**Nothing changes until you switch them on.** With both stages off — the default, and what every existing
+session and preset does — the output is bit-identical to v0.2.0 in all 903 cases of an automatic
+comparison: 200 presets, every mode, performance, stereo and listening mode, every control at both ends,
+60 random combinations of all the controls, six sample rates, several block sizes
+([report](Research/Reports/regression_check.md)).
 
 ### Real voices the plug-in has never seen
 
@@ -81,7 +122,7 @@ which that sound is called a sibilant.
 
 | Detector | Precision | Recall | F1 | False positives on F, V, TH, H | on stop bursts and clicks | on vowels |
 |---|---|---|---|---|---|---|
-| **v0.2.0** | **0.952** | **0.834** | **0.889** | 1.1 % | 3.0 % | **0.2 %** |
+| **v0.3.0** (same detector as v0.2.0) | **0.952** | **0.834** | **0.889** | 1.1 % | 3.0 % | **0.2 %** |
 | v0.1.0 | 0.906 | 0.554 | 0.688 | 0.5 % | 3.2 % | 0.5 % |
 | Classic: high band above a threshold re voice (best threshold for this test) | 0.356 | 0.679 | 0.467 | 7.3 % | 22.3 % | 16.2 % |
 
@@ -90,7 +131,7 @@ energy above 2 kHz inside each sound, in dB:
 
 | | /s/ | /z/ | /sh/ | /ch/ /j/ | /t/ | /k/ /p/ | /f/ /th/ | Vowels |
 |---|---|---|---|---|---|---|---|---|
-| **v0.2.0** | **−3.10** | **−2.66** | **−3.56** | −1.02 | −0.27 | −0.03 | −0.09 | −0.13 |
+| **v0.3.0** (same sound as v0.2.0) | **−3.10** | **−2.66** | **−3.56** | −1.02 | −0.27 | −0.03 | −0.09 | −0.13 |
 | v0.1.0 | −1.75 | −1.49 | −1.42 | −0.58 | −0.20 | −0.02 | −0.03 | −0.06 |
 
 **Singing.** On 11 minutes of scales, arpeggios and long notes on vowels by six other singers
@@ -158,6 +199,10 @@ voices** ([catalogue](docs/presets/preset_library.md),
 - on the unseen voices the result differs from the calibration by +0.1 dB in the median, and by −0.5
   to +1.4 dB for eight presets out of ten.
 
+**12 presets use the new stages** and have no threshold to calibrate: *S Leveler Natural, Even, Soft,
+Present, Podcast, Lead Vocal, Live*, *S Leveler and De-Whistle*, and four for De-Whistle alone or with the
+default de-esser ([measurements](docs/presets/leveler_presets.md)).
+
 Presets are not verified by listening.
 
 ### CPU
@@ -168,10 +213,12 @@ load at the median block time ([report](Research/Reports/perf.md)):
 
 | Performance | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |
 |---|---|---|---|---|
-| Zero Latency | 3.6–4.2 % | 4.0–4.9 % | 5.4–8.5 % | 13.7–14.5 % |
-| Balanced | 4.0–4.6 % | 6.0–6.4 % | 10.3–10.8 % | 13.7–15.2 % |
-| High Quality (STFT 512) | 9.0–10.5 % | 9.2–9.8 % | 12.7–19.8 % | 23.8–39.7 % |
-| Ultra (STFT 1024) | 6.6–7.5 % | 5.8–7.9 % | 8.2–14.0 % | 14.9–35.1 % |
+| Zero Latency | 5.0–5.4 % | 5.2–5.7 % | 8.3–8.7 % | 14.9–15.9 % |
+| Balanced | 6.3–6.7 % | 6.5–6.8 % | 7.3–10.1 % | 12.4–12.9 % |
+| High Quality (STFT 512) | 7.3–8.8 % | 7.8–9.4 % | 8.0–13.4 % | 14.4–25.3 % |
+| Ultra (STFT 1024) | 4.6–7.1 % | 4.8–7.7 % | 7.9–13.6 % | 14.7–35.3 % |
+
+S Leveler and De-Whistle together add less than one point at 48 kHz.
 
 The measurements were taken while other builds were running on the same machine, so treat them as
 indicative; the mean and the 99th percentile in the report include that interference. The engine
@@ -180,7 +227,7 @@ configuration (mono, no stage 2) costs less.
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-DEESS-v0.2.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-DEESS-v0.3.0-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-DEESS/releases).
 2. Extract it and copy the whole **`ZYGOTE DEESS.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -192,15 +239,24 @@ redistributable is needed. It is not code-signed. A standalone application is al
 
 ## Quick start
 
-1. Insert ZYGOTE DEESS on a vocal track. The default mode is **Natural Vocal** with the
-   **Balanced** engine and 5 ms of lookahead.
+**The easy way** (EASY page):
+
+1. Insert ZYGOTE DEESS on a vocal track and switch on **S LEVELER**.
+2. Set **S LEVEL**: how loud an S should be against the voice. −12 dB is a natural, slightly soft S;
+   −8 is brighter, −15 softer. The display shows each S as sung and as it comes out.
+3. If the voice becomes too uniform, lower **EVENNESS**. If the S whistle, switch on **DE-WHISTLE** and
+   set Lookahead to 10 ms.
+
+**With a threshold** (all the other pages, S LEVELER off):
+
+1. The default mode is **Natural Vocal** with the **Balanced** engine and 5 ms of lookahead.
 2. Lower **Threshold** until the timeline shows violet reduction on the sibilants only. Listen to
    **Removed (Delta)** to hear what is taken away.
 3. If the voice starts to lisp, raise **Natural Sibilance** or **Intelligibility Guard**. If T/K/F
    get caught, raise **Selectivity** or **Fricative / Transient Protection**.
 4. Press **LEARN PROFILE** during 20 s of singing or speech to adapt the detector to the voice.
-5. For live use choose **Zero Latency**; for post-production **High Quality** or **Ultra**
-   (linear phase).
+
+For live use choose **Zero Latency**; for post-production **High Quality** or **Ultra** (linear phase).
 
 ## Building from source
 
@@ -225,7 +281,12 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
   - the C++ classifier against the offline fit, and the errors that real voices revealed;
   - zero allocations in the audio callback, block-size invariance, NaN robustness, de-essing
     behaviour;
-  - plug-in integration, presets, and hosting of the built VST3 through JUCE's VST3 host.
+  - S Leveler and De-Whistle: the level asked for, one gain per sibilant, a sliding whistle removed,
+    vowels left bit-identical, silent switching, no change of latency, every parameter at random while
+    playing;
+  - plug-in integration, sessions of earlier versions, presets, every page of the editor, and hosting of
+    the built VST3 through JUCE's VST3 host.
+- **Bit-exact comparison with the previous release** (`regression_check.py`): 903 cases.
 - **Python research harness** (`Research/Python`) driving the production DSP through
   `zygote_render`: phone labels for real speech, labelled synthetic corpus, classifier fit, effect per
   phone on unseen voices, equal-work benchmark, preset calibration. The recordings are not included:
@@ -237,7 +298,10 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
 .venv\Scripts\python.exe Research\Python\fit_classifier.py          # trains ZSCE, writes ClassifierModel.h
 .venv\Scripts\python.exe Research\Python\validate_real_speech.py    # effect per phone, against v0.1.0
 .venv\Scripts\python.exe Research\Python\benchmark_processing.py    # equal-work benchmark + lookahead
-.venv\Scripts\python.exe Presets\Authoring\factory_presets.py       # calibrates and verifies the presets
+.venv\Scripts\python.exe Research\Python\validate_leveler.py        # S Leveler and De-Whistle on unseen voices
+.venv\Scripts\python.exe Research\Python\regression_check.py        # bit-exact against the previous release
+.venv\Scripts\python.exe Presets\Authoring\factory_presets.py       # calibrates and verifies the 200 presets
+.venv\Scripts\python.exe Presets\Authoring\leveler_presets.py       # the 12 presets of the new stages
 ```
 
 ## Documentation (Italian)
@@ -250,6 +314,7 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
   - [full research report](<docs/research/reports/Sibilanti concorrenti scienza e fonici.md>).
 - Architecture and mathematics:
   - [ZYDA architecture](docs/architecture/zyda_architecture.md);
+  - [S Leveler](docs/architecture/sibilance_leveler.md) and [De-Whistle](docs/architecture/whistle_suppressor.md);
   - [lookahead engine](docs/architecture/lookahead_engine.md);
   - [consonant preservation](docs/architecture/consonant_preservation.md);
   - [DSP formulation](docs/mathematics/dsp_formulation.md).
@@ -268,6 +333,10 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
 - **Real material:** the real speech is read English from one microphone, with automatic phone labels;
   other microphones, compression and noise are simulated on it. Sung consonants are still synthetic.
 - **Affricates:** /ch/ and /j/ are the hardest sounds, 63 % of them are detected.
+- **S Leveler:** needs to hear a vowel before it can compare anything; a raised S brings up the noise
+  under it; for the first three S it assumes an average voice.
+- **De-Whistle:** needs about 10 ms of S to see a whistle, so it works best with 10 ms of lookahead (15 %
+  of the long S still whistle; 29 % with no lookahead). It looks between 2.5 and 12 kHz.
 - **Not yet done:** listening tests, DAW tests, pluginval, and comparison with commercial
   de-essers. Presets are verified by measurement, not by listening.
 - **Lookahead:** without it, the first milliseconds of a sibilant pass, because the detector needs

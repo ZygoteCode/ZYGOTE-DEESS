@@ -1,0 +1,23 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "S Leveler Natural",
+  "category": "S Leveler",
+  "description": "Evens the S and keeps a third of the natural difference between loud and soft ones. S Level -11 dB, Evenness 65 %, Lift Soft S 2 dB. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "Any voice, spoken or sung, that has to keep its own way of speaking",
+  "intendedResult": "Evens the S and keeps a third of the natural difference between loud and soft ones. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 7.0 dB, the median S of the voices lies between -12.6 and -10.4 dB re the voice, and 41 % of the long S whistle instead of 41 %.",
+  "limitations": "The loudest S stay a little louder than the others, on purpose; S Leveler Even removes more of the difference. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -2.7 dB, /f th/ -0.1 dB, /t/ -0.2 dB, vowels above 2 kHz -0.1 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "leveler": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "levelerTarget": -11.0,
+    "levelerEvenness": 65.0,
+    "levelerLift": 2.0
+  }
+}

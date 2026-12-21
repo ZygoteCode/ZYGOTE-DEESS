@@ -18,9 +18,10 @@ public:
         write = 0;
     }
 
-    void reset() noexcept
+    /** `value`: what read() returns until real samples get there. */
+    void reset (double value = 0.0) noexcept
     {
-        std::fill (buffer.begin(), buffer.end(), 0.0);
+        std::fill (buffer.begin(), buffer.end(), value);
         write = 0;
     }
 

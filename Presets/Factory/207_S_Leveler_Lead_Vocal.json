@@ -1,0 +1,25 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "S Leveler Lead Vocal",
+  "category": "S Leveler",
+  "description": "Evens the S of a sung lead, keeps a little of their difference and takes the edge off whistles. S Level -12 dB, Evenness 80 %, Lift Soft S 2 dB; De-Whistle 60 %. Mode Singing, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "Sung lead vocal, before or after the compressor",
+  "intendedResult": "Evens the S of a sung lead, keeps a little of their difference and takes the edge off whistles. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 6.3 dB, the median S of the voices lies between -13.3 and -11.3 dB re the voice, and 18 % of the long S whistle instead of 41 %.",
+  "limitations": "The real singing available for the measurements contains vowels only, so the figures come from speech. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -3.8 dB, /f th/ -0.1 dB, /t/ -0.3 dB, vowels above 2 kHz -0.1 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "leveler": true,
+    "mode": "Singing",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "levelerTarget": -12.0,
+    "levelerEvenness": 80.0,
+    "levelerLift": 2.0,
+    "whistle": true,
+    "whistleAmount": 60.0
+  }
+}

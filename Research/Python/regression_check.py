@@ -2,11 +2,13 @@
 
 Renders the same material with the reference renderer (built from the tag, kept in
 build/baseline_v<version>/) and with the current one, and compares every output sample, the latency
-and every telemetry column the two have in common. No tolerance: one different bit is a failure.
+and every telemetry column of the reference. No tolerance: one different bit is a failure.
 
   presets    all the factory presets of the reference version, on a real voice made stereo
   modes      10 modes x 5 performance modes x minimum / linear phase x 2 lookaheads
-  controls   every stereo mode, listening tool, sidechain source, processing, extreme values
+  controls   every stereo mode, listening tool, sidechain source, processing, profile
+  extremes   every continuous control of the reference version at both ends, every other one at each value
+  random     every control of the reference version at random, together
   rates      44.1, 88.2, 96, 176.4 and 192 kHz, mono and stereo, block sizes 1 to 4096
   learning   LEARN PROFILE during playback
 
@@ -22,6 +24,7 @@ import os
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import argparse  # noqa: E402
+import hashlib  # noqa: E402
 import itertools  # noqa: E402
 import json  # noqa: E402
 import subprocess  # noqa: E402
@@ -57,8 +60,17 @@ def material(kind, fs=FS, seconds=5.0):
     return np.stack([a[:n], 0.6 * a[:n] + 0.4 * b[:n]]) if kind == "stereo" else b[:n]
 
 
+def digest(v):
+    return hashlib.sha256(np.ascontiguousarray(v).tobytes()).hexdigest()
+
+
+def fingerprint(r):
+    return dict(audio=digest(r.raw), shape=list(r.raw.shape), latency=r.latency, telemetry={c: digest(r.telemetry[:, k]) for k, c in enumerate(r.columns)})
+
+
 def compare(args):
-    name, job, reference, extra = args
+    """Renders a case with both programs. The reference never changes, so its fingerprints are kept."""
+    name, job, reference, reference_id, extra, known = args
     fs, kind = job.get("fs", FS), job.get("kind", "stereo")
     x = material(kind, fs, job.get("seconds", 5.0))
     sc = material("other", fs) if job.get("sidechain") else None
@@ -66,24 +78,26 @@ def compare(args):
         n = min(x.shape[-1], sc.shape[-1])
         x, sc = x[..., :n], sc[:n]
     common = dict(sidechain=sc, block=job.get("block", 256), learn=job.get("learn", 0.0), decimation=int(fs / 1000))
-    old = render(x, fs, job["set"], program=Path(reference), **common)
-    new = render(x, fs, {**job["set"], **extra}, **common)
-    same_audio = old.raw.shape == new.raw.shape and np.array_equal(old.raw, new.raw)
-    shared = [c for c in old.columns if c in new.columns]
-    same_tel = len(shared) == len(old.columns) and all(
-        np.array_equal(old.telemetry[:, old.columns.index(c)], new.telemetry[:, new.columns.index(c)], equal_nan=True) for c in shared)
-    worst = 0.0 if same_audio or old.raw.shape != new.raw.shape else float(np.max(np.abs(old.raw - new.raw)))
-    return name, same_audio, same_tel, old.latency == new.latency, worst
+    key = hashlib.sha256((reference_id + digest(x) + ("" if sc is None else digest(sc)) + json.dumps([job, fs], sort_keys=True)).encode()).hexdigest()
+    old = known.get(key) or fingerprint(render(x, fs, job["set"], program=Path(reference), **common))
+    result = render(x, fs, {**job["set"], **extra}, **common)
+    new = fingerprint(result)
+    same_audio = old["shape"] == new["shape"] and old["audio"] == new["audio"]
+    same_tel = all(new["telemetry"].get(c) == d for c, d in old["telemetry"].items())
+    worst = 0.0
+    if not same_audio and old["shape"] == new["shape"]:
+        worst = float(np.max(np.abs(render(x, fs, job["set"], program=Path(reference), **common).raw - result.raw)))
+    return name, same_audio, same_tel, old["latency"] == new["latency"], worst, key, old
 
 
-def parameter_index():
+def parameter_index(program=None):
     path = ROOT / "build" / "regression_params.json"
-    subprocess.run([str(exe()), "--list-params", str(path)], check=True)
+    subprocess.run([str(program or exe()), "--list-params", str(path)], check=True)
     return {s["id"]: s for s in json.loads(path.read_text())}
 
 
-def jobs(reference_tag):
-    spec = parameter_index()
+def jobs(reference_tag, reference):
+    spec = parameter_index(reference)
 
     def value(pid, v):
         s = spec[pid]
@@ -113,8 +127,27 @@ def jobs(reference_tag):
     for fs in (44100.0, 88200.0, 96000.0, 176400.0, 192000.0):
         out += [(f"{fs / 1000:g} kHz {kind} performance {perf}", dict(set=dict(base, performance=perf, mode=5), fs=fs, kind=kind)) for kind in ("mono", "stereo") for perf in (0, 2, 3, 4)]
     out += [(f"block {b} performance {perf}", dict(set=dict(base, performance=perf), block=b)) for b in (1, 63, 1024, 4096) for perf in (0, 2, 4)]
+    for (pid, s), perf in itertools.product(spec.items(), (2, 3)):
+        if pid not in ("mode", "performance", "listen"):   # covered above
+            values = (s["min"], s["max"]) if s["kind"] == "float" else [v for v in range(int(s["max"]) + 1) if v != s["default"]]
+            out += [(f"extreme {pid}={v} performance {perf}", dict(set=dict(base, performance=perf, mode=5, **{pid: v}), seconds=2.5)) for v in values]
+    rng = np.random.default_rng(2)
+    for i in range(60):
+        q = {pid: float(rng.uniform(s["min"], s["max"]) if s["kind"] == "float" else rng.integers(int(s["min"]), int(s["max"]) + 1)) for pid, s in spec.items()}
+        out.append((f"random {i}", dict(set=q, seconds=3.0)))
     out += [(f"learn performance {perf}", dict(set=dict(base, performance=perf), learn=2.0, seconds=6.0)) for perf in (0, 2, 4)]
     return out
+
+
+KNOWN = {}
+
+
+def start_worker(known):
+    KNOWN.update(known)
+
+
+def compare_known(args):
+    return compare((*args, KNOWN))
 
 
 def main():
@@ -126,17 +159,23 @@ def main():
     a = ap.parse_args()
     reference = ROOT / "build" / f"baseline_v{a.reference}" / "zygote_render.exe"
     extra = {k: float(v) for k, v in (s.split("=") for s in a.set)}
-    todo = jobs(f"v{a.reference}")
+    todo = jobs(f"v{a.reference}", reference)
     t0 = time.time()
-    with ProcessPoolExecutor(a.workers) as pool:
-        res = list(pool.map(compare, [(n, j, str(reference), extra) for n, j in todo], chunksize=4))
+    cache = ROOT / "build" / f"regression_cache_v{a.reference}.json"
+    known = json.loads(cache.read_text()) if cache.exists() else {}
+    identity = hashlib.sha256(reference.read_bytes()).hexdigest()
+    with ProcessPoolExecutor(a.workers, initializer=start_worker, initargs=(known,)) as pool:
+        res = list(pool.map(compare_known, [(n, j, str(reference), identity, extra) for n, j in todo], chunksize=4))
+    cache.write_text(json.dumps({r[5]: r[6] for r in res}))
+    res = [r[:5] for r in res]
     bad = [r for r in res if not (r[1] and r[2] and r[3])]
     groups = {}
     for r in res:
-        g = groups.setdefault(r[0].split()[0] if r[0].split()[0] in ("preset", "mode", "block", "learn") else ("rate" if "kHz" in r[0] else "control"), [0, 0])
+        g = groups.setdefault(r[0].split()[0] if r[0].split()[0] in ("preset", "mode", "block", "learn", "extreme", "random") else ("rate" if "kHz" in r[0] else "control"), [0, 0])
         g[0] += 1
         g[1] += r not in bad
-    names = {"preset": "preset di fabbrica", "mode": "modi × prestazioni × fase × lookahead", "control": "controlli, stereo, ascolti, sidechain",
+    names = {"preset": "preset di fabbrica", "mode": "modi × prestazioni × fase × lookahead", "control": "stereo, ascolti, sidechain, topologie, profili",
+             "extreme": "ogni controllo ai due estremi o a ogni valore", "random": "tutti i controlli a caso",
              "rate": "frequenze di campionamento", "block": "dimensione dei blocchi", "learn": "LEARN PROFILE"}
     L = [f"# Nessuna regressione rispetto a v{a.reference}\n",
          f"Stesso materiale elaborato dal renderer di v{a.reference} e da quello attuale, con le funzioni nuove spente. Confronto **bit per bit** di "

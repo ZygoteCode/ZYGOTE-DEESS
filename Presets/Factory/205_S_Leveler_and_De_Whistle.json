@@ -1,0 +1,24 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "S Leveler and De-Whistle",
+  "category": "S Leveler",
+  "description": "Every S at the same level, without its whistle: both stages at full strength. S Level -12 dB, Evenness 100 %, Lift Soft S 3 dB; De-Whistle 100 %. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "intendedSource": "Any voice; the place to start from on the EASY page",
+  "intendedResult": "Every S at the same level, without its whistle: both stages at full strength. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 5.7 dB, the median S of the voices lies between -13.6 and -11.6 dB re the voice, and 15 % of the long S whistle instead of 41 %.",
+  "limitations": "10 ms of latency; for monitoring use S Leveler Live. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -3.9 dB, /f th/ -0.1 dB, /t/ -0.3 dB, vowels above 2 kHz -0.1 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "leveler": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "levelerTarget": -12.0,
+    "levelerEvenness": 100.0,
+    "levelerLift": 3.0,
+    "whistle": true
+  }
+}

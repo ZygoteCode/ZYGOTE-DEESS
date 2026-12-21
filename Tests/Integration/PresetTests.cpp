@@ -67,4 +67,5 @@ TEST_CASE ("Every factory preset loads and processes finite audio", "[presets]")
                     REQUIRE (std::isfinite (buffer.getSample (ch, k)));
         }
     }
+    REQUIRE (optional >= 12); // the presets written for S Leveler and De-Whistle are there
 }
