@@ -44,6 +44,7 @@ SETTINGS = {
     "zero latency": {"performance": 0},
     "high quality": {"performance": 3, "mode": 5},
     "easy": {"leveler": 1, "whistle": 1},
+    "easy, zero latency": {"leveler": 1, "whistle": 1, "performance": 0},
 }
 GROUPS = [("/s z sh/", {"S", "Z", "SH", "ZH"}), ("/ch j/", {"CH", "JH"}), ("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}),
           ("/v dh/", {"V", "DH"}), ("/h/", {"HH"}), ("/tr dr/", {"TR", "DR"}), ("vowels", LX.VOWELS)]

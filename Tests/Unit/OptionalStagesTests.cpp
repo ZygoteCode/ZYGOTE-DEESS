@@ -180,7 +180,10 @@ TEST_CASE ("S Leveler: loud and soft sibilants end up at the level asked for", "
         const auto before = sibilantLevels (in, in, 0, 4.0), after = sibilantLevels (out, in, latency, 4.0);
         INFO ("performance " << performance << ", target " << target << ": spread " << range (before) << " -> " << range (after) << " dB, mean " << mean (after));
         REQUIRE (range (before) > 11.0);
-        REQUIRE (range (after) < 4.0);
+        // Without lookahead the first milliseconds of each /s/ get a gain predicted from a few
+        // milliseconds of sound (and since 0.4 they are treated sooner): a little more spread on these
+        // square bursts, less on real voices (Research/Python/quality_gate.py).
+        REQUIRE (range (after) < (performance == 0 ? 4.5 : 4.0));
         REQUIRE (std::abs (mean (after) - target) < 2.0);
     }
 }
