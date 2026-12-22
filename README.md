@@ -290,7 +290,7 @@ Presets are not verified by listening.
   sibilants 5.5 dB closer to the vowels. After it, the S Leveler puts them back at the level asked for
   (−11.4 dB for −12).
 - **Real reverb** (FabFilter Pro-R 2, 100 % wet): ZYGOTE DEESS on the send lowers the reverb return above
-  4 kHz by 2.6 dB (3.1 with the S Leveler).
+  4 kHz by 2.7 dB (3.1 with the S Leveler).
 - **Real doubles and choirs** (Choral Singing Dataset, one track per singer): almost nothing is reduced away
   from the sibilants (at most 0.02 % of the time), but the detector is cautious, because one singer's S
   falls on another singer's vowel: *Doubled Vocals Balanced* treats 20 % of the sibilant time of a double,
