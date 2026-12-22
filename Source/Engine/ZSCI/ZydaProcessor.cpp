@@ -97,7 +97,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
     {
         l.audioDelay.prepare (maxLook);
         l.preDelay.prepare (maxLook);
-        for (auto* d : { &l.peakDelay, &l.centreSDelay, &l.centreShDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.voicingDelay })
+        for (auto* d : { &l.peakDelay, &l.centreSDelay, &l.centreShDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.voicingDelay, &l.dropDelay })
             d->prepare (maxLook + maxFft);
         l.guardDelay.prepare (maxFft);
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
@@ -154,7 +154,7 @@ void ZydaProcessor::reset() noexcept
     }
     for (auto& l : lanes)
     {
-        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.centreSDelay, &l.centreShDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.voicingDelay, &l.guardDelay })
+        for (auto* d : { &l.audioDelay, &l.preDelay, &l.peakDelay, &l.centreSDelay, &l.centreShDelay, &l.transDelay, &l.presenceDelay, &l.severityDelay, &l.voicingDelay, &l.guardDelay, &l.dropDelay })
             d->reset();
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->reset();
@@ -167,7 +167,7 @@ void ZydaProcessor::reset() noexcept
         l.stftHq.reset();
         l.stftUltra.reset();
         l.demandS = l.demandSh = l.demandStage2 = l.demandBroadband = l.requestS = l.requestSh = 0.0;
-        l.trans = l.presence = l.severity = l.voicing = 0.0;
+        l.trans = l.presence = l.severity = l.voicing = l.hfDrop = 0.0;
         l.peakHz = typicalS;
         l.centreS = l.cutHzS = typicalS;
         l.centreSh = l.cutHzSh = typicalSh;
@@ -542,6 +542,11 @@ void ZydaProcessor::controlStep() noexcept
         {
             r *= 1.0 - 0.5 * ar * lead.probs[kClassVoiced];
         }
+        // Into the vowel: once the audio leaving the plug-in is 10-20 dB below the top of the
+        // sibilant, the release gets up to ten times faster. The attack and the sibilant itself are
+        // not touched; the reduction no longer spills into the vowel that follows.
+        l.hfDrop = std::max (0.0, t.peakLevel() - lead.features.current().hfDb);
+        r *= 1.0 - 0.97 * smoothstep (l.dropDelay.read (c.lookahead), 4.0, 10.0);
         l.releaseScale = r;
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->setReleaseScale (r);
@@ -764,6 +769,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     l.centreShDelay.push (l.centreSh);
     l.transDelay.push (l.trans);
     l.presenceDelay.push (l.presence);
+    l.dropDelay.push (l.hfDrop);
     l.severityDelay.push (l.severity);
     l.voicingDelay.push (l.voicing);
     const double transA = l.transDelay.read (c.lookahead);

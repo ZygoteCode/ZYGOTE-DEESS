@@ -123,6 +123,8 @@ private:
         DelayLine audioDelay, preDelay;
         DelayLine peakDelay, centreSDelay, centreShDelay, transDelay, presenceDelay, severityDelay, voicingDelay;
         DelayLine guardDelay;      // Preserved monitor: guard minus request gain, aligned with the output
+        DelayLine dropDelay;       // how far the high band is below the top of the event (dB)
+        double hfDrop = 0.0;
         GainShaper shapeS, shapeSh, shapeStage2, shapeBroadband, shapeReqS, shapeReqSh;
         DynamicBandCut cutS, cutSh, cutStage2;
         DynamicSplit split;

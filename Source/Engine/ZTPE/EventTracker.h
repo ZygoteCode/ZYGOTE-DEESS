@@ -134,6 +134,8 @@ public:
     /** Spectral peak of the current (or last) event, smoothed over 5 ms. */
     [[nodiscard]] double eventPeakHz() const noexcept { return peakHz; }
     [[nodiscard]] double levelSlope() const noexcept { return slopeDbPerMs; }
+    /** Highest high-band level of the current (or last) event, dB. */
+    [[nodiscard]] double peakLevel() const noexcept { return peakLevelDb; }
     /** True for exactly one control step after an event ended; then summary() describes it. */
     [[nodiscard]] bool justFinished() const noexcept { return finished; }
     [[nodiscard]] const EventSummary& summary() const noexcept { return lastSummary; }
