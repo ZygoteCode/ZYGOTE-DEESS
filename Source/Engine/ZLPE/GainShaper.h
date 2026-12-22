@@ -102,6 +102,10 @@ public:
         }
         if (v < state)
             state = v + aRelease * (state - v);
+        // A release decays for ever: below 1e-6 dB (-138 dB of difference) it is zero, so that the
+        // gain is exactly 1 and the engine stops computing it (reductionToGain).
+        if (v == 0.0 && state < 1.0e-6)
+            state = 0.0;
         return state;
     }
 
