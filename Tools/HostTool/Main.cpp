@@ -4,7 +4,8 @@
 //
 //   zygote_host --list <plugin.vst3> [--type name]
 //   zygote_host <plugin.vst3> <in.wav> <out.wav> [--type name] [--set "Name=0.25"]... [--text "Name=-20 dB"]...
-//               [--block 512] [--info info.json]
+//               [--block 512] [--info info.json] [--load-state f] [--save-state f]
+//   zygote_host --state <plugin.vst3> <out-file> [--type name]     (the plug-in's default state)
 //
 // --type picks one plug-in of a shell (Waves). The output keeps the plug-in's latency, which is
 // written to --info together with the processing time.
@@ -65,6 +66,16 @@ int main (int argc, char** argv)
     auto option = [&args] (const juce::String& name) { const int i = args.indexOf (name); return i >= 0 && i + 1 < args.size() ? args[i + 1] : juce::String(); };
     const juce::String type = option ("--type");
 
+    if (args.size() >= 3 && args[0] == "--state")
+    {
+        juce::String error;
+        auto p = load (args[1], type, 48000.0, 512, error);
+        if (p == nullptr)
+            return fail (error);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        return juce::File (args[2]).replaceWithData (state.getData(), state.getSize()) ? 0 : fail ("cannot write " + args[2]);
+    }
     if (args.size() >= 2 && args[0] == "--list")
     {
         juce::VST3PluginFormat format;
@@ -103,6 +114,13 @@ int main (int argc, char** argv)
         return fail ("no usable bus layout");
     const int pluginChannels = std::max (plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels());
 
+    if (const auto file = option ("--load-state"); file.isNotEmpty())
+    {
+        juce::MemoryBlock state;
+        if (! juce::File (file).loadFileAsData (state))
+            return fail ("cannot read " + file);
+        plugin->setStateInformation (state.getData(), (int) state.getSize());
+    }
     for (int i = 0; i < args.size(); ++i)
     {
         if ((args[i] != "--set" && args[i] != "--text") || i + 1 >= args.size())
@@ -144,6 +162,12 @@ int main (int argc, char** argv)
         busy += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         for (int ch = 0; ch < channels; ++ch)
             output.copyFrom (ch, start, buffer, std::min (ch, pluginChannels - 1), 0, block);
+    }
+    if (const auto file = option ("--save-state"); file.isNotEmpty())
+    {
+        juce::MemoryBlock state;
+        plugin->getStateInformation (state);
+        juce::File (file).replaceWithData (state.getData(), state.getSize());
     }
     plugin->releaseResources();
 

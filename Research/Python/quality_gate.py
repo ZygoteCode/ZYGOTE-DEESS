@@ -109,7 +109,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reference", default="0.3.0")
     ap.add_argument("--quick", action="store_true", help="fewer sentences, for a first look")
+    ap.add_argument("--only", nargs="*", help="only these settings (development); the full gate decides")
     a = ap.parse_args()
+    for name in list(SETTINGS):
+        if a.only and name not in a.only:
+            del SETTINGS[name]
     t0 = time.time()
     ref = ROOT / "build" / f"baseline_v{a.reference}" / "zygote_render.exe"
     progs = [str(ref), str(exe())]
@@ -157,7 +161,7 @@ def main():
             w = np.array([t for v in d.values() for t in v])
             return 100 * float(np.mean(w[:, 0] > np.interp(w[:, 2] - 600, lx, ly) + 3.0))
         add(f"{name}: long sibilants that whistle (%)", (name, "whistle", ""), whistling, -1, 1.0, "{:.1f}")
-    for name in ("default", "easy"):
+    for name in [n for n in ("default", "easy") if n in SETTINGS]:
         add(f"{name}: singing, time treated as sibilant (%)", (name, "singing", "active"), lambda d: 100 * pooled(d), -1, 0.02, "{:.3f}")
         add(f"{name}: singing, time changed by more than 1 dB (%)", (name, "singing", "changed"), lambda d: 100 * pooled(d), -1, 0.02, "{:.3f}")
     L = [f"# Controllo anti-regressione: v{a.reference} contro questa build\n",

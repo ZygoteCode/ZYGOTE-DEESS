@@ -142,7 +142,13 @@ public:
 
     /** Wanted centre and depth of each cut (the lane smooths them). */
     [[nodiscard]] const std::array<Notch, kNotches>& targets() const noexcept { return notches; }
-    [[nodiscard]] double totalDepthDb() const noexcept { return notches[0].depthDb + notches[1].depthDb; }
+    [[nodiscard]] double totalDepthDb() const noexcept
+    {
+        double sum = 0.0;
+        for (const auto& w : notches)
+            sum += w.depthDb;
+        return sum;
+    }
     /** What the cuts take away from the sound above 2 kHz (dB, >= 0); holds after the sound. A whistle
         carries much of the energy of its sibilant: the S Leveler, which measures before the cuts,
         allows for it. */

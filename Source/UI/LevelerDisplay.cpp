@@ -18,7 +18,7 @@ void LevelerDisplay::push (const dsp::ZydaMeters& m, double seconds)
 
     // The deepest cut of the last second and a half: a whistle is too short to be read live.
     whistleAge += seconds;
-    const std::size_t k = m.whistleDb[1] > m.whistleDb[0] ? 1 : 0;
+    const auto k = (std::size_t) (std::max_element (m.whistleDb.begin(), m.whistleDb.end()) - m.whistleDb.begin());
     if (m.whistleDb[k] > 1.0f && (whistleAge > 1.5 || m.whistleDb[k] >= whistleDb))
     {
         whistleDb = m.whistleDb[k];

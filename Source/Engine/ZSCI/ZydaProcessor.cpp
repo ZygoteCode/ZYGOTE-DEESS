@@ -942,7 +942,7 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
         r[kTelAverage8ms + i] = (float) f.average8ms[(std::size_t) i];
         r[kTelAverage30ms + i] = (float) f.average30ms[(std::size_t) i];
     }
-    const auto& deeper = l.notchNow[1].depthDb > l.notchNow[0].depthDb ? l.notchNow[1] : l.notchNow[0];
+    const auto& deeper = *std::max_element (l.notchNow.begin(), l.notchNow.end(), [] (const auto& a, const auto& b) { return a.depthDb < b.depthDb; });
     r[kTelLevelerGain] = (float) l.grLevel;
     r[kTelLevelerLevel] = (float) a.leveler.levelDb();
     r[kTelLevelerVoice] = (float) powerToDb (a.leveler.voicePowerMean());
