@@ -5,10 +5,10 @@
   "category": "Sibilant Singing",
   "description": "Keeps sung vowels and vibrato untouched for a sung vocal with prominent sibilants. Mode Singing, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "A sung vocal with prominent sibilants",
-  "intendedResult": "Keeps sung vowels and vibrato untouched: 4.3 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 5.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Keeps sung vowels and vibrato untouched: 4.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 5.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Spoken passages are treated more gently than by the speech categories. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -30.9 dB re voice. Measured on real voices not used for calibration: sibilants -4.3 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -29.7 dB re voice. Measured on real voices not used for calibration: sibilants -4.3 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -24,6 +24,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
     "vocalBrightness": 75.0,
-    "threshold": -30.9
+    "threshold": -29.7
   }
 }

@@ -5,10 +5,10 @@
   "category": "Film Voice",
   "description": "Linear-phase processing for post-production for voice for film post-production. Mode Natural Vocal, High Quality engine, lookahead 10 ms, range 8 dB.",
   "intendedSource": "Voice for film post-production",
-  "intendedResult": "Linear-phase processing for post-production: 4.4 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Linear-phase processing for post-production: 4.5 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "The High Quality engine adds latency. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -15.5 dB re voice. Measured on real voices not used for calibration: sibilants -4.9 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 736 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -13.6 dB re voice. Measured on real voices not used for calibration: sibilants -5.1 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 736 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -23,6 +23,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
     "phase": "Linear",
-    "threshold": -15.5
+    "threshold": -13.6
   }
 }

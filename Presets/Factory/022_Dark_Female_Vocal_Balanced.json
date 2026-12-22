@@ -5,10 +5,10 @@
   "category": "Dark Female Vocal",
   "description": "Clear, natural control of the sibilants for a dark female vocal with lower-than-usual sibilants. Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "A dark female vocal with lower-than-usual sibilants",
-  "intendedResult": "Clear, natural control of the sibilants: 3.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Clear, natural control of the sibilants: 3.5 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Bright female voices are under-treated. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -28.3 dB re voice. Measured on real voices not used for calibration: sibilants -3.3 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -28.1 dB re voice. Measured on real voices not used for calibration: sibilants -3.4 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -25,6 +25,6 @@
     "naturalSibilance": -14.0,
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
-    "threshold": -28.3
+    "threshold": -28.1
   }
 }

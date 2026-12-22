@@ -7,7 +7,7 @@
   "intendedSource": "Broadcast speech through a compressed chain",
   "intendedResult": "Clear, natural control of the sibilants: 4.5 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Long reverberant rooms are not addressed. Calibrated and verified by measurement, not by listening.",
-  "intensity": "Moderate",
+  "intensity": "Strong",
   "notes": "Threshold calibrated to -15.0 dB re voice. Measured on real voices not used for calibration: sibilants -3.5 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.0 dB; latency 96 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",

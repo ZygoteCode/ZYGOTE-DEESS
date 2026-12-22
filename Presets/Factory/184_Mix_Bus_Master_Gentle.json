@@ -5,10 +5,10 @@
   "category": "Mix Bus",
   "description": "The lightest touch on a full mix for a full mix or vocal bus (cymbals and other high content present). Mode Split-Band, Balanced engine, lookahead 5 ms, range 4 dB.",
   "intendedSource": "A full mix or vocal bus (cymbals and other high content present)",
-  "intendedResult": "The lightest touch on a full mix: 2.0 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 2.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "The lightest touch on a full mix: 2.1 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 2.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Cymbals and hi-hats can trigger it; keep it gentle. Calibrated and verified by measurement, not by listening.",
   "intensity": "Gentle",
-  "notes": "Threshold calibrated to -10.0 dB re voice. Measured on real voices not used for calibration: sibilants -1.7 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -10.0 dB re voice. Measured on real voices not used for calibration: sibilants -1.7 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {

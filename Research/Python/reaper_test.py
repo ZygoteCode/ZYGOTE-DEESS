@@ -156,9 +156,26 @@ user32.SetThreadDesktop.argtypes = user32.CloseDesktop.argtypes = [wintypes.HAND
 ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.EnumDesktopWindows.argtypes = [wintypes.HANDLE, ENUM, wintypes.LPARAM]
 user32.EnumChildWindows.argtypes = [wintypes.HWND, ENUM, wintypes.LPARAM]
+user32.EnumWindows.argtypes = [ENUM, wintypes.LPARAM]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+def on_screen(pid):
+    """True if the process has a visible window on the desktop of the person at the computer. It never should."""
+    found = []
+
+    def each(h, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(h):
+            found.append(h)
+        return True
+    user32.EnumWindows(ENUM(each), 0)
+    return bool(found)
 
 
 def answer_dialogs(desk, stop, seen):
@@ -205,10 +222,17 @@ def run_reaper(reaper, body, values, job_dir, timeout=240):
     seen, stop = [], threading.Event()
     watcher = threading.Thread(target=answer_dialogs, args=(desk, stop, seen), daemon=True)
     watcher.start()
+
+    def close(why):
+        subprocess.run(["taskkill", "/PID", str(pi.pid), "/T", "/F"], capture_output=True)  # this REAPER and its scanners
+        raise RuntimeError(f"{why}; it asked: {seen}")
     try:
-        if kernel32.WaitForSingleObject(pi.process, int(timeout * 1000)) != 0:
-            subprocess.run(["taskkill", "/PID", str(pi.pid), "/T", "/F"], capture_output=True)  # this REAPER and its scanners
-            raise RuntimeError(f"REAPER did not finish in {timeout} s; it asked: {seen}")
+        end = time.time() + timeout
+        while kernel32.WaitForSingleObject(pi.process, 250) != 0:
+            if on_screen(pi.pid):
+                close("REAPER showed a window on the visible desktop: stopped")
+            if time.time() > end:
+                close(f"REAPER did not finish in {timeout} s")
     finally:
         stop.set()
         watcher.join(5)

@@ -5,10 +5,10 @@
   "category": "Dynamic Microphone Recordings",
   "description": "For broadcast dynamics with rolled-off top for recordings on dynamic microphones (top end rolled off). Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "Recordings on dynamic microphones (top end rolled off)",
-  "intendedResult": "For broadcast dynamics with rolled-off top: 3.4 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 3.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "For broadcast dynamics with rolled-off top: 3.5 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 3.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Condenser recordings need more. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -13.5 dB re voice. Measured on real voices not used for calibration: sibilants -2.9 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -13.0 dB re voice. Measured on real voices not used for calibration: sibilants -3.0 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -24,6 +24,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
     "focus": -20.0,
-    "threshold": -13.5
+    "threshold": -13.0
   }
 }

@@ -5,10 +5,10 @@
   "category": "Bright Male Vocal",
   "description": "Clear, natural control of the sibilants for a bright male vocal (condenser, presence boost) whose sibilants sit high. Mode Intelligent Hybrid, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "A bright male vocal (condenser, presence boost) whose sibilants sit high",
-  "intendedResult": "Clear, natural control of the sibilants: 4.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Clear, natural control of the sibilants: 4.5 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "On dark voices it reacts late. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -22.6 dB re voice. Measured on real voices not used for calibration: sibilants -4.7 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -21.5 dB re voice. Measured on real voices not used for calibration: sibilants -4.7 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -24,6 +24,6 @@
     "naturalSibilance": -14.0,
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
-    "threshold": -22.6
+    "threshold": -21.5
   }
 }

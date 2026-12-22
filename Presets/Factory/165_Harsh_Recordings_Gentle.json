@@ -5,10 +5,10 @@
   "category": "Harsh Recordings",
   "description": "A light touch that only softens the sharpest sibilants for harsh-sounding recordings with piercing sibilance. Mode Aggressive Repair, Balanced engine, lookahead 5 ms, range 5 dB.",
   "intendedSource": "Harsh-sounding recordings with piercing sibilance",
-  "intendedResult": "A light touch that only softens the sharpest sibilants: 2.4 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 2.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "A light touch that only softens the sharpest sibilants: 2.5 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 2.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "The deepest settings can lisp; listen to the Preserved signal. Calibrated and verified by measurement, not by listening.",
   "intensity": "Gentle",
-  "notes": "Threshold calibrated to +6.3 dB re voice. Measured on real voices not used for calibration: sibilants -2.7 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to +6.5 dB re voice. Measured on real voices not used for calibration: sibilants -2.8 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -22,6 +22,6 @@
     "naturalSibilance": -11.0,
     "adaptiveReduction": 55.0,
     "characterPreservation": 65.0,
-    "threshold": 6.3
+    "threshold": 6.5
   }
 }

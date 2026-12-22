@@ -8,7 +8,7 @@
   "intendedResult": "Wider control for noisy, distorted sibilance: 6.9 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Noisy screams blur the line between sibilance and distortion; expect some top-end loss. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -16.3 dB re voice. Measured on real voices not used for calibration: sibilants -6.4 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -15.2 dB re voice. Measured on real voices not used for calibration: sibilants -6.4 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -23,6 +23,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
     "selectivity": 25.0,
-    "threshold": -16.3
+    "threshold": -15.2
   }
 }

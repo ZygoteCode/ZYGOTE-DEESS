@@ -645,7 +645,8 @@ alta. Alla fine le mediane diventano il profilo Custom (con i valori tipici corr
 diffusori specchiati, uno mono per il centro, nessuno per l'LFE, che riceve solo il ritardo. Mono e stereo sono un gruppo
 solo; il massimo è 9.1.6. I meter seguono il gruppo con la sibilante più forte. Un motore che ha avuto solo silenzio
 digitale per la sua latenza più un secondo, o che non ha ancora ricevuto il primo suono, non lavora
-([decisione 0016](../decisions/0016-surround-and-silence.md)).
+([decisione 0016](../decisions/0016-surround-and-silence.md)). Un blocco più grande di quello annunciato dall'host si
+elabora in parti di quella misura, senza allocare.
 
 `EditHistory` tiene annulla/ripeti e i due slot A/B come stati completi dei parametri: un gesto su una manopola, un preset o
 un cambio di slot è un passo. I due slot si salvano con la sessione.

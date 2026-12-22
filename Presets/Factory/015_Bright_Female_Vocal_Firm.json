@@ -5,10 +5,10 @@
   "category": "Bright Female Vocal",
   "description": "Firm control for prominent sibilance for a bright female vocal with sibilants around 7-10 kHz. Mode Intelligent Hybrid, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "A bright female vocal with sibilants around 7-10 kHz",
-  "intendedResult": "Firm control for prominent sibilance: 6.7 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Firm control for prominent sibilance: 6.9 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "On dark or male voices it reacts late. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -31.5 dB re voice. Measured on real voices not used for calibration: sibilants -7.3 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -35.5 dB re voice. Measured on real voices not used for calibration: sibilants -7.4 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -24,6 +24,6 @@
     "naturalSibilance": -20.0,
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
-    "threshold": -31.5
+    "threshold": -35.5
   }
 }

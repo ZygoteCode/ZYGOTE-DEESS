@@ -5,10 +5,10 @@
   "category": "Natural Female Vocal",
   "description": "Firm control for prominent sibilance for an unprocessed female lead vocal with ordinary sibilance. Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "An unprocessed female lead vocal with ordinary sibilance",
-  "intendedResult": "Firm control for prominent sibilance: 5.6 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Firm control for prominent sibilance: 5.7 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Female sibilants sit higher; very bright voices need Bright Female Vocal. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -31.4 dB re voice. Measured on real voices not used for calibration: sibilants -5.3 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -31.2 dB re voice. Measured on real voices not used for calibration: sibilants -5.4 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -23,6 +23,6 @@
     "naturalSibilance": -20.0,
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
-    "threshold": -31.4
+    "threshold": -31.2
   }
 }

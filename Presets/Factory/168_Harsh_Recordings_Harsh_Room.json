@@ -5,10 +5,10 @@
   "category": "Harsh Recordings",
   "description": "For harsh rooms and harsh microphones for harsh-sounding recordings with piercing sibilance. Mode Aggressive Repair, Balanced engine, lookahead 5 ms, range 16 dB.",
   "intendedSource": "Harsh-sounding recordings with piercing sibilance",
-  "intendedResult": "For harsh rooms and harsh microphones: 8.9 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 9.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "For harsh rooms and harsh microphones: 9.0 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 9.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "The deepest settings can lisp; listen to the Preserved signal. Calibrated and verified by measurement, not by listening.",
   "intensity": "Very strong",
-  "notes": "Threshold calibrated to -24.0 dB re voice. Measured on real voices not used for calibration: sibilants -10.2 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -24.0 dB re voice. Measured on real voices not used for calibration: sibilants -10.4 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {

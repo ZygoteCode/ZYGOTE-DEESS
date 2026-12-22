@@ -5,10 +5,10 @@
   "category": "Compressed Vocals",
   "description": "After a compressor that has raised the sibilants for vocals after heavy compression (sibilance brought up). Mode Intelligent Hybrid, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "Vocals after heavy compression (sibilance brought up)",
-  "intendedResult": "After a compressor that has raised the sibilants: 6.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 6.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "After a compressor that has raised the sibilants: 6.5 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 6.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "It does not undo the compressor; place it after the compressor. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -23.7 dB re voice. Measured on real voices not used for calibration: sibilants -6.5 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.3 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -21.3 dB re voice. Measured on real voices not used for calibration: sibilants -6.6 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.3 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -23,6 +23,6 @@
     "adaptiveReduction": 40.0,
     "characterPreservation": 50.0,
     "stage2": true,
-    "threshold": -23.7
+    "threshold": -21.3
   }
 }

@@ -253,6 +253,15 @@ desktop di Windows separato che non si vede mai, e lo script risponde alle sue d
 **CPU.** Una voce mono su traccia stereo si analizzava due volte: ora una ([0017](decisions/0017-twin-channels.md)). Tutte le
 ottimizzazioni sono identiche al bit.
 
+**Rilettura prima della build.** Un blocco più grande di quello annunciato dall'host usciva non elaborato e senza ritardo: ora
+si divide in parti, sempre senza allocare. Un host con un bypass suo fermava i motori, che al ritorno avrebbero emesso l'audio
+rimasto nelle linee di ritardo (300 ms con Listen Ahead): ora quel bypass segue la stessa strada di BYPASS. Nei formati di oggi
+l'host passa sempre dal parametro, quindi nessuno l'ha mai sentito.
+
+**Taratura dei preset.** La prima corsa si è fermata dopo 15 minuti: un renderer terminato senza messaggio, con la memoria
+della macchina quasi esaurita da altre compilazioni. Ora l'errore riporta il codice di uscita e la taratura riprende da dove
+era arrivata.
+
 **Cosa non è entrato, e perché.**
 - *Oversampling:* l'aliasing del guadagno sta a −90 dB ([0015](decisions/0015-no-oversampling.md)).
 - *Prove nette più permissive all'attacco:* /t/ peggiori per un guadagno minimo.

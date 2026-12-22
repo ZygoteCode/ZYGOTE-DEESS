@@ -5,10 +5,10 @@
   "category": "Audiobook",
   "description": "Clear, natural control of the sibilants for long-form narration. Mode Broadcast, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "Long-form narration",
-  "intendedResult": "Clear, natural control of the sibilants: 3.3 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Clear, natural control of the sibilants: 3.6 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Character voices with unusual timbre may need adjusting. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -28.7 dB re voice. Measured on real voices not used for calibration: sibilants -4.0 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -34.9 dB re voice. Measured on real voices not used for calibration: sibilants -4.2 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -22,6 +22,6 @@
     "intelligibilityGuard": 60.0,
     "naturalSibilance": -14.0,
     "characterPreservation": 50.0,
-    "threshold": -28.7
+    "threshold": -34.9
   }
 }

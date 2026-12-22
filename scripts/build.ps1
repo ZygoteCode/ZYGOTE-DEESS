@@ -7,6 +7,7 @@
     .\scripts\build.ps1 -Config Debug
     .\scripts\build.ps1 -Target zygote_tests -NoTests
     .\scripts\build.ps1 -NoPlugin            # DSP library, tools and DSP tests only
+    .\scripts\build.ps1 -Jobs 4              # fewer compilers at once, on a machine in use
 #>
 param(
     [ValidateSet('Debug', 'Release', 'RelWithDebInfo')]
@@ -17,6 +18,7 @@ param(
     [switch] $Fresh,
     [switch] $NoPlugin,
     [string] $BuildDir = '',
+    [int] $Jobs = 0,
     [string[]] $Define = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -53,14 +55,15 @@ foreach ($d in $Define) { $configureArgs += "-D$d" }
 & $cmake @configureArgs
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 
-$buildArgs = @('--build', $build, '--parallel')
+$buildArgs = @('--build', $build, '--parallel') + $(if ($Jobs -gt 0) { @("$Jobs") } else { @() })
 if ($Target) { $buildArgs += @('--target') + $Target }
 & $cmake @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 if (-not $NoTests) {
     # Every test case is a process of its own and shares nothing with the others: half the cores run them.
-    & $ctest --test-dir $build --output-on-failure --timeout 600 --parallel ([Math]::Max(2, [int]([Environment]::ProcessorCount / 2)))
+    $testJobs = if ($Jobs -gt 0) { $Jobs } else { [Math]::Max(2, [int]([Environment]::ProcessorCount / 2)) }
+    & $ctest --test-dir $build --output-on-failure --timeout 600 --parallel $testJobs
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 Write-Host "Build OK: $build"
