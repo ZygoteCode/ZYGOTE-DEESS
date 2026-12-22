@@ -110,6 +110,16 @@ double lookaheadMilliseconds (LookaheadChoice choice, double customMs) noexcept
     return 0.0;
 }
 
+double levelerLookaheadMilliseconds (LevelerLookahead l) noexcept
+{
+    switch (l)
+    {
+        case LevelerLookahead::Off: return 0.0;
+        case LevelerLookahead::Ms300: return 300.0;
+    }
+    return 0.0;
+}
+
 double maxLookaheadMilliseconds (PerformanceMode mode) noexcept
 {
     switch (mode)

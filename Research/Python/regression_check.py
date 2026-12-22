@@ -70,7 +70,7 @@ def fingerprint(r):
 
 def compare(args):
     """Renders a case with both programs. The reference never changes, so its fingerprints are kept."""
-    name, job, reference, reference_id, extra, known = args
+    name, job, reference, reference_id, extra, both, known = args
     fs, kind = job.get("fs", FS), job.get("kind", "stereo")
     x = material(kind, fs, job.get("seconds", 5.0))
     sc = material("other", fs) if job.get("sidechain") else None
@@ -78,15 +78,16 @@ def compare(args):
         n = min(x.shape[-1], sc.shape[-1])
         x, sc = x[..., :n], sc[:n]
     common = dict(sidechain=sc, block=job.get("block", 256), learn=job.get("learn", 0.0), decimation=int(fs / 1000))
-    key = hashlib.sha256((reference_id + digest(x) + ("" if sc is None else digest(sc)) + json.dumps([job, fs], sort_keys=True)).encode()).hexdigest()
-    old = known.get(key) or fingerprint(render(x, fs, job["set"], program=Path(reference), **common))
+    ref_set = {**job["set"], **extra} if both else job["set"]
+    key = hashlib.sha256((reference_id + digest(x) + ("" if sc is None else digest(sc)) + json.dumps([job, fs, ref_set], sort_keys=True)).encode()).hexdigest()
+    old = known.get(key) or fingerprint(render(x, fs, ref_set, program=Path(reference), **common))
     result = render(x, fs, {**job["set"], **extra}, **common)
     new = fingerprint(result)
     same_audio = old["shape"] == new["shape"] and old["audio"] == new["audio"]
     same_tel = all(new["telemetry"].get(c) == d for c, d in old["telemetry"].items())
     worst = 0.0
     if not same_audio and old["shape"] == new["shape"]:
-        worst = float(np.max(np.abs(render(x, fs, job["set"], program=Path(reference), **common).raw - result.raw)))
+        worst = float(np.max(np.abs(render(x, fs, ref_set, program=Path(reference), **common).raw - result.raw)))
     return name, same_audio, same_tel, old["latency"] == new["latency"], worst, key, old
 
 
@@ -156,16 +157,18 @@ def main():
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--no-report", action="store_true")
+    ap.add_argument("--set-both", action="store_true", help="apply --set to the reference too (both know the control)")
+    ap.add_argument("--presets-tag", help="git tag whose factory presets to use (default: v<reference>), for a reference without a tag")
     a = ap.parse_args()
     reference = ROOT / "build" / f"baseline_v{a.reference}" / "zygote_render.exe"
     extra = {k: float(v) for k, v in (s.split("=") for s in a.set)}
-    todo = jobs(f"v{a.reference}", reference)
+    todo = jobs(a.presets_tag or f"v{a.reference}", reference)
     t0 = time.time()
     cache = ROOT / "build" / f"regression_cache_v{a.reference}.json"
     known = json.loads(cache.read_text()) if cache.exists() else {}
     identity = hashlib.sha256(reference.read_bytes()).hexdigest()
     with ProcessPoolExecutor(a.workers, initializer=start_worker, initargs=(known,)) as pool:
-        res = list(pool.map(compare_known, [(n, j, str(reference), identity, extra) for n, j in todo], chunksize=4))
+        res = list(pool.map(compare_known, [(n, j, str(reference), identity, extra, a.set_both) for n, j in todo], chunksize=4))
     cache.write_text(json.dumps({r[5]: r[6] for r in res}))
     res = [r[:5] for r in res]
     bad = [r for r in res if not (r[1] and r[2] and r[3])]

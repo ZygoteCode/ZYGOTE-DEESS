@@ -34,10 +34,29 @@ bool spectralFor (const ZydaParameters& p) noexcept
     return proc == Processing::Spectral || proc == Processing::Hybrid || p.phase == PhaseMode::Linear;
 }
 
+// Leveler Lookahead: ramps of a sibilant's gain at the output (linear in dB).
+constexpr double kLevelerRampInMs = 1.5, kLevelerRampOutMs = 4.0;
+
+bool levelerLongFor (const ZydaParameters& p) noexcept
+{
+    return p.leveler && p.levelerLookahead != LevelerLookahead::Off;
+}
+
 int lookaheadSamplesFor (const ZydaParameters& p, double fs) noexcept
 {
-    const double ms = std::min (lookaheadMilliseconds (p.lookahead, p.lookaheadCustomMs), maxLookaheadMilliseconds (p.performance));
+    double ms = lookaheadMilliseconds (p.lookahead, p.lookaheadCustomMs);
+    if (levelerLongFor (p)) // the latency is long anyway: De-Whistle gets the lookahead it works best with
+        ms = std::max (ms, 15.0);
+    ms = std::min (ms, maxLookaheadMilliseconds (p.performance));
     return (int) std::lround (std::max (0.0, ms) * 1.0e-3 * fs);
+}
+
+/** Leveler Lookahead: total latency = the chosen value; D = what the lanes do not already take. */
+int levelerDelayFor (const ZydaParameters& p, double fs, int laneLatency) noexcept
+{
+    if (! levelerLongFor (p))
+        return 0;
+    return std::max (0, (int) std::lround (levelerLookaheadMilliseconds (p.levelerLookahead) * 1.0e-3 * fs) - laneLatency);
 }
 
 bool parametersDiffer (const ZydaParameters& a, const ZydaParameters& b) noexcept
@@ -63,13 +82,14 @@ double bandwidthOctaves (double q) noexcept
 int ZydaProcessor::latencyFor (const ZydaParameters& p, double sampleRate) noexcept
 {
     const int look = lookaheadSamplesFor (p, sampleRate);
+    int lane = look;
     if (spectralFor (p))
     {
         const int n = fftSizeFor (p.performance, sampleRate);
         const int shaped = std::max (n / 2, look);
-        return (shaped - n / 2) + n;
+        lane = (shaped - n / 2) + n;
     }
-    return look;
+    return lane + levelerDelayFor (p, sampleRate, lane);
 }
 
 void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannels)
@@ -82,6 +102,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
     const int maxFft = fftSizeFor (PerformanceMode::Ultra, fs);
     const int maxLatency = maxLook + maxFft + 8;
     const int maxHold = (int) std::ceil (0.05 * fs) + 2;
+    const int maxLeveler = (int) std::ceil (levelerLookaheadMilliseconds (LevelerLookahead::Ms300) * 1.0e-3 * fs) + 8;
 
     for (auto& a : analyses)
     {
@@ -90,7 +111,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         a.tracker.prepare (controlRate);
         a.zcfm.prepare (controlRate);
         a.dynamics.prepare (a.features.filterbank());
-        a.detectorDelay.prepare (maxLatency);
+        a.detectorDelay.prepare (maxLatency + maxLeveler);
         a.leveler.prepare (controlRate);
     }
     for (auto& l : lanes)
@@ -102,6 +123,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         l.guardDelay.prepare (maxFft);
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->prepare (fs, maxLook + maxFft, maxHold);
+        l.anticipation.prepare (fs, maxLook + maxFft);
         l.cutS.prepare (fs);
         l.cutSh.prepare (fs);
         l.cutStage2.prepare (fs);
@@ -116,12 +138,16 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         l.whistle.prepare (fs);
         for (auto& f : l.notch)
             f.prepare (fs);
+        l.postAudio.prepare (maxLeveler);
+        l.postProbe.prepare (maxLeveler);
+        l.postGate.prepare (maxLeveler + maxLatency);
+        l.postShelf.prepare (fs);
         for (auto* group : { &l.notchHzDelay, &l.notchDepthDelay })
             for (auto& d : *group)
                 d.prepare (maxLook + maxFft);
     }
     for (auto& d : dryDelay)
-        d.prepare (maxLatency);
+        d.prepare (maxLatency + maxLeveler);
 
     aCoherence = onePoleCoefficient (0.03, fs);
     aCentre = onePoleCoefficient (0.005, 1.0 / analyses[0].features.controlPeriodSeconds());
@@ -158,6 +184,7 @@ void ZydaProcessor::reset() noexcept
             d->reset();
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->reset();
+        l.anticipation.reset();
         l.cutS.reset();
         l.cutSh.reset();
         l.cutStage2.reset();
@@ -176,7 +203,13 @@ void ZydaProcessor::reset() noexcept
         l.levelShaper.reset();
         l.notchNow = {};
         l.grLevel = 0.0;
+        for (auto* d : { &l.postAudio, &l.postProbe, &l.postGate })
+            d->reset();
+        l.postShelf.reset();
+        l.postShelfHz = l.postGain = 0.0;
+        l.burstGate = 1.0;
     }
+    sampleIndex = 0;
     restartOptionalStages (true, true);
     for (auto& d : dryDelay)
         d.reset();
@@ -362,6 +395,14 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     c.whistle = p.whistle;
     c.whistleAmount = clamp01 (p.whistleAmount / 100.0);
     c.whistleDelay = std::max (0, c.lookahead - (int) std::lround (0.010 * fs));
+    c.levelerDelay = levelerDelayFor (p, fs, c.latency);
+    c.levelerLong = c.levelerDelay > 0;
+    c.levelerRampOut = (int) std::lround (kLevelerRampOutMs * 1.0e-3 * fs);
+    for (auto& l : lanes)
+        l.postSmooth = onePoleCoefficient (0.001, fs);
+    for (auto& a : analyses)
+        a.leveler.setTimeline (c.levelerLong, (std::int64_t) c.latency + c.levelerDelay, (int) std::lround (0.003 * fs),
+                               (int) std::lround (0.003 * fs), (int) std::lround (kLevelerRampInMs * 1.0e-3 * fs));
     restartOptionalStages (c.leveler && ! levelerWas, c.whistle && ! whistleWas);
 
     const bool stereo = channels == 2;
@@ -386,6 +427,7 @@ void ZydaProcessor::configureShapers (Lane& l) noexcept
     const Config& c = config;
     for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
         s->configure (c.lookahead, c.rampSamples, c.holdSamples, c.attackS, c.releaseS);
+    l.anticipation.configure (c.lookahead, c.rampSamples);
     // The leveler lets go faster than the threshold stages: its gain does not fade with the level.
     l.levelShaper.configure (c.lookahead, c.rampSamples, c.attackS, 0.3 * c.releaseS);
 }
@@ -495,6 +537,7 @@ void ZydaProcessor::controlStep() noexcept
         case StereoMode::AdaptiveLink: link = clamp01 (c.p.stereoLink / 100.0) * smoothstep (coherence, 0.2, 0.7); break;
         default: link = 0.0; break;
     }
+    currentLink = link;
 
     const double floorDb = -amplitudeToDb (c.floorGain);
     const double ar = clamp01 (c.p.adaptiveRelease / 100.0);
@@ -526,6 +569,7 @@ void ZydaProcessor::controlStep() noexcept
         l.voicing = smoothstep (lead.features.current().periodicity, 0.6, 0.85);
         l.presence = std::max (own.tracker.confidence(), link * other.tracker.confidence());
         l.confidence = l.presence;
+        l.eventActive = lead.tracker.isActive() ? 1.0 : 0.0;
         l.severity = std::max (dm.severity, link * dt.severity);
 
         // Adaptive release: faster into the next vowel, slower inside long sibilants.
@@ -590,6 +634,8 @@ void ZydaProcessor::controlStep() noexcept
             laneLevelerControl (l, own, other, link);
         if (whistleRuns (l))
             laneWhistleControl (l, lanes[(std::size_t) (numLanes > 1 ? 1 - li : li)], lead, link);
+        if (c.levelerLong && c.whistle) // what the cuts take from a sibilant needs no levelling
+            analyses[(std::size_t) std::min (li, numAnalyses - 1)].leveler.addWhistleLoss (l.whistleLoss);
     }
 
     if (learning)
@@ -667,6 +713,7 @@ void ZydaProcessor::levelerControl() noexcept
         Analysis& a = analyses[(std::size_t) ai];
         const bool own = c.p.stereo == StereoMode::DualMono || numAnalyses == 1;
         a.leveler.update (a.features.current(), a.tracker, own ? a.leveler.voicePowerMean() : shared, c.level, a.probs[kClassPlosive]);
+        a.leveler.stepTimeline (sampleIndex, a.shelfHz, c.level);
         if (a.probs[kClassSibilant] > 0.4)
         {
             // The shelf starts below the energy of the sibilant: below the /sh/ region when that one
@@ -714,6 +761,47 @@ double ZydaProcessor::levelerSample (Lane& l, double burstGate) noexcept
     return l.levelShaper.process (l.levelGain, l.levelGate, presence) * burstGate;
 }
 
+/** Leveler Lookahead (0.5.0): the lane output waits D samples more. By then the leveler has heard each
+    sibilant to its end and the segment of that sibilant holds one exact gain, applied here with short
+    ramps; linked channels follow the louder sibilant, a stop burst still passes. */
+double ZydaProcessor::longLevelSample (Lane& l, int laneIndex, double y, double& probe) noexcept
+{
+    const Config& c = config;
+    const int d = c.levelerDelay;
+    l.postAudio.push (y);
+    l.postProbe.push (probe);
+    l.postGate.push (l.burstGate);
+    const double yd = l.postAudio.read (d);
+    probe = l.postProbe.read (d);
+    const double burst = l.postGate.read (d + c.latency - c.lookahead);
+    const std::int64_t q = sampleIndex - c.latency - d; // input sample leaving now
+    const int own = std::min (laneIndex, numAnalyses - 1);
+    double plateau = kFloorDb, hz = l.postShelfHz > 0.0 ? l.postShelfHz : 3000.0;
+    double g = analyses[(std::size_t) own].leveler.gainAt (q, c.levelerRampOut, plateau, hz);
+    if (numAnalyses > 1 && currentLink > 0.0)
+    {
+        double otherPlateau = kFloorDb, otherHz = hz;
+        const double go = analyses[(std::size_t) (1 - own)].leveler.gainAt (q, c.levelerRampOut, otherPlateau, otherHz);
+        if (go != 0.0 && (g == 0.0 || otherPlateau > plateau))
+        {
+            g = (1.0 - currentLink) * g + currentLink * go;
+            hz = otherHz;
+        }
+    }
+    g *= burst;
+    g = g + l.postSmooth * (l.postGain - g);
+    l.postGain = g;
+    l.grLevel = g;
+    if (std::abs (hz - l.postShelfHz) > 1.0)
+    {
+        l.postShelfHz = hz;
+        l.postShelf.setFrequency (std::max (500.0, hz));
+    }
+    if (c.processing == Processing::WideBand)
+        return g == 0.0 ? yd : yd * dbToAmplitude (-g);
+    return l.postShelf.process (yd, g);
+}
+
 /** De-Whistle, lane side. Linked channels share the cuts of the channel that whistles more. */
 void ZydaProcessor::laneWhistleControl (Lane& l, const Lane& otherLane, const Analysis& lead, double link) noexcept
 {
@@ -756,13 +844,15 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     const Config& c = config;
     // Only the shapers the current settings need run (stage 2, broadband and the Preserved monitor
     // are optional); the others hold their state.
-    double grS = l.shapeS.process (l.demandS, l.confidence);
-    double grSh = l.shapeSh.process (l.demandSh, l.confidence);
-    double gr2 = c.dynamics.stage2 ? l.shapeStage2.process (l.demandStage2, l.confidence) : 0.0;
-    double grBb = c.processing == Processing::WideBand ? l.shapeBroadband.process (l.demandBroadband, l.confidence) : 0.0;
+    l.anticipation.process (l.confidence, l.eventActive);
+    const ShaperAnticipation& ahead = l.anticipation;
+    double grS = l.shapeS.process (l.demandS, ahead);
+    double grSh = l.shapeSh.process (l.demandSh, ahead);
+    double gr2 = c.dynamics.stage2 ? l.shapeStage2.process (l.demandStage2, ahead) : 0.0;
+    double grBb = c.processing == Processing::WideBand ? l.shapeBroadband.process (l.demandBroadband, ahead) : 0.0;
     const bool preserved = c.p.listen == ListenMode::Preserved;
-    const double reqS = preserved ? l.shapeReqS.process (l.requestS, l.confidence) : 0.0;
-    const double reqSh = preserved ? l.shapeReqSh.process (l.requestSh, l.confidence) : 0.0;
+    const double reqS = preserved ? l.shapeReqS.process (l.requestS, ahead) : 0.0;
+    const double reqSh = preserved ? l.shapeReqSh.process (l.requestSh, ahead) : 0.0;
 
     l.peakDelay.push (l.peakHz);
     l.centreSDelay.push (l.centreS);
@@ -778,6 +868,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
 
     // Transient protection: a burst aligned with the output passes even under a lookahead ramp.
     const double gate = 1.0 - c.transientGate * clamp01 (transA);
+    l.burstGate = gate;
     grS *= gate;
     grSh *= gate;
     gr2 *= gate;
@@ -788,7 +879,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     l.grBroadband = grBb;
 
     // Optional stages: S Leveler (one signed gain per sibilant) and De-Whistle (narrow cuts).
-    const bool levelling = levelerRuns (l), whistling = whistleRuns (l);
+    const bool levelling = levelerRuns (l) && ! c.levelerLong, whistling = whistleRuns (l);
     l.grLevel = levelling ? levelerSample (l, gate) : 0.0;
     if (whistling)
         whistleSample (l, x);
@@ -963,7 +1054,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
     if (pendingValid && ! switching)
     {
         const ZydaParameters& p = pending;
-        const bool topology = latencyFor (p, fs) != config.latency || spectralFor (p) != config.spectral
+        const bool topology = latencyFor (p, fs) != config.latency + config.levelerDelay || spectralFor (p) != config.spectral
                               || effectiveProcessing (p) != config.processing || p.performance != config.p.performance
                               || p.stereo != config.p.stereo;
         if (topology)
@@ -995,21 +1086,23 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
     refreshLocals();
 
     ZydaMeters m;
-    m.latencySamples = c.latency;
+    m.latencySamples = c.latency + c.levelerDelay;
     double sumIn = 0.0, sumOut = 0.0, sumRemoved = 0.0, peakIn = 0.0, peakOut = 0.0;
     int hiBandFrom = analyses[0].features.filterbank().firstBandAtOrAbove (2000.0);
 
     for (int i = 0; i < numSamples; ++i)
     {
+        ++sampleIndex; // index of the input sample being processed (the leveler timeline counts in them)
         double x[kMaxChannels] { 0.0, 0.0 };
         for (int ch = 0; ch < nc; ++ch)
             x[ch] = sanitise ((double) io[ch][i]);
 
-        double dry[kMaxChannels] { 0.0, 0.0 };
+        double dry[kMaxChannels] { 0.0, 0.0 }, dryLane[kMaxChannels] { 0.0, 0.0 };
         for (int ch = 0; ch < nc; ++ch)
         {
             dryDelay[(std::size_t) ch].push (x[ch]);
-            dry[ch] = dryDelay[(std::size_t) ch].read (c.latency);
+            dryLane[ch] = dryDelay[(std::size_t) ch].read (c.latency);
+            dry[ch] = c.levelerLong ? dryDelay[(std::size_t) ch].read (c.latency + c.levelerDelay) : dryLane[ch];
         }
 
         // Detection inputs.
@@ -1076,7 +1169,10 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         {
             const bool mid = c.p.stereo == StereoMode::MidOnly;
             const double dm = 0.5 * (dry[0] + dry[1]), ds = 0.5 * (dry[0] - dry[1]);
-            const double y = processLane (lanes[0], laneInput[0], mid ? dm : ds, probeA[0], probeB[0]);
+            const double lm = 0.5 * (dryLane[0] + dryLane[1]), ls = 0.5 * (dryLane[0] - dryLane[1]);
+            double y = processLane (lanes[0], laneInput[0], mid ? lm : ls, probeA[0], probeB[0]);
+            if (c.levelerLong)
+                y = longLevelSample (lanes[0], 0, y, probeA[0]);
             const double mm = mid ? y : dm, ss = mid ? ds : y;
             wet[0] = mm + ss;
             wet[1] = mm - ss;
@@ -1085,7 +1181,11 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         else
         {
             for (int ch = 0; ch < nc; ++ch)
-                wet[ch] = processLane (lanes[(std::size_t) ch], laneInput[ch], dry[ch], probeA[ch], probeB[ch]);
+            {
+                wet[ch] = processLane (lanes[(std::size_t) ch], laneInput[ch], dryLane[ch], probeA[ch], probeB[ch]);
+                if (c.levelerLong)
+                    wet[ch] = longLevelSample (lanes[(std::size_t) ch], ch, wet[ch], probeA[ch]);
+            }
         }
 
         // Auto gain (gain-matched A/B): long-term level match of the processed output.
@@ -1120,7 +1220,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 case ListenMode::SibilanceOnly:
                 case ListenMode::Residual: o = probeA[ch]; break;
                 case ListenMode::Detection:
-                    o = analyses[(std::size_t) std::min (ch, numAnalyses - 1)].detectorDelay.read (c.latency);
+                    o = analyses[(std::size_t) std::min (ch, numAnalyses - 1)].detectorDelay.read (c.latency + c.levelerDelay);
                     break;
             }
             out[ch] = o;
@@ -1138,6 +1238,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 {
                     for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
                         s->reset();
+                    l.anticipation.reset();
                     l.stftHq.reset();
                     l.stftUltra.reset();
                     l.levelShaper.reset();

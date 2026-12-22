@@ -21,6 +21,7 @@ target_sources(zygote_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor/PluginEditor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Parameters/ParameterLayout.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/EditHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Meters.cpp"
@@ -60,7 +61,8 @@ juce_add_plugin(ZygoteDeess
     PLUGIN_NAME                 "ZYGOTE DEESS"
     DESCRIPTION                 "Intelligent de-esser"
     VERSION                     "${PROJECT_VERSION}"
-    FORMATS                     VST3 Standalone
+    FORMATS                     VST3 LV2 Standalone
+    LV2URI                      "https://github.com/ZygoteCode/ZYGOTE-DEESS"
     VST3_CATEGORIES             Fx Dynamics
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            FALSE
@@ -72,4 +74,14 @@ juce_add_plugin(ZygoteDeess
 )
 
 target_link_libraries(ZygoteDeess PRIVATE zygote_plugin_shared)
+
+# CLAP (0.5.0): clap-juce-extensions (MIT), fetched into External/ by scripts/fetch_dependencies.ps1.
+if (EXISTS "${ZYGOTE_CLAP_DIR}/CMakeLists.txt")
+    add_subdirectory("${ZYGOTE_CLAP_DIR}" "${CMAKE_BINARY_DIR}/External/clap-juce-extensions" EXCLUDE_FROM_ALL)
+    clap_juce_extensions_plugin(TARGET ZygoteDeess
+        CLAP_ID "com.zygotecode.zygote-deess"
+        CLAP_FEATURES audio-effect de-esser mixing mastering stereo mono)
+else()
+    message(WARNING "clap-juce-extensions not found in ${ZYGOTE_CLAP_DIR}: no CLAP build. Run scripts/fetch_dependencies.ps1.")
+endif()
 set_target_properties(ZygoteDeess PROPERTIES FOLDER "ZYGOTE")

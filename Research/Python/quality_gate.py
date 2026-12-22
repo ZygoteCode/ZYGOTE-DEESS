@@ -45,14 +45,26 @@ SETTINGS = {
     "high quality": {"performance": 3, "mode": 5},
     "easy": {"leveler": 1, "whistle": 1},
     "easy, zero latency": {"leveler": 1, "whistle": 1, "performance": 0},
+    # 0.5.0: the S Leveler hears each sibilant to its end (200 ms of latency), against the EASY setting of the reference
+    "easy, listen ahead 300 ms": {"leveler": 1, "whistle": 1, "levelerLookahead": 1},
 }
+NEW_IN = {"levelerLookahead": "0.5.0"}  # controls the reference does not have: left out when it renders
 GROUPS = [("/s z sh/", {"S", "Z", "SH", "ZH"}), ("/ch j/", {"CH", "JH"}), ("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}),
           ("/v dh/", {"V", "DH"}), ("/h/", {"HH"}), ("/tr dr/", {"TR", "DR"}), ("vowels", LX.VOWELS)]
 TEST_SINGERS = {"female7", "female8", "female9", "male9", "male10", "male11"}
 
 
+def for_program(settings, program):
+    """The settings a program understands: a baseline renders without the controls added after it."""
+    if "baseline_v" not in str(program):
+        return settings
+    version = str(program).split("baseline_v")[1].split("\\")[0].split("/")[0]
+    return {k: v for k, v in settings.items() if k not in NEW_IN or NEW_IN[k] <= version}
+
+
 def voice_job(args):
     spk, count, program, name, settings = args
+    settings = for_program(settings, program)
     st = R.stream(spk, R.pick_sentences(spk, count, seed=41))
     x = 0.1 * st.audio / np.sqrt(np.mean(st.audio[st.labels == C.VOWEL] ** 2))
     r = render(x, FS, settings, decimation=48, program=program)
@@ -86,6 +98,7 @@ def voice_job(args):
 
 def singer_job(args):
     singer, count, program, name, settings = args
+    settings = for_program(settings, program)
     audio, rate = [], None
     for p in SG.files(singer, count):
         fs, x = read_wav(p)
@@ -107,7 +120,7 @@ def singer_job(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reference", default="0.3.0")
+    ap.add_argument("--reference", default="0.4.0")
     ap.add_argument("--quick", action="store_true", help="fewer sentences, for a first look")
     ap.add_argument("--only", nargs="*", help="only these settings (development); the full gate decides")
     ap.add_argument("--test", action="store_true", help="final report: the test speakers and singers, once, after the design is frozen")

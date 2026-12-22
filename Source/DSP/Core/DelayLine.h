@@ -72,15 +72,24 @@ public:
     double process (double v) noexcept
     {
         ++time;
-        while (count > 0 && values[back()] <= v)
+        if (count > 0 && values[back()] == v)
         {
-            tail = back();
-            --count;
+            // The same value again (control-rate inputs repeat for many samples): popping and pushing it
+            // would only move its time, and the elements before it are larger. 0.5.0: about 5 % of the CPU.
+            stamps[back()] = time;
         }
-        values[tail] = v;
-        stamps[tail] = time;
-        tail = tail + 1 == capacity ? 0 : tail + 1;
-        ++count;
+        else
+        {
+            while (count > 0 && values[back()] <= v)
+            {
+                tail = back();
+                --count;
+            }
+            values[tail] = v;
+            stamps[tail] = time;
+            tail = tail + 1 == capacity ? 0 : tail + 1;
+            ++count;
+        }
         while (stamps[head] < time - window)
         {
             head = head + 1 == capacity ? 0 : head + 1;

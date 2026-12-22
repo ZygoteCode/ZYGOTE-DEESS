@@ -16,8 +16,13 @@ ZygoteDeessProcessor::ZygoteDeessProcessor()
                                 .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       state (*this, nullptr, "ZygoteDeess", params::createParameterLayout()),
       reader (state),
-      presetManager (state)
+      presetManager (state),
+      history (*this, [] (const juce::String& pid) { return params::isMonitoringParameter (pid); },
+               [] (const juce::String& pid) { return params::isExcludedFromPresets (pid); })
 {
+    // Undo, redo and A/B carry the preset name with the values.
+    history.getContext = [this] { return presetManager.getCurrentName(); };
+    history.setContext = [this] (const juce::String& name) { presetManager.setCurrentName (name); };
     scopeIn.assign ((std::size_t) kScopeCapacity, 0.0f);
     scopeOut.assign ((std::size_t) kScopeCapacity, 0.0f);
     startTimerHz (20);
@@ -244,6 +249,9 @@ void ZygoteDeessProcessor::getStateInformation (juce::MemoryBlock& destData)
         c.setProperty ("durationMs", customDuration.load(), nullptr);
         tree.appendChild (c, nullptr);
     }
+    // A/B compare (0.5.0): the active slot and the stored one.
+    tree.removeChild (tree.getChildWithName (EditHistory::kCompareType), nullptr);
+    tree.appendChild (history.saveCompareState(), nullptr);
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -256,6 +264,8 @@ void ZygoteDeessProcessor::setStateInformation (const void* data, int sizeInByte
     auto tree = juce::ValueTree::fromXml (*xml);
     const auto custom = tree.getChildWithName (kCustomProfileType);
     tree.removeChild (custom, nullptr);
+    const auto compare = tree.getChildWithName (EditHistory::kCompareType);
+    tree.removeChild (compare, nullptr);
 
     juce::StringArray present;
     for (const auto& child : tree)
@@ -267,6 +277,8 @@ void ZygoteDeessProcessor::setStateInformation (const void* data, int sizeInByte
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! present.contains (ranged->getParameterID()))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
+    // A/B compare and the undo steps belong to the state just loaded.
+    history.restoreCompareState (compare);
 
     if (custom.isValid())
     {

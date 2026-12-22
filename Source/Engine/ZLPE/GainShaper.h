@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/DelayLine.h"
+#include "DSP/Core/Experiments.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/OnePole.h"
 
@@ -14,8 +15,11 @@ namespace zygote::dsp
     are combined so that the confidence known up to L - A samples later counts for the whole event
     from its first sample ("event anticipation"):
 
-        p[n]   = l[n - (L - A)] * max_{0 <= i <= L - A} c[n - i]   (l of sample s = n - L + A,
-                                                                    c over [s, s + L - A])
+        p[n]   = (l[s] + g[s] max(0, l[s + W] - l[s])) * max_{0 <= i <= W} c[s + i]
+                 s = n - W, W = L - A; g[s] = 1 if the event is active anywhere in [s, s + G], G = 2 ms
+               (level anticipation, 0.5.0: inside an event a rising request takes, from the event's
+               start, the level it reaches W samples later, so the soft first milliseconds of a
+               sibilant are not reduced less than the rest; g keeps it off the sound before the event)
         ramp   HoldAverage over A + 1 samples (running max + moving average): for a request that
                appears at sample s0, the reduction is reached in full exactly when s0 reaches the
                output, after a linear ramp over the A samples before it, and released only after
@@ -28,6 +32,59 @@ namespace zygote::dsp
     sample, no allocation after prepare(). (The first version shaped the product l * c and saw
     only A samples ahead: with the default 1 ms attack and 5 ms lookahead an event onset was
     reduced by about a third of the steady-state value.) */
+/** What every shaper of one lane sees ahead in the same way: the highest event confidence of the next
+    W = L - A samples and whether the event is active within G = 2 ms (level anticipation). The shapers
+    of a lane share one (0.5.0: computed once per sample instead of once per shaper). */
+class ShaperAnticipation
+{
+public:
+    void prepare (double sampleRate, int maxLookaheadSamples)
+    {
+        fs = sampleRate;
+        confidenceMax.prepare (std::max (1, maxLookaheadSamples));
+        activeMax.prepare (std::max (1, maxLookaheadSamples));
+        activeDelay.prepare (std::max (1, maxLookaheadSamples));
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        confidenceMax.reset();
+        activeMax.reset();
+        activeDelay.reset();
+        confidenceNow = confidenceAhead = gate = 0.0;
+    }
+
+    void configure (int lookaheadSamples, int rampSamples) noexcept
+    {
+        lookahead = std::clamp (lookaheadSamples, 0, activeDelay.capacity());
+        window = lookahead - std::clamp (rampSamples, 0, lookahead);
+        confidenceMax.setWindow (window);
+        gateLength = std::clamp ((int) std::lround (ZD_KNOB ("ZD_LEVEL_GATE_MS", 2.0) * 1.0e-3 * fs), 0, window);
+        activeMax.setWindow (gateLength);
+    }
+
+    /** One sample: confidence of the current sidechain sample, and 1 while ZTPE holds an event. */
+    void process (double confidence, double eventActive) noexcept
+    {
+        confidenceNow = clamp01 (confidence);
+        if (lookahead > 0)
+        {
+            confidenceAhead = confidenceMax.process (confidenceNow);
+            activeDelay.push (activeMax.process (eventActive));
+            gate = activeDelay.read (window - gateLength); // event active within G after s
+        }
+    }
+
+    double confidenceNow = 0.0, confidenceAhead = 0.0, gate = 0.0;
+
+private:
+    double fs = 48000.0;
+    SlidingMax confidenceMax, activeMax;
+    DelayLine activeDelay;
+    int lookahead = 0, window = 0, gateLength = 0;
+};
+
 class GainShaper
 {
 public:
@@ -37,7 +94,7 @@ public:
         hold.prepare (std::max (1, maxHoldSamples));
         ramp.prepare (std::max (1, maxLookaheadSamples));
         levelDelay.prepare (std::max (1, maxLookaheadSamples));
-        confidenceMax.prepare (std::max (1, maxLookaheadSamples));
+        own.prepare (sampleRate, maxLookaheadSamples);
         reset();
     }
 
@@ -46,7 +103,7 @@ public:
         hold.reset();
         ramp.reset();
         levelDelay.reset();
-        confidenceMax.reset();
+        own.reset();
         state = 0.0;
     }
 
@@ -57,7 +114,7 @@ public:
         rampLength = std::clamp (rampSamples, 0, lookahead);
         hold.setWindow (std::max (0, holdSamples));
         ramp.setWindow (rampLength);
-        confidenceMax.setWindow (lookahead - rampLength);
+        own.configure (lookahead, rampLength);
         baseAttack = std::max (attackSeconds, 0.0);
         aAttack = onePoleCoefficient (baseAttack * attackScale, fs);
         baseRelease = std::max (releaseSeconds, 0.0005);
@@ -81,22 +138,32 @@ public:
     [[nodiscard]] int lookaheadSamples() const noexcept { return lookahead; }
 
     /** levelDb: guarded request of the current sidechain sample if it were sibilance;
-        confidence: event confidence of that sample. Returns the reduction for the output sample (dB). */
-    double process (double levelDb, double confidence) noexcept
+        confidence: event confidence of that sample; eventActive: 1 while ZTPE holds an event (0 = no
+        level anticipation). Returns the reduction for the output sample (dB). */
+    double process (double levelDb, double confidence, double eventActive = 0.0) noexcept
+    {
+        own.process (confidence, eventActive);
+        return process (levelDb, own);
+    }
+
+    /** The same with the anticipation shared by the shapers of a lane (configured like this one, and
+        processed once for the current sample before the shapers). */
+    double process (double levelDb, const ShaperAnticipation& a) noexcept
     {
         double v;
         if (lookahead > 0)
         {
-            levelDelay.push (std::max (0.0, levelDb));
-            const double c = confidenceMax.process (clamp01 (confidence));
-            v = levelDelay.read (lookahead - rampLength) * c;
+            const double level = std::max (0.0, levelDb);
+            levelDelay.push (level);
+            const double now = levelDelay.read (lookahead - rampLength);
+            v = (now + ZD_KNOB ("ZD_LEVEL_FAR", 1.0) * a.gate * std::max (0.0, level - now)) * a.confidenceAhead;
             v = ramp.process (hold.process (v));
             if (v > state)
                 state = v; // the ramp is the attack
         }
         else
         {
-            v = hold.process (std::max (0.0, levelDb) * clamp01 (confidence));
+            v = hold.process (std::max (0.0, levelDb) * a.confidenceNow);
             if (v > state)
                 state = v + aAttack * (state - v);
         }
@@ -113,7 +180,8 @@ public:
 
 private:
     double fs = 48000.0;
-    SlidingMax hold, confidenceMax;
+    SlidingMax hold;
+    ShaperAnticipation own; // for a shaper used on its own
     HoldAverage ramp;
     DelayLine levelDelay;
     int lookahead = 0, rampLength = 0;

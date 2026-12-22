@@ -197,6 +197,37 @@ TEST_CASE ("ZLPE: confidence reached later in the event counts from its first sa
     REQUIRE (std::abs (atOnset - 3.5) < 1.0e-9);
 }
 
+TEST_CASE ("ZLPE: inside an event a rising request is met from the event's start (level anticipation)", "[zlpe]")
+{
+    const double fs = 48000.0;
+    const int lookahead = 720, ramp = 48, onset = 2000, rise = 600; // 15 ms of lookahead, the level grows for 12.5 ms
+    const auto request = [&] (int n) { return n < onset ? 0.0 : 10.0 * std::min (1.0, (n - onset) / (double) rise); };
+    std::vector<double> inside (5000), outside (5000);
+    for (const bool event : { true, false })
+    {
+        GainShaper shaper;
+        shaper.prepare (fs, 2000, 100);
+        shaper.configure (lookahead, ramp, 0, 0.001, 0.05);
+        for (int n = 0; n < 5000; ++n)
+            (event ? inside : outside)[(std::size_t) n] = shaper.process (request (n), n >= onset ? 1.0 : 0.0, event && n >= onset ? 1.0 : 0.0);
+    }
+    // The onset sample leaves at onset + lookahead: with the event it already gets (within the ramp's
+    // averaging) the level the request reaches lookahead - ramp samples later; without, about its own (the
+    // ramp shows the request of the next A samples: 0.4 dB here).
+    const int w = lookahead - ramp;
+    INFO ("at the onset: " << inside[(std::size_t) (onset + lookahead)] << " dB with the event, " << outside[(std::size_t) (onset + lookahead)] << " without");
+    REQUIRE (inside[(std::size_t) (onset + lookahead)] > request (onset + w) - 0.5);
+    REQUIRE (inside[(std::size_t) (onset + lookahead)] <= request (onset + w) + 1.0e-9);
+    REQUIRE (outside[(std::size_t) (onset + lookahead)] <= request (onset + ramp) + 1.0e-9);
+    REQUIRE (inside[(std::size_t) (onset + lookahead)] - outside[(std::size_t) (onset + lookahead)] > 5.0);
+    // Once the rise is over both give the same reduction; more than the event gate (2 ms) and the ramp
+    // before the event nothing changes.
+    const int after = onset + lookahead + rise + ramp + 10;
+    REQUIRE (std::abs (inside[(std::size_t) after] - outside[(std::size_t) after]) < 1.0e-9);
+    for (int n = 0; n < onset + lookahead - ramp - 96 - 2 * ramp; ++n)
+        REQUIRE (inside[(std::size_t) n] == outside[(std::size_t) n]);
+}
+
 TEST_CASE ("ZSSE: STFT path reconstructs the input delayed by exactly N samples", "[zsse][stft]")
 {
     const double fs = 48000.0;

@@ -22,11 +22,16 @@ namespace id
     inline constexpr const char* profile = "profile";
 } // namespace id
 
-/** Version of the saved state layout (stored as an attribute; used to migrate old sessions). */
-inline constexpr int kStateVersion = 1;
+/** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
+    2 (0.5.0): adds the Leveler Lookahead parameter and the A/B compare slots. */
+inline constexpr int kStateVersion = 2;
 
-/** Parameters that presets neither store nor apply: bypass and the listening tool. */
+/** Parameters that presets neither store nor apply: bypass and the listening tool. A/B compare leaves
+    the same parameters alone. */
 bool isExcludedFromPresets (const juce::String& parameterId);
+
+/** Monitoring switches (bypass, listen, gain match): undo and A/B never record them (0.5.0). */
+bool isMonitoringParameter (const juce::String& parameterId);
 
 /** Text shown for a value of a ZYDA parameter (units, kHz, choice names). */
 juce::String formatValue (const dsp::ParamSpec& spec, float value);

@@ -49,12 +49,16 @@ A ogni campione, con stato $s$ (la riduzione restituita, in dB):
      $L-A+1$ campioni (`confidenceMax`, coda monotona):
 
 $$
-p[n]=l[n-(L-A)]\cdot\max_{0\le i\le L-A}c[n-i]
+p[n]=\Big(l[s']+g[s']\,\max\big(0,\ l[s'+L-A]-l[s']\big)\Big)\cdot\max_{0\le i\le L-A}c[s'+i],\qquad s'=n-(L-A)
 $$
 
-     cioè il livello del campione $s'=n-(L-A)$ moltiplicato per la confidenza più alta tra $s'$ e
-     $s'+L-A$: la confidenza raggiunta fino a $L-A$ campioni più tardi conta già dal primo campione
-     dell'evento ("anticipazione dell'evento");
+     cioè il livello del campione $s'$ moltiplicato per la confidenza più alta tra $s'$ e $s'+L-A$: la
+     confidenza raggiunta fino a $L-A$ campioni più tardi conta già dal primo campione dell'evento
+     ("anticipazione dell'evento"). Dalla 0.5.0 anche il **livello** si anticipa, ma solo dentro
+     l'evento e solo in salita: $g[s']=1$ se ZTPE tiene un evento attivo in qualche campione di
+     $[s', s'+2\ \text{ms}]$, altrimenti 0. La parte iniziale di una sibilante, che cresce di circa 10 dB
+     nei primi 40 ms, prende così il livello che raggiungerà $L-A$ campioni dopo; la coda della vocale prima
+     dell'evento non cambia ([0013](../decisions/0013-level-anticipation.md));
    - **hold**: $h[n]=\max_{0\le k\le H}p[n-k]$;
    - **rampa** (`HoldAverage`, senza altro ritardo): $m[n]=\max_{0\le q\le A}h[n-q]$ e
      $v[n]=\frac{1}{A+1}\sum_{k=0}^{A}m[n-k]$; la somma mobile viene ricalcolata esattamente una volta

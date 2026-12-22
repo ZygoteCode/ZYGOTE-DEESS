@@ -20,6 +20,7 @@ namespace
         { "leveler", "S Leveler", "Brings every S to the level you choose against the voice, with one gain per S, as an engineer does by hand. It takes the place of the threshold, so one setting suits any voice. Off: the threshold de-esser of the other pages." },
         { "levelerTarget", "S Level", "How loud an S should be against the voice. In speech most lie between -5 and -12 dB. Lower is softer; below about -17 dB an S starts to sound like TH." },
         { "levelerEvenness", "Evenness", "100 %: every S at the same level. Lower values keep part of the difference between loud and soft ones; at 0 % they all move together." },
+        { "levelerLookahead", "Listen Ahead", "S Leveler: how far ahead it listens. Off: the plug-in's own lookahead, a few ms. 300 ms: every S is heard to its end before it leaves, so it gets one exact gain, judged against the voice before and after it, and its first milliseconds are treated like the rest. The latency becomes that value: for mixing and post-production, not for live use." },
         { "whistle", "De-Whistle", "Finds the whistle inside an S and follows it with a narrow cut, only while the S lasts. Works with or without the S Leveler." },
         { "whistleAmount", "Whistle", "How much of the whistle goes. 100 %: down to the level of the S around it." },
     };
@@ -90,7 +91,7 @@ namespace
     {
         return dynamic_cast<juce::AudioParameterBool*> (s.getParameter (id)) != nullptr;
     }
-    bool needsLeveler (const juce::String& id) { return id == "levelerTarget" || id == "levelerEvenness" || id == "levelerLift"; }
+    bool needsLeveler (const juce::String& id) { return id == "levelerTarget" || id == "levelerEvenness" || id == "levelerLift" || id == "levelerLookahead"; }
     bool needsWhistle (const juce::String& id) { return id == "whistleAmount"; }
 
     const juce::Identifier kPageProperty { "editorPage" }; // the page last chosen, saved with the session
@@ -118,6 +119,34 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
 
     learnButton.setTooltip ("Analyses 20 s of voice and stores a Custom sibilance profile (peak frequencies, level, rise time).");
     learnButton.onClick = [this] { processor.requestLearn (20.0); learnTicks = 1; };
+
+    // Undo / redo and A/B compare. A preset load and an A/B switch are one step each.
+    for (auto* b : { &undoButton, &redoButton, &slotAButton, &slotBButton, &copySlotButton })
+        addAndMakeVisible (b);
+    presetBar.onEditBegin = [this] { processor.getEditHistory().beginAction(); };
+    presetBar.onEditEnd = [this] { processor.getEditHistory().endAction(); };
+    undoButton.setTooltip ("Undo the last edit (Ctrl+Z). A preset and an A/B switch are one step each; host automation is not recorded.");
+    redoButton.setTooltip ("Redo the edit just undone (Ctrl+Shift+Z or Ctrl+Y).");
+    undoButton.setTitle ("Undo");
+    redoButton.setTitle ("Redo");
+    undoButton.onClick = [this] { processor.getEditHistory().undo(); refreshHistoryControls(); };
+    redoButton.onClick = [this] { processor.getEditHistory().redo(); refreshHistoryControls(); };
+    const juce::String slotTip ("A/B compare: A and B each keep a complete set of the sound controls; click to switch. "
+                                "Bypass, Listen and Gain Match are shared. Both slots are saved with the session.");
+    for (auto* b : { &slotAButton, &slotBButton })
+    {
+        b->setTooltip (slotTip);
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, c::accent.withAlpha (0.55f));
+    }
+    slotAButton.setTitle ("Compare slot A");
+    slotBButton.setTitle ("Compare slot B");
+    slotAButton.onClick = [this] { processor.getEditHistory().selectSlot (0); refreshHistoryControls(); };
+    slotBButton.onClick = [this] { processor.getEditHistory().selectSlot (1); refreshHistoryControls(); };
+    copySlotButton.setTitle ("Copy to the other slot");
+    copySlotButton.setTooltip ("Copies the current settings to the other slot.");
+    copySlotButton.onClick = [this] { processor.getEditHistory().copyToOtherSlot(); refreshHistoryControls(); };
+    setWantsKeyboardFocus (true);
 
     const juce::StringArray pageNames { "EASY", "DETECTION", "DYNAMICS", "PRESERVATION", "PROCESSING", "STEREO & SIDECHAIN", "OUTPUT" };
     jassert (pageNames.size() == kNumPages);
@@ -227,8 +256,39 @@ void ZygoteDeessEditor::updateDimming (bool levelerOn, bool whistleOn)
     }
 }
 
+void ZygoteDeessEditor::refreshHistoryControls()
+{
+    auto& history = processor.getEditHistory();
+    historyCount = history.getChangeCount();
+    undoButton.setEnabled (history.canUndo());
+    redoButton.setEnabled (history.canRedo());
+    const int slot = history.getActiveSlot();
+    slotAButton.setToggleState (slot == 0, juce::dontSendNotification);
+    slotBButton.setToggleState (slot == 1, juce::dontSendNotification);
+    copySlotButton.setButtonText (slot == 0 ? "A>B" : "B>A");
+}
+
+bool ZygoteDeessEditor::keyPressed (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (! mods.isCommandDown())
+        return false;
+    const int code = key.getKeyCode();
+    auto& history = processor.getEditHistory();
+    if ((code == 'Z' || code == 'z') && ! mods.isShiftDown())
+        history.undo();
+    else if ((code == 'Z' || code == 'z' || code == 'Y' || code == 'y'))
+        history.redo();
+    else
+        return false;
+    refreshHistoryControls();
+    return true;
+}
+
 void ZygoteDeessEditor::refreshFromProcessor()
 {
+    if (processor.getEditHistory().getChangeCount() != historyCount)
+        refreshHistoryControls();
     const int frames = processor.popMeters (meterScratch.data(), (int) meterScratch.size());
     const double fs = processor.currentSampleRate();
     for (int i = 0; i < frames; ++i)
@@ -326,8 +386,8 @@ void ZygoteDeessEditor::layoutPage (juce::Rectangle<int> area)
 void ZygoteDeessEditor::layoutEasyPage (juce::Rectangle<int> area)
 {
     const auto& list = pages[(std::size_t) Page::Easy];
-    const int w = area.getWidth() / 9, gap = w / 7;
-    auto left = area.removeFromLeft (w * 5 + 2 * gap);
+    const int w = area.getWidth() / 10, gap = w / 7;
+    auto left = area.removeFromLeft (w * 6 + 2 * gap);
     levelerDisplay.setBounds (area.withTrimmedLeft (gap / 2));
     auto row = left.withSizeKeepingCentre (left.getWidth(), juce::jmin (left.getHeight(), juce::roundToInt (w * 1.45f)));
     for (std::size_t i = 0; i < list.size(); ++i)
@@ -336,13 +396,19 @@ void ZygoteDeessEditor::layoutEasyPage (juce::Rectangle<int> area)
         if (comp == &levelerDisplay)
             continue;
         const bool isToggle = dynamic_cast<ui::Toggle*> (comp) != nullptr;
+        const bool isChoice = dynamic_cast<ui::ChoiceBox*> (comp) != nullptr;
         if (isToggle && i > 0)
         {
             easyDivider = row.getX() + gap / 2;
             row.removeFromLeft (gap);
         }
         auto cell = row.removeFromLeft (w);
-        comp->setBounds (isToggle ? cell.withSizeKeepingCentre (cell.getWidth(), juce::jmin (cell.getHeight(), 56)) : cell.reduced (2, 0));
+        if (isToggle)
+            comp->setBounds (cell.withSizeKeepingCentre (cell.getWidth(), juce::jmin (cell.getHeight(), 56)));
+        else if (isChoice)
+            comp->setBounds (cell.withSizeKeepingCentre (cell.getWidth(), juce::jmin (cell.getHeight(), 64)).reduced (2, 0));
+        else
+            comp->setBounds (cell.reduced (2, 0));
     }
 }
 
@@ -354,6 +420,19 @@ void ZygoteDeessEditor::resized()
 
     headerArea = r.removeFromTop (px (54.0f));
     presetBar.setBounds (headerArea.withTrimmedLeft (headerArea.getWidth() / 2).reduced (px (10.0f), px (11.0f)));
+    {
+        // Undo / redo and A/B, just left of the preset bar.
+        auto h = headerArea.withWidth (headerArea.getWidth() / 2).reduced (px (6.0f), px (13.0f));
+        h = h.removeFromRight (px (250.0f));
+        copySlotButton.setBounds (h.removeFromRight (px (42.0f)));
+        h.removeFromRight (px (3.0f));
+        slotBButton.setBounds (h.removeFromRight (px (28.0f)));
+        slotAButton.setBounds (h.removeFromRight (px (28.0f)));
+        h.removeFromRight (px (10.0f));
+        redoButton.setBounds (h.removeFromRight (px (56.0f)));
+        h.removeFromRight (px (3.0f));
+        undoButton.setBounds (h.removeFromRight (px (56.0f)));
+    }
 
     auto selectors = r.removeFromTop (px (56.0f)).reduced (px (10.0f), px (4.0f));
     const int unit = selectors.getWidth() / 24;

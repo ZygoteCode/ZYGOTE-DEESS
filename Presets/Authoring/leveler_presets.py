@@ -81,6 +81,19 @@ PRESETS = [
      "Live voice and monitoring while recording",
      "Without lookahead the first milliseconds of a whistle pass before the cut opens: about half as effective as De-Whistle Only",
      dict(WHISTLE, performance="Zero Latency", lookahead="Off", range=0)),
+    # 0.5.0: Listen Ahead (300 ms). Every S heard to its end: one exact gain each, first milliseconds included.
+    ("S Leveler Post Production", "S Leveler", "Every S at the same level, each one heard to its end before it leaves: one exact gain per S, no whistles",
+     "Mixing and post-production of any voice, when 300 ms of latency do not matter",
+     "300 ms of latency: not for live use or monitoring while recording",
+     dict(LEVELER, levelerTarget=-12, levelerEvenness=100, levelerLift=3, whistle=True, levelerLookahead="300 ms")),
+    ("S Leveler Dialogue Post", "S Leveler", "Film and TV dialogue: every S slightly soft and even, heard to its end, no whistles",
+     "Dialogue editing and mixing, one instance per character or per microphone",
+     "300 ms of latency; a mix of several voices is levelled as one voice",
+     dict(LEVELER, mode="Broadcast", levelerTarget=-13, levelerEvenness=100, levelerLift=3, whistle=True, levelerLookahead="300 ms")),
+    ("S Leveler Vocal Post", "S Leveler", "Sung lead in the mix: even S, a little of their difference kept, heard to their end",
+     "Lead vocal at mixdown, after the compressor",
+     "300 ms of latency; the real singing available for the measurements contains vowels only",
+     dict(LEVELER, mode="Singing", levelerTarget=-12, levelerEvenness=85, levelerLift=2, whistle=True, whistleAmount=70, levelerLookahead="300 ms")),
 ]
 
 

@@ -15,7 +15,9 @@ param(
     [switch] $Clean,
     [switch] $NoTests,
     [switch] $Fresh,
-    [switch] $NoPlugin
+    [switch] $NoPlugin,
+    [string] $BuildDir = '',
+    [string[]] $Define = @()
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -41,12 +43,13 @@ if (-not $env:VCToolsInstallDir) {
 }
 $env:PATH = "$ninjaDir;$cmakeDir;$env:PATH"
 
-$build = Join-Path $root ("build\" + $Config.ToLower())
+$build = Join-Path $root ("build\" + $(if ($BuildDir) { $BuildDir } else { $Config.ToLower() }))
 if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
 
 $configureArgs = @('-S', $root, '-B', $build, '-G', 'Ninja', "-DCMAKE_BUILD_TYPE=$Config")
 if ($Fresh) { $configureArgs += '--fresh' }
 $configureArgs += $(if ($NoPlugin) { '-DZYGOTE_BUILD_PLUGIN=OFF' } else { '-DZYGOTE_BUILD_PLUGIN=ON' })
+foreach ($d in $Define) { $configureArgs += "-D$d" }
 & $cmake @configureArgs
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 

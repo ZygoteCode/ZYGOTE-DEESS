@@ -28,6 +28,10 @@ enum class SibilanceProfileType : int { Generic = 0, Bright, Dark, StrongSibilan
 
 enum class LookaheadChoice : int { Off = 0, Ms1, Ms2, Ms5, Ms10, Ms15, Ms20, Ms30, Custom, Auto };
 
+/** S Leveler lookahead (0.5.0): extra delay that lets the leveler hear each sibilant to its end. */
+enum class LevelerLookahead : int { Off = 0, Ms300 };
+[[nodiscard]] double levelerLookaheadMilliseconds (LevelerLookahead l) noexcept;
+
 /** Every user-facing control of ZYGOTE DEESS (JUCE-independent). Percentages are 0..100. */
 struct ZydaParameters
 {
@@ -106,6 +110,7 @@ struct ZydaParameters
     double levelerTargetDb = -12.0;    // wanted level of the sibilants re the voice
     double levelerEvenness = 100.0;    // 100: every sibilant on the target; 0: only the typical one
     double levelerLiftDb = 3.0;        // most a soft sibilant may be raised
+    LevelerLookahead levelerLookahead = LevelerLookahead::Off; // 0.5.0: exact gain per sibilant, more latency
 
     // De-Whistle (ZWSE): narrow cuts that follow the whistle inside a sibilant. Off by default.
     bool whistle = false;

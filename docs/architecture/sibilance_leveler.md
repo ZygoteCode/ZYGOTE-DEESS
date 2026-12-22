@@ -141,12 +141,31 @@ Le fricative /f θ/ non sono protette da una guardia ma dal rilevatore: senza ev
 Con i canali collegati il riferimento è la voce del canale più forte e il guadagno viene dal canale dove
 la sibilante è più forte: l'immagine non si sposta. In Dual Mono ogni canale ha il suo.
 
-## 10. Misure e limiti
+## 10. Listen Ahead (0.5.0)
+
+Con *Listen Ahead* a 300 ms ([0014](../decisions/0014-listen-ahead.md)) il guadagno non si applica più nelle
+lane ma in un post-stadio che ritarda l'uscita di $D$ campioni in più (latenza totale 300 ms). Il Leveler tiene
+una linea del tempo di segmenti, uno per S, in campioni d'ingresso:
+
+- un segmento comincia 3 ms prima dell'evento e finisce 3 ms dopo l'ultimo passo con $P(\text{sibilante}) > 0{,}4$;
+- mentre la S suona il suo guadagno è quello predetto (§4); quando finisce diventa quello **esatto**, dal livello
+  medio di potenza dell'intera S;
+- fino a quando il segmento comincia a uscire, il riferimento si affina con i frame sonori sentiti dopo la S:
+  $P_\text{rif} = (w P_\text{prima} + \sum P_\text{dopo}\Delta t)/(w + T_\text{dopo})$ con $w = 500$ ms;
+- una S più lunga del ritardo segue la sua stima finché suona;
+- alzare richiede certezza: il guadagno negativo si moltiplica per $S(\bar P; 0{,}45, 0{,}65)$, con $\bar P$ la
+  probabilità media dell'evento;
+- all'uscita, rampe lineari di 1,5 ms prima e 4 ms dopo il segmento, lisciatura di 1 ms, collegamento stereo
+  come al §9, gate dei transienti ritardato di $D$; con De-Whistle acceso il guadagno sottrae la perdita media
+  dei tagli su quella S, e le lane prendono 15 ms di lookahead.
+
+## 11. Misure e limiti
 
 Risultati su voci mai usate nel progetto: [`leveler_whistle.md`](../../Research/Reports/leveler_whistle.md).
 
 - Le S non diventano *uguali*: l'errore residuo è di circa 2 dB (rms), quasi tutto dal riferimento di
-  voce. Il risultato non può essere più regolare della definizione di "rispetto alla voce".
+  voce; Listen Ahead lo riduce (§10).
+- Listen Ahead costa 300 ms di latenza: è per il mixaggio e la post-produzione. Il risultato non può essere più regolare della definizione di "rispetto alla voce".
 - Finché non ha sentito una vocale non fa nulla: non ha niente con cui confrontare.
 - Una S alzata porta con sé il rumore di fondo che ha sotto, al massimo di Lift.
 - Le prime tre sibilanti usano come tipica quella del parlato medio.

@@ -7,6 +7,11 @@ bool isExcludedFromPresets (const juce::String& parameterId)
     return parameterId == id::bypass || parameterId == id::listen;
 }
 
+bool isMonitoringParameter (const juce::String& parameterId)
+{
+    return parameterId == id::bypass || parameterId == id::listen || parameterId == "autoGain";
+}
+
 juce::String formatValue (const dsp::ParamSpec& spec, float value)
 {
     using K = dsp::ParamSpec::Kind;

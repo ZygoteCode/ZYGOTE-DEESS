@@ -41,6 +41,8 @@ public:
     [[nodiscard]] const std::vector<PresetInfo>& getPresets() const noexcept { return presets; }
     [[nodiscard]] int getCurrentIndex() const;
     [[nodiscard]] juce::String getCurrentName() const;
+    /** The name shown for the current state (undo / redo and A/B restore it with the values). */
+    void setCurrentName (const juce::String& name);
 
     /** Message thread only. Applies the preset as host-visible parameter changes. */
     bool load (int index);
@@ -72,7 +74,6 @@ private:
     void loadFactoryPresets();
     void loadFavourites();
     void saveFavourites() const;
-    void setCurrentName (const juce::String& name);
 
     juce::AudioProcessorValueTreeState& state;
     std::vector<PresetInfo> factory, presets;

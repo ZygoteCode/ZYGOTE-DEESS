@@ -6,6 +6,7 @@
 #include "Engine/ZSCI/ZydaProcessor.h"
 #include "Parameters/ParameterLayout.h"
 #include "Presets/PresetManager.h"
+#include "Utilities/EditHistory.h"
 
 #include <array>
 #include <atomic>
@@ -51,6 +52,8 @@ public:
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
     presets::PresetManager& getPresetManager() noexcept { return presetManager; }
+    /** Undo / redo and A/B compare of the user's edits (message thread). */
+    EditHistory& getEditHistory() noexcept { return history; }
 
     /** Editor: pulls the meter frames written since the last call (one per audio block). */
     int popMeters (dsp::ZydaMeters* dest, int maxFrames) noexcept;
@@ -79,6 +82,7 @@ private:
     juce::AudioProcessorValueTreeState state;
     params::ParameterReader reader;
     presets::PresetManager presetManager;
+    EditHistory history;
     dsp::ZydaProcessor engine;
     juce::AudioProcessLoadMeasurer loadMeasurer;
 

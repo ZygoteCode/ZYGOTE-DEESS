@@ -188,6 +188,45 @@ TEST_CASE ("S Leveler: loud and soft sibilants end up at the level asked for", "
     }
 }
 
+TEST_CASE ("Listen Ahead: every sibilant heard to its end gets one exact gain, its first milliseconds included", "[zsle][long]")
+{
+    const int performance = GENERATE (0, 2, 3); // the lanes without lookahead, IIR, STFT
+    const auto in = phrase (14.0, kUneven);
+    int latency = 0;
+    auto p = base (performance);
+    p.mode = performance == 3 ? DeessMode::IntelligentHybrid : DeessMode::NaturalVocal;
+    p.leveler = true;
+    p.levelerLiftDb = 6.0;
+    p.levelerLookahead = LevelerLookahead::Ms300;
+    REQUIRE (ZydaProcessor::latencyFor (p, kRate) == 14400); // the latency is the value chosen
+    for (const double target : { -8.0, -14.0 })
+    {
+        p.levelerTargetDb = target;
+        std::vector<float> tel;
+        const auto out = run (in, p, latency, 256, {}, &tel);
+        REQUIRE (latency == 14400);
+        const auto before = sibilantLevels (in, in, 0, 4.0), after = sibilantLevels (out, in, latency, 4.0);
+        double worst = 0.0;
+        for (int k = 7; (k + 1) * 600 + latency / 48 < (int) (tel.size() / kTelNumColumns); ++k)
+        {
+            const auto gain = [&] (int ms) { return (double) tel[(std::size_t) (k * 600 + ms + latency / 48) * kTelNumColumns + kTelLevelerGain]; };
+            double lo = 1.0e9, hi = -1.0e9;
+            for (int ms = 324; ms < 446; ++ms) // the whole /s/, from its first milliseconds
+            {
+                lo = std::min (lo, gain (ms));
+                hi = std::max (hi, gain (ms));
+            }
+            worst = std::max (worst, hi - lo);
+            REQUIRE (std::abs (gain (200)) < 0.01); // vowel: nothing
+        }
+        INFO ("performance " << performance << ", target " << target << ": spread " << range (before) << " -> " << range (after)
+                             << " dB, mean " << mean (after) << ", largest movement inside a sibilant " << worst << " dB");
+        REQUIRE (range (after) < 3.0);
+        REQUIRE (std::abs (mean (after) - target) < 2.0);
+        REQUIRE (worst < 0.5);
+    }
+}
+
 TEST_CASE ("S Leveler: Evenness 0 moves the typical sibilant and keeps the differences", "[zsle]")
 {
     const auto in = phrase (14.0, kUneven);
@@ -400,9 +439,11 @@ TEST_CASE ("Optional stages: switching them on and off is silent, and off means 
 TEST_CASE ("Optional stages: real-time safe, independent of the block size, robust to bad input", "[processor][rt]")
 {
     const int performance = GENERATE (0, 2, 3, 4);
+    const auto ahead = GENERATE (LevelerLookahead::Off, LevelerLookahead::Ms300);
     auto p = base (performance);
     p.mode = DeessMode::IntelligentHybrid;
     p.leveler = p.whistle = true;
+    p.levelerLookahead = ahead;
     p.stereo = StereoMode::AdaptiveLink;
     const auto in = phrase (3.0, kUneven, [] (double) { return 6100.0; });
 

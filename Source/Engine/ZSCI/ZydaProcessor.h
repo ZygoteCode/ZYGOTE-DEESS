@@ -77,7 +77,7 @@ public:
                   const float* const* sidechain = nullptr, int numSidechainChannels = 0) noexcept;
 
     /** Latency (samples) of the current settings, as reported to the host. */
-    [[nodiscard]] int latencySamples() const noexcept { return config.latency; }
+    [[nodiscard]] int latencySamples() const noexcept { return config.latency + config.levelerDelay; }
     /** Latency of any settings at any rate (pure function: the plugin uses it to report). */
     [[nodiscard]] static int latencyFor (const ZydaParameters& p, double sampleRate) noexcept;
 
@@ -124,8 +124,12 @@ private:
         DelayLine peakDelay, centreSDelay, centreShDelay, transDelay, presenceDelay, severityDelay, voicingDelay;
         DelayLine guardDelay;      // Preserved monitor: guard minus request gain, aligned with the output
         DelayLine dropDelay;       // how far the high band is below the top of the event (dB)
+        DelayLine postAudio, postProbe, postGate; // Leveler Lookahead: the lane output, monitor and burst gate, D later
+        LevelShelf postShelf;
+        double postShelfHz = 0.0, burstGate = 1.0, postGain = 0.0, postSmooth = 0.0;
         double hfDrop = 0.0;
         GainShaper shapeS, shapeSh, shapeStage2, shapeBroadband, shapeReqS, shapeReqSh;
+        ShaperAnticipation anticipation; // shared by the six shapers
         DynamicBandCut cutS, cutSh, cutStage2;
         DynamicSplit split;
         Svf probeIn, probeOut;
@@ -133,7 +137,7 @@ private:
         // control-rate inputs of the lane (held between control steps)
         double demandS = 0.0, demandSh = 0.0, demandStage2 = 0.0, demandBroadband = 0.0;
         double requestS = 0.0, requestSh = 0.0;
-        double peakHz = 6000.0, centreS = 7000.0, centreSh = 3400.0, voicing = 0.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0;
+        double peakHz = 6000.0, centreS = 7000.0, centreSh = 3400.0, voicing = 0.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0, eventActive = 0.0;
         double releaseScale = 1.0;
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
         double cutHzS = 7000.0, cutHzSh = 3400.0; // centres of the region cuts, aligned with the lookahead
@@ -191,6 +195,9 @@ private:
         double profileThresholdOffset = 0.0;
         double outputGain = 1.0, mix = 1.0;
         bool leveler = false, whistle = false;  // the two optional stages
+        bool levelerLong = false;  // 0.5.0 Leveler Lookahead: the leveler gain is applied after the lanes, D later
+        int levelerDelay = 0;      // D (samples); the reported latency is latency + D
+        int levelerRampOut = 0;
         SibilanceLeveler::Config level;
         double whistleAmount = 1.0;
         int whistleDelay = 0;     // how much older than the newest analysis the audio at the cuts is, beyond 10 ms
@@ -209,6 +216,7 @@ private:
     void laneLevelerControl (Lane& lane, const Analysis& own, const Analysis& other, double link) noexcept;
     void laneWhistleControl (Lane& lane, const Lane& otherLane, const Analysis& lead, double link) noexcept;
     double levelerSample (Lane& lane, double burstGate) noexcept;
+    double longLevelSample (Lane& lane, int laneIndex, double y, double& probe) noexcept;
     void whistleSample (Lane& lane, double x) noexcept;
     [[nodiscard]] bool levelerRuns (const Lane& l) const noexcept { return config.leveler || ! l.levelShaper.idle(); }
     [[nodiscard]] bool whistleRuns (const Lane& l) const noexcept { return config.whistle || l.notchesOpen(); }
@@ -226,6 +234,8 @@ private:
 
     // declick when the topology or latency changes
     double switchGain = 1.0, switchStep = 0.0;
+    std::int64_t sampleIndex = 0; // input samples processed since reset (the leveler timeline counts in them)
+    double currentLink = 0.0;     // stereo link of the last control step
     bool switching = false;
     ZydaParameters switchTarget;
 

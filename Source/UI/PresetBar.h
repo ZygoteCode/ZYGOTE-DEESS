@@ -19,10 +19,14 @@ public:
     /** Called periodically by the editor: refreshes the name and the "modified" marker. */
     void update();
 
+    /** Bracket a preset load, so that undo treats it as one step. */
+    std::function<void()> onEditBegin, onEditEnd;
+
 private:
     void showPresetMenu();
     void showActionsMenu();
     void loadIndex (int index);
+    void step (int delta);
     void askForName (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> onOk);
     void snapshotValues();
     bool valuesChanged() const;

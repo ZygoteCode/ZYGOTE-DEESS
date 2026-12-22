@@ -60,6 +60,11 @@ private:
     ui::ChoiceBox mode, performance, lookahead, profile, listen;
     ui::Toggle bypass, autoGain;
     juce::TextButton learnButton { "LEARN PROFILE" };
+    // Undo / redo and A/B compare (0.5.0).
+    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, slotAButton { "A" }, slotBButton { "B" }, copySlotButton { "A>B" };
+    int historyCount = -1;
+    void refreshHistoryControls();
+    bool keyPressed (const juce::KeyPress&) override;
 
     ui::SibilanceTimeline timeline;
     ui::SpectrumDisplay spectrum;
