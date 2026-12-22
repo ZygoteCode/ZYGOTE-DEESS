@@ -4,7 +4,7 @@
 #
 #  Targets
 #    zygote_dsp          JUCE-independent C++20 DSP library (analysis, classification, processing)
-#    ZygoteDeess         JUCE plugin (VST3, CLAP, LV2, Standalone) built on top of zygote_dsp
+#    ZygoteDeess         JUCE plugin (VST3 only) built on top of zygote_dsp
 #    zygote_render       offline command-line renderer used by the Python research harness
 #    zygote_perf         CPU and latency measurement of the DSP engine
 #    zygote_tests        Catch2 unit / integration / regression tests
@@ -26,14 +26,13 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(ZYGOTE_BUILD_PLUGIN "Build the JUCE plugin (VST3, CLAP, LV2, Standalone)" ON)
+option(ZYGOTE_BUILD_PLUGIN "Build the JUCE VST3 plugin" ON)
 option(ZYGOTE_BUILD_TESTS  "Build the automated tests" ON)
 option(ZYGOTE_BUILD_TOOLS  "Build the offline command-line tools" ON)
 option(ZYGOTE_COPY_PLUGIN  "Copy the VST3 into the system VST3 folder after building (needs admin rights)" OFF)
 option(ZYGOTE_EXPERIMENTS  "Development only: ZD_KNOB reads ZD_* environment variables (never for a release)" OFF)
 
 set(ZYGOTE_JUCE_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/External/JUCE"   CACHE PATH "JUCE source directory")
-set(ZYGOTE_CLAP_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/External/clap-juce-extensions" CACHE PATH "clap-juce-extensions source directory (CLAP format)")
 set(ZYGOTE_CATCH2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External/Catch2" CACHE PATH "Catch2 source directory")
 
 include(cmake/ZygoteCompilerOptions.cmake)

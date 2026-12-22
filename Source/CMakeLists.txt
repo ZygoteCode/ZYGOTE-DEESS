@@ -62,8 +62,7 @@ juce_add_plugin(ZygoteDeess
     PLUGIN_NAME                 "ZYGOTE DEESS"
     DESCRIPTION                 "Intelligent de-esser"
     VERSION                     "${PROJECT_VERSION}"
-    FORMATS                     VST3 LV2 Standalone
-    LV2URI                      "https://github.com/ZygoteCode/ZYGOTE-DEESS"
+    FORMATS                     VST3
     VST3_CATEGORIES             Fx Dynamics
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            FALSE
@@ -76,13 +75,4 @@ juce_add_plugin(ZygoteDeess
 
 target_link_libraries(ZygoteDeess PRIVATE zygote_plugin_shared)
 
-# CLAP (0.5.0): clap-juce-extensions (MIT), fetched into External/ by scripts/fetch_dependencies.ps1.
-if (EXISTS "${ZYGOTE_CLAP_DIR}/CMakeLists.txt")
-    add_subdirectory("${ZYGOTE_CLAP_DIR}" "${CMAKE_BINARY_DIR}/External/clap-juce-extensions" EXCLUDE_FROM_ALL)
-    clap_juce_extensions_plugin(TARGET ZygoteDeess
-        CLAP_ID "com.zygotecode.zygote-deess"
-        CLAP_FEATURES audio-effect de-esser mixing mastering stereo mono)
-else()
-    message(WARNING "clap-juce-extensions not found in ${ZYGOTE_CLAP_DIR}: no CLAP build. Run scripts/fetch_dependencies.ps1.")
-endif()
 set_target_properties(ZygoteDeess PROPERTIES FOLDER "ZYGOTE")

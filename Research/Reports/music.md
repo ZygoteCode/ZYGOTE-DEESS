@@ -4,9 +4,9 @@
 
 | Versione, impostazione | Batteria da sola: tempo trattato | Batteria: sopra 2 kHz | Mix: ridotto senza S cantate | Mix: lavoro sulle S |
 |---|---|---|---|---|
-| 0.3.0, di serie | 11.35 % | -0.52 dB | 0.19 % | 0.45 dB |
 | 0.4.0, di serie | 11.35 % | -0.51 dB | 0.12 % | 0.41 dB |
-| 0.3.0, Mix Bus Balanced | 12.65 % | -0.80 dB | 0.58 % | 0.82 dB |
-| 0.4.0, Mix Bus Balanced | 12.65 % | -0.77 dB | 0.40 % | 0.75 dB |
-| 0.3.0, Mix Bus Firm | 12.65 % | -1.14 dB | 1.11 % | 1.32 dB |
-| 0.4.0, Mix Bus Firm | 12.65 % | -1.09 dB | 0.73 % | 1.21 dB |
+| 0.5.0, di serie | 11.35 % | -0.53 dB | 0.13 % | 0.42 dB |
+| 0.4.0, Mix Bus Balanced | 12.65 % | -0.74 dB | 0.37 % | 0.69 dB |
+| 0.5.0, Mix Bus Balanced | 12.65 % | -0.76 dB | 0.38 % | 0.71 dB |
+| 0.4.0, Mix Bus Firm | 12.65 % | -1.08 dB | 0.70 % | 1.18 dB |
+| 0.5.0, Mix Bus Firm | 12.65 % | -1.10 dB | 0.70 % | 1.20 dB |

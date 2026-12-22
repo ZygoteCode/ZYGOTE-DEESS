@@ -488,7 +488,7 @@ TEST_CASE ("Twin channels: one analysis for two equal inputs, the same output to
     REQUIRE (worst == 0.0);
 }
 
-TEST_CASE ("prepare() leaves nothing of what came before: a used engine sounds exactly like a new one", "[processor][rt]")
+TEST_CASE ("prepare() and restart() leave nothing of what came before: a used engine sounds exactly like a new one", "[processor][rt]")
 {
     // Hosts activate a plug-in with its default settings, change them, and activate it again before they render.
     struct Case { const char* name; std::function<void (ZydaParameters&)> set; };
@@ -516,6 +516,20 @@ TEST_CASE ("prepare() leaves nothing of what came before: a used engine sounds e
         }
         return left;
     };
+    // Stops in the middle of a sibilant, the worst moment: the event, its confidence and its gains are all alive.
+    const auto playIntoSibilant = [&] (ZydaProcessor& proc)
+    {
+        play (proc, other);
+        for (int i = 0; i + 64 <= (int) other.size(); i += 64)
+        {
+            Signal left (other.begin() + i, other.begin() + i + 64), right = left;
+            float* io[] = { left.data(), right.data() };
+            proc.process (io, 2, 64);
+            if (proc.meters().eventActive && proc.meters().confidence > 0.9f)
+                return true;
+        }
+        return false;
+    };
     ZydaParameters target, before;
     c.set (target);
 
@@ -524,21 +538,29 @@ TEST_CASE ("prepare() leaves nothing of what came before: a used engine sounds e
     fresh.prepare (kRate, 512, 2);
     const auto expected = play (fresh, in);
 
-    for (const int history : { 0, 1, 2 })
+    for (const int history : { 0, 1, 2, 3 })
     {
         ZydaProcessor used;
         used.setParameters (before);
         used.prepare (kRate, 512, 2);
         if (history == 1)
-            play (used, other);
+            REQUIRE (playIntoSibilant (used));
         used.setParameters (target);
-        if (history != 2) // 2: a session restored after the activation, before the first block
+        if (history == 3) // 3: used with these very settings, then restarted without being prepared again
+        {
+            REQUIRE (playIntoSibilant (used));
+            zygote::test::ScopedAllocationCounter counter;
+            used.restart();
+            REQUIRE (counter.allocations() == 0);
+        }
+        else if (history != 2) // 2: a session restored after the activation, before the first block
             used.prepare (kRate, 512, 2);
         const auto got = play (used, in);
         double worst = 0.0;
         for (std::size_t i = 0; i < got.size(); ++i)
             worst = std::max (worst, (double) std::abs (got[i] - expected[i]));
-        INFO (c.name << (history == 0 ? ", prepared with other settings first" : history == 1 ? ", after two seconds of another voice" : ", set after prepare()") << ": largest difference " << worst);
+        INFO (c.name << (history == 0 ? ", prepared with other settings first" : history == 1 ? ", after two seconds of another voice"
+                         : history == 2 ? ", set after prepare()" : ", restarted after two seconds of another voice") << ": largest difference " << worst);
         CHECK (worst == 0.0);
     }
 }

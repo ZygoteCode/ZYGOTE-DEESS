@@ -49,8 +49,11 @@ BASELINE_EXE = ROOT / "build" / "baseline_v0.1.0" / "zygote_render.exe"   # rend
 
 
 def render(x, fs, settings=None, sidechain=None, telemetry=True, decimation=48, block=256, learn=0.0, program=None) -> Result:
-    """`program`: another renderer, e.g. BASELINE_EXE to compare with the released version."""
+    """`program`: another renderer, e.g. BASELINE_EXE to compare with the released version. The input is followed
+    by enough silence for the longest latency (300 ms), so the aligned output is complete to its last sample."""
     x = np.atleast_2d(np.asarray(x, dtype=np.float64))
+    n = x.shape[1]
+    x = np.pad(x, ((0, 0), (0, int(0.31 * fs))))
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         write_wav(d / "in.wav", x, fs)
@@ -60,7 +63,8 @@ def render(x, fs, settings=None, sidechain=None, telemetry=True, decimation=48, 
         for k, v in (settings or {}).items():
             cmd += ["--set", f"{k}={float(v)}"]
         if sidechain is not None:
-            write_wav(d / "sc.wav", np.atleast_2d(sidechain), fs)
+            sc = np.atleast_2d(sidechain)
+            write_wav(d / "sc.wav", np.pad(sc, ((0, 0), (0, max(0, x.shape[1] - sc.shape[1])))), fs)
             cmd += ["--sidechain", str(d / "sc.wav")]
         if learn > 0:
             cmd += ["--learn", str(learn)]
@@ -73,6 +77,9 @@ def render(x, fs, settings=None, sidechain=None, telemetry=True, decimation=48, 
         y = np.atleast_2d(y)
         tel = np.load(d / "tel.npy") if telemetry else None
     lat = int(info["latency_samples"])
-    aligned = np.zeros_like(y)
-    aligned[:, : y.shape[1] - lat] = y[:, lat:]
-    return Result(fs, aligned, y, lat, tel, info["telemetry_columns"], int(info["telemetry_decimation"]))
+    aligned = np.zeros((y.shape[0], n))
+    part = y[:, lat: lat + n]
+    aligned[:, : part.shape[1]] = part
+    if tel is not None:
+        tel = tel[: n // decimation]
+    return Result(fs, aligned, y[:, :n], lat, tel, info["telemetry_columns"], int(info["telemetry_decimation"]))

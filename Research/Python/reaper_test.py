@@ -1,22 +1,20 @@
-"""ZYGOTE DEESS inside a real DAW: REAPER renders a voice through the plug-in (VST3, CLAP, LV2) and the result
-is compared with the offline renderer, sample by sample.
+"""ZYGOTE DEESS inside a real DAW: REAPER renders a voice through the VST3 and the result is compared with the
+offline renderer, sample by sample.
 
 REAPER runs on a profile of its own in build/reaper_profile (-cfgfile): the user's REAPER settings and
 projects are never written, no audio device is opened. It runs on a Windows desktop of its own that is never
 shown, so no window, question or focus change reaches the person at the computer; what REAPER asks there
-is answered by this script. The plug-in under test is found through that
-profile's VST3, CLAP and LV2 paths. To spare a scan of
-every installed VST plug-in the profile starts from a copy of the user's VST cache. Each job runs as the
+is answered by this script. The plug-in under test is found through that profile's VST3 path. To spare a scan
+of every installed plug-in the profile starts from a copy of the user's VST cache. Each job runs as the
 profile's Scripts/__startup.lua, which REAPER executes when it starts:
   1. it builds a project: one track, the voice, the plug-in, its parameters, optionally the automation of
-     one parameter; it renders (REAPER compensates the plug-in latency) and saves the project;
+     one parameter; it saves the project and renders it (REAPER compensates the plug-in latency);
   2. a second REAPER opens that project and renders it again: the plug-in state saved by REAPER must give
      the same sound.
-What is checked: the plug-in loads in every format, the latency is compensated (no offset against the
-offline render), the sound equals the offline renderer's, automation reaches the engine, and the state
-survives saving and loading.
+What is checked: the plug-in loads, the latency is compensated (no offset against the offline render), the
+sound equals the offline renderer's, automation reaches the engine, and the state survives saving and loading.
 
-    .venv\\Scripts\\python.exe Research\\Python\\reaper_test.py [--formats VST3 CLAP LV2] [--artefacts folder]
+    .venv\\Scripts\\python.exe Research\\Python\\reaper_test.py [--jobs name ...] [--artefacts folder]
 """
 from __future__ import annotations
 
@@ -42,7 +40,7 @@ FS = 48000.0
 ARTEFACTS = ROOT / "build" / "release" / "Source" / "ZygoteDeess_artefacts" / "Release"
 PROFILE = ROOT / "build" / "reaper_profile"
 RUNS = ROOT / "build" / "reaper_runs"
-FORMATS = {"VST3": "VST3:ZYGOTE DEESS", "CLAP": "CLAP:ZYGOTE DEESS", "LV2": "LV2:ZYGOTE DEESS"}
+PLUGIN = "VST3:ZYGOTE DEESS"
 AUTOMATE_AT = 4.0
 # name -> plug-in parameter: (normalised value for the host, (offline id, value)); "automate": switched on at AUTOMATE_AT
 JOBS = {
@@ -54,8 +52,17 @@ JOBS = {
 }
 
 LUA = r'''
-local job, log
+local job, log, tr, fx
 local function say(s) log:write(s .. "\n") log:flush() end
+local function settings(folder) -- of the render; saved with the project, so the reopened one renders in float too
+  reaper.GetSetProjectInfo_String(0, "RENDER_FILE", folder, true)
+  reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", "render", true)
+  reaper.GetSetProjectInfo(0, "RENDER_SRATE", 48000, true)
+  reaper.GetSetProjectInfo(0, "RENDER_CHANNELS", 2, true)
+  reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 1, true)
+  reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, true)
+  reaper.GetSetProjectInfo_String(0, "RENDER_FORMAT", "ZXZhdyAAAQ==", true) -- WAV, 32-bit float
+end
 local function run()
   job = dofile([[%(cfg)s]])
   log = io.open(job.log, "w")
@@ -63,7 +70,7 @@ local function run()
   reaper.GetSetProjectInfo(0, "PROJECT_SRATE", 48000, true)
   reaper.GetSetProjectInfo(0, "PROJECT_SRATE_USE", 1, true)
   reaper.InsertTrackAtIndex(0, false)
-  local tr = reaper.GetTrack(0, 0)
+  tr = reaper.GetTrack(0, 0)
   reaper.SetOnlyTrackSelected(tr)
   reaper.SetEditCurPos(0, false, false)
   reaper.InsertMedia(job.input, 0)
@@ -73,7 +80,7 @@ local function run()
     reaper.SetMediaItemInfo_Value(item, key, 0)
     reaper.SetMediaItemInfo_Value(item, key .. "_AUTO", -1)
   end
-  local fx = reaper.TrackFX_AddByName(tr, job.fx, false, -1)
+  fx = reaper.TrackFX_AddByName(tr, job.fx, false, -1)
   say("fx " .. tostring(fx))
   if fx >= 0 then
     local _, name = reaper.TrackFX_GetFXName(tr, fx, "")
@@ -93,13 +100,9 @@ local function run()
       end
     end
   end
-  reaper.GetSetProjectInfo_String(0, "RENDER_FILE", job.outdir, true)
-  reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", "render", true)
-  reaper.GetSetProjectInfo(0, "RENDER_SRATE", 48000, true)
-  reaper.GetSetProjectInfo(0, "RENDER_CHANNELS", 2, true)
-  reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 1, true)
-  reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, true)
-  reaper.GetSetProjectInfo_String(0, "RENDER_FORMAT", "ZXZhdyAAAQ==", true) -- WAV, 32-bit float
+end
+local function finish()
+  settings(job.outdir)
   reaper.Main_SaveProjectEx(0, job.project, 8) -- 8: this becomes the project's file
   say("saved")
   if fx >= 0 then
@@ -115,16 +118,20 @@ local job, log
 local function run()
   job = dofile([[%(cfg)s]])
   reaper.Main_openProject("noprompt:" .. job.project)
+end
+local function finish()
   reaper.GetSetProjectInfo_String(0, "RENDER_FILE", job.outdir2, true)
   reaper.Main_OnCommand(42230, 0)
 end
 '''
-# Two seconds after the start (its own dialogs are gone by then), then quit without asking to save.
+# Two seconds after the start (its own dialogs are gone by then), one more between the settings and the save, as for
+# a person, then quit without asking to save.
 WHEN = r'''
-local t0 = reaper.time_precise()
+local t0, step, steps = reaper.time_precise(), 1, { run, finish }
 local function wait()
-  if reaper.time_precise() - t0 < 2.0 then reaper.defer(wait) return end
-  local ok, err = pcall(run)
+  if reaper.time_precise() - t0 < (step == 1 and 2.0 or 1.0) then reaper.defer(wait) return end
+  local ok, err = pcall(steps[step])
+  if ok and steps[step + 1] then step, t0 = step + 1, reaper.time_precise() reaper.defer(wait) return end
   if not ok then local f = io.open([[%(err)s]], "w") f:write(tostring(err)) f:close() end
   reaper.Main_SaveProjectEx(0, [[%(scratch)s]], 8) -- nothing unsaved: REAPER has no question to ask
   reaper.Main_OnCommand(40004, 0)
@@ -251,10 +258,10 @@ def lua_table(d):
     return "{" + ", ".join(f'["{k}"] = {value(v)}' for k, v in d.items()) + "}"
 
 
-def one(reaper, fmt, name, spec, x, job_dir):
+def one(reaper, name, spec, x, job_dir):
     job_dir.mkdir(parents=True)
     params = {k: v for k, v in spec.items() if k != "automate"}
-    job = {"input": str(RUNS / "voice.wav"), "fx": FORMATS[fmt], "outdir": str(job_dir / "out"), "outdir2": str(job_dir / "out2"),
+    job = {"input": str(RUNS / "voice.wav"), "fx": PLUGIN, "outdir": str(job_dir / "out"), "outdir2": str(job_dir / "out2"),
            "project": str(job_dir / "test.rpp"), "log": str(job_dir / "log.txt"), "params": {k: v[0] for k, v in params.items()},
            "at": AUTOMATE_AT}
     if "automate" in spec:
@@ -263,7 +270,7 @@ def one(reaper, fmt, name, spec, x, job_dir):
     cfg.write_text("return " + lua_table(job), encoding="utf-8")
     run_reaper(reaper, LUA, {"cfg": cfg}, job_dir)
     log = (job_dir / "log.txt").read_text(encoding="utf-8") if (job_dir / "log.txt").exists() else ""
-    row = {"format": fmt, "job": name, "loaded": "fx 0" in log, "log": " / ".join(log.split("\n")).strip(" /"),
+    row = {"job": name, "loaded": "fx 0" in log, "log": " / ".join(log.split("\n")).strip(" /"),
            "missing": [k for k in params if f"set {k} " not in log]}
     out = next(iter(sorted((job_dir / "out").glob("*.wav"))), None)
     if out is None:
@@ -271,7 +278,7 @@ def one(reaper, fmt, name, spec, x, job_dir):
     y = read_wav(out)[1]
     offline = render(x, FS, dict(v[1] for v in params.values()), telemetry=False, block=512)
     ref = offline.output
-    n = min(y.shape[1], ref.shape[1]) - offline.latency  # the offline render stops before its last `latency` samples
+    n = min(y.shape[1], ref.shape[1])
     a, b = y[:, :n], ref[:, :n]
     k = slice(48000, 58000)
     row["lag"] = int(np.argmax(np.correlate(a[0, k], b[0, k], "full")) - 9999)
@@ -286,17 +293,16 @@ def one(reaper, fmt, name, spec, x, job_dir):
     again = next(iter(sorted((job_dir / "out2").glob("*.wav"))), None)
     if again is not None:
         z = read_wav(again)[1]
-        m = min(y.shape[1], z.shape[1])
-        row["reload"] = float(np.max(np.abs(y[:, :m] - z[:, :m])))
+        z, against = z[:, :n], a if "automate" in spec else b
+        row["reload"] = float(np.max(np.abs(z - against[:, : z.shape[1]])))
     return row
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reaper", default=r"C:\Program Files\REAPER (x64)\reaper.exe")
-    ap.add_argument("--formats", nargs="*", default=list(FORMATS))
     ap.add_argument("--jobs", nargs="*", default=list(JOBS))
-    ap.add_argument("--artefacts", default=str(ARTEFACTS), help="folder with VST3/, CLAP/, LV2/ of the build to test")
+    ap.add_argument("--artefacts", default=str(ARTEFACTS), help="folder with the VST3/ of the build to test")
     ap.add_argument("--no-report", action="store_true")
     a = ap.parse_args()
     spk = R.TRAIN_SPEAKERS[0]
@@ -310,35 +316,35 @@ def main():
     cache = Path(os.environ.get("APPDATA", "")) / "REAPER" / "reaper-vstplugins64.ini"
     if cache.exists() and not (PROFILE / cache.name).exists():
         shutil.copyfile(cache, PROFILE / cache.name)
-    for fmt in FORMATS:
-        shutil.rmtree(PROFILE / fmt, ignore_errors=True)
-        if (Path(a.artefacts) / fmt).exists():
-            shutil.copytree(Path(a.artefacts) / fmt, PROFILE / fmt)
+    shutil.rmtree(PROFILE / "VST3", ignore_errors=True)
+    shutil.copytree(Path(a.artefacts) / "VST3", PROFILE / "VST3")
+    nothing = PROFILE / "nothing"  # the other kinds of plug-in REAPER would look for at every start
+    nothing.mkdir(exist_ok=True)
     (PROFILE / "reaper.ini").write_text(
         f"[REAPER]\nvstpath64={PROFILE / 'VST3'};%COMMONPROGRAMFILES%\\VST3;%LOCALAPPDATA%\\Programs\\Common\\VST3\n"
-        f"clap_path_win64={PROFILE / 'CLAP'}\nlv2path_win64={PROFILE / 'LV2'}\nsplashscreen=0\nnewprojdo=0\nverchk=0\n", encoding="utf-8")
+        f"clap_path_win64={nothing}\nlv2path_win64={nothing}\nsplashscreen=0\nnewprojdo=0\nverchk=0\n", encoding="utf-8")
     rows = []
-    for fmt in a.formats:
-        for name in a.jobs:
-            try:
-                rows.append(one(a.reaper, fmt, name, JOBS[name], x, RUNS / f"{fmt}_{len(rows)}"))
-            except RuntimeError as e:
-                rows.append({"format": fmt, "job": name, "loaded": False, "log": str(e), "missing": []})
-            print(rows[-1], flush=True)
+    for name in a.jobs:
+        try:
+            rows.append(one(a.reaper, name, JOBS[name], x, RUNS / f"job_{len(rows)}"))
+        except RuntimeError as e:
+            rows.append({"job": name, "loaded": False, "log": str(e), "missing": []})
+        print(rows[-1], flush=True)
     num = lambda r, k: f"{r[k]:.1e}" if k in r else "—"
     L = ["# ZYGOTE DEESS in REAPER\n",
          f"REAPER con un profilo suo (`-cfgfile`), senza scheda audio; {x.shape[1] / FS:.0f} s di voce reale stereo a 48 kHz. Il render di "
          "REAPER, con la latenza compensata dall'host, è confrontato campione per campione con `zygote_render`; poi il progetto salvato "
-         "viene riaperto in un altro REAPER e renderizzato di nuovo. Ampiezza 1 = fondo scala.\n",
-         "| Formato | Impostazione | Caricato | Spostamento (campioni) | Differenza massima dal renderer | Differenza dopo la riapertura |",
-         "|---|---|---|---|---|---|"]
+         "viene riaperto in un altro REAPER, renderizzato e confrontato allo stesso modo. Ampiezza 1 = fondo scala.\n",
+         "| Impostazione | Caricato | Spostamento (campioni) | Differenza massima dal renderer | La stessa, progetto riaperto |",
+         "|---|---|---|---|---|"]
     for r in rows:
-        L.append(f"| {r['format']} | {r['job']} | {'sì' if r['loaded'] else 'no'} | {r.get('lag', '—')} | {num(r, 'diff')} | {num(r, 'reload')} |")
+        L.append(f"| {r['job']} | {'sì' if r['loaded'] else 'no'} | {r.get('lag', '—')} | {num(r, 'diff')} | {num(r, 'reload')} |")
     auto = [r for r in rows if "changed" in r]
     if auto:
         L += ["", f"*Automazione*: S Leveler acceso da un inviluppo di REAPER a {AUTOMATE_AT:.0f} s. Prima di quel punto il suono è quello "
               "delle impostazioni di serie (colonna della differenza), dopo cambia: "
-              + ", ".join(f"{r['format']} {r['changed']:.0f} dB rispetto al segnale" for r in auto) + "."]
+              f"la differenza dal suono di serie sale a {auto[0]['changed']:.0f} dB rispetto al segnale. La colonna del progetto riaperto lo "
+              "confronta qui con il primo render."]
     if not a.no_report:
         (ROOT / "Research" / "Reports" / "reaper.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))

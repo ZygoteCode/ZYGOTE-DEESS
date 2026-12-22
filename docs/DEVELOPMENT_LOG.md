@@ -243,20 +243,28 @@ da 300 ms: a 50, 100 e 200 ms le voci si allontanavano tra loro.
 renderer, ha scoperto tre difetti che nessun test vedeva:
 - dopo ogni S lo shelf di Listen Ahead teneva fino a 0,01 dB sulla vocale per 0,7 s: il guadagno lisciato non arrivava mai
   a zero;
-- riaprendo un progetto con il CLAP il suono cambiava un poco: REAPER manda blocchi vuoti prima del render, e la fase dei
+- riaprendo un progetto il suono poteva cambiare un poco: REAPER manda blocchi vuoti prima del render, e la fase dei
   passi di controllo dipendeva da quanti; ora il motore aspetta il primo suono;
 - rileggendo il codice per il multicanale: il ritardo del bypass aveva posto per 80 ms, Listen Ahead ne chiede 300.
 
 Il primo harness apriva finestre sullo schermo del proprietario, una delle quali chiedeva di salvare: ora REAPER gira su un
 desktop di Windows separato che non si vede mai, e lo script risponde alle sue domande.
 
+**Ripartire da zero.** Un host che non riattiva il plug-in tra un render e l'altro otteneva due file diversi dallo stesso
+progetto. Da lì `restart()`: come un motore nuovo, a ogni stop dell'host e all'inizio di ogni render offline. Il test ha poi
+mostrato che nemmeno `prepare()` ripuliva tutto: se lo stop cadeva dentro una S, l'evento restava attivo per i primi 12
+campioni.
+
+**Solo VST3.** CLAP e LV2 erano stati aggiunti e provati in REAPER; il proprietario vuole un plug-in solo VST3, quindi sono
+usciti prima della release, e con loro lo Standalone delle versioni precedenti.
+
 **CPU.** Una voce mono su traccia stereo si analizzava due volte: ora una ([0017](decisions/0017-twin-channels.md)). Tutte le
 ottimizzazioni sono identiche al bit.
 
 **Rilettura prima della build.** Un blocco più grande di quello annunciato dall'host usciva non elaborato e senza ritardo: ora
 si divide in parti, sempre senza allocare. Un host con un bypass suo fermava i motori, che al ritorno avrebbero emesso l'audio
-rimasto nelle linee di ritardo (300 ms con Listen Ahead): ora quel bypass segue la stessa strada di BYPASS. Nei formati di oggi
-l'host passa sempre dal parametro, quindi nessuno l'ha mai sentito.
+rimasto nelle linee di ritardo (300 ms con Listen Ahead): ora quel bypass segue la stessa strada di BYPASS. Nel VST3 l'host
+passa sempre dal parametro, quindi nessuno l'ha mai sentito.
 
 **Taratura dei preset.** La prima corsa si è fermata dopo 15 minuti: un renderer terminato senza messaggio, con la memoria
 della macchina quasi esaurita da altre compilazioni. Ora l'errore riporta il codice di uscita e la taratura riprende da dove
@@ -267,5 +275,5 @@ era arrivata.
 - *Prove nette più permissive all'attacco:* /t/ peggiori per un guadagno minimo.
 - *Listen Ahead a 50–200 ms:* sopra.
 
-**Formati e uso.** CLAP e LV2 oltre a VST3; surround fino a 9.1.6 ([0016](decisions/0016-surround-and-silence.md)); undo, redo e A/B;
+**Uso.** Surround fino a 9.1.6 ([0016](decisions/0016-surround-and-silence.md)); undo, redo e A/B;
 bordi della banda trascinabili nel display di frequenza.

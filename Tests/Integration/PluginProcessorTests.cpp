@@ -89,6 +89,15 @@ bool same (const juce::AudioBuffer<float>& a, int channelA, const juce::AudioBuf
     return true;
 }
 
+/** Where two buffers part (-1: nowhere), for the messages of a failed test. */
+int partAt (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+{
+    for (int i = 0; i < juce::jmin (a.getNumSamples(), b.getNumSamples()); ++i)
+        if (a.getSample (0, i) != b.getSample (0, i))
+            return i;
+    return -1;
+}
+
 float value (zygote::ZygoteDeessProcessor& p, const char* id) { return p.getState().getRawParameterValue (id)->load(); }
 
 /** One finished edit, as a knob makes it. */
@@ -278,6 +287,38 @@ TEST_CASE ("Blocks: a host that exceeds the size it announced gets the same soun
         REQUIRE (out.getSample (0, i) == in.getSample (0, i - latency));
     for (int i = to + 960; i < out.getNumSamples(); ++i)
         REQUIRE (out.getSample (0, i) == never.getSample (0, i));
+}
+
+TEST_CASE ("Restart: nothing old comes out after a stop, and an offline render does not depend on what was played before", "[plugin][restart]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto in = voice (2, 2.5), before = voice (2, 1.7, 11);
+    const bool ahead = GENERATE (false, true);
+    zygote::ZygoteDeessProcessor fresh, used;
+    for (auto* p : { &fresh, &used })
+    {
+        setParam (*p, "leveler", ahead ? 1.0f : 0.0f);
+        setParam (*p, "levelerLookahead", ahead ? 1.0f : 0.0f);
+        prepare (*p, juce::AudioChannelSet::stereo());
+    }
+    const auto expected = play (fresh, in);
+
+    // A host that suspends the plug-in at stop (VST3 setProcessing), in the middle of a sound.
+    play (used, before);
+    used.reset();
+    juce::AudioBuffer<float> silent (2, 512);
+    silent.clear();
+    REQUIRE (play (used, silent).getMagnitude (0, 512) == 0.0f);
+    used.reset();
+    INFO ((ahead ? "Listen Ahead" : "default settings"));
+    REQUIRE (partAt (expected, play (used, in)) == -1);
+
+    // The same instance goes from playing to rendering without being prepared again.
+    play (used, before);
+    used.setNonRealtime (true);
+    REQUIRE (partAt (expected, play (used, in)) == -1);
+    used.setNonRealtime (false);
+    REQUIRE (used.numResting() == 0);
 }
 
 TEST_CASE ("Undo and redo: one step per edit, a preset is one step, listening is not an edit", "[plugin][history]")

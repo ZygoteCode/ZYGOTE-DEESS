@@ -126,6 +126,20 @@ dsp::ZydaMeters atRest (dsp::ZydaMeters m, int samples) noexcept
 }
 } // namespace
 
+void ZygoteDeessProcessor::reset()
+{
+    // Called with no block in progress; nothing is allocated, so any thread will do.
+    for (auto& v : voices)
+    {
+        v.engine->restart();
+        v.silentFor = kLongAgo;
+        v.untouched = true;
+    }
+    for (auto& d : bypassDelay)
+        d.reset();
+    bypassMix = reader.bypassed() ? 1.0 : 0.0;
+}
+
 void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     process (buffer, reader.bypassed());
@@ -145,6 +159,12 @@ void ZygoteDeessProcessor::process (juce::AudioBuffer<float>& buffer, bool bypas
     if (voices.empty() || numSamples == 0)
         return; // not prepared, or nothing to do
     juce::AudioProcessLoadMeasurer::ScopedTimer loadTimer (loadMeasurer, numSamples);
+    // An offline render starts from nothing even in a host that goes straight from playing to rendering:
+    // the same project gives the same file, whatever was played before.
+    const bool offline = isNonRealtime();
+    if (offline && ! wasOffline)
+        reset();
+    wasOffline = offline;
     if (numSamples <= most)
         return processPart (buffer, bypassed);
     // The host exceeds the block size it announced: parts of that size, and still no allocation.

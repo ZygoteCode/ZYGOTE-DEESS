@@ -1,14 +1,12 @@
 <#
 .SYNOPSIS
-    Packages the Release build into distributable archives under dist/.
+    Packages the Release build into a distributable archive under dist/.
 
 .DESCRIPTION
     Produces, for version X.Y.Z:
-      ZYGOTE-DEESS-vX.Y.Z-windows-x64-VST3.zip        "ZYGOTE DEESS.vst3" bundle + LICENSE + notices + INSTALL.txt
-      ZYGOTE-DEESS-vX.Y.Z-windows-x64-CLAP.zip        "ZYGOTE DEESS.clap" + LICENSE + notices + INSTALL.txt
-      ZYGOTE-DEESS-vX.Y.Z-windows-x64-LV2.zip         "ZYGOTE DEESS.lv2" bundle + LICENSE + notices + INSTALL.txt
-      ZYGOTE-DEESS-vX.Y.Z-windows-x64-Standalone.zip  "ZYGOTE DEESS.exe" + LICENSE + notices + INSTALL.txt
+      ZYGOTE-DEESS-vX.Y.Z-windows-x64-VST3.zip  "ZYGOTE DEESS.vst3" bundle + LICENSE + notices + INSTALL.txt
       SHA256SUMS.txt
+    The plug-in is VST3 only.
     The version is read from the top-level CMakeLists.txt and checked against the VST3 moduleinfo.json.
 #>
 $ErrorActionPreference = 'Stop'
@@ -20,10 +18,7 @@ $version = $matches[1]
 
 $art = Join-Path $root 'build\release\Source\ZygoteDeess_artefacts\Release'
 $vst3 = Join-Path $art 'VST3\ZYGOTE DEESS.vst3'
-$clap = Join-Path $art 'CLAP\ZYGOTE DEESS.clap'
-$lv2 = Join-Path $art 'LV2\ZYGOTE DEESS.lv2'
-$exe = Join-Path $art 'Standalone\ZYGOTE DEESS.exe'
-foreach ($p in @($vst3, $clap, $lv2, $exe)) { if (-not (Test-Path $p)) { throw "Missing build artefact: $p (run scripts\build.ps1 first)" } }
+if (-not (Test-Path $vst3)) { throw "Missing build artefact: $vst3 (run scripts\build.ps1 first)" }
 
 $moduleInfo = Get-Content (Join-Path $vst3 'Contents\Resources\moduleinfo.json') -Raw
 if ($moduleInfo -notmatch [regex]::Escape("""Version"": ""$version""")) { throw "moduleinfo.json does not report version $version" }
@@ -36,18 +31,12 @@ $install = @"
 ZYGOTE DEESS $version - intelligent de-esser
 https://github.com/ZygoteCode/ZYGOTE-DEESS
 
-Installation (Windows 10/11 x64)
-One format is enough: use the one your host prefers. VST3 is the most common.
-
-1. Copy the plug-in (administrator rights are required for these folders):
-   VST3  the whole "ZYGOTE DEESS.vst3" folder to  C:\Program Files\Common Files\VST3\
-   CLAP  the file "ZYGOTE DEESS.clap" to          C:\Program Files\Common Files\CLAP\
-   LV2   the whole "ZYGOTE DEESS.lv2" folder to   C:\Program Files\Common Files\LV2\
-2. Rescan plug-ins in your host. The plug-in appears as "ZYGOTE DEESS" by "ZygoteCode"
-   (VST3 category Fx | Dynamics).
-
-Standalone
-Run "ZYGOTE DEESS.exe" and choose the audio device in its settings.
+VST3 installation (Windows 10/11 x64)
+1. Copy the whole "ZYGOTE DEESS.vst3" folder to
+   C:\Program Files\Common Files\VST3\
+   (administrator rights are required for that folder).
+2. Rescan plug-ins in your host. The plug-in appears as "ZYGOTE DEESS" by "ZygoteCode",
+   category Fx | Dynamics.
 
 Notes
 - Early development release: see the README and CHANGELOG on GitHub for status and limitations.
@@ -74,12 +63,7 @@ function New-Package ([string]$name, [string[]]$items) {
     return $zip
 }
 
-$zips = @(
-    (New-Package 'VST3' @($vst3)),
-    (New-Package 'CLAP' @($clap)),
-    (New-Package 'LV2' @($lv2)),
-    (New-Package 'Standalone' @($exe))
-)
+$zips = @((New-Package 'VST3' @($vst3)))
 
 $sums = foreach ($z in $zips) { '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $z).Hash.ToLower(), (Split-Path -Leaf $z) }
 # LF line endings, so that `sha256sum -c SHA256SUMS.txt` works as well as Get-FileHash.

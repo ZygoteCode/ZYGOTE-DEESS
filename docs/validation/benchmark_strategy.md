@@ -157,7 +157,7 @@ righe peggiori. Si lavora sulle voci di addestramento; `--test` produce il repor
 
 ## 12. Dentro un DAW vero (dalla 0.5.0)
 
-`reaper_test.py`: REAPER carica il plug-in vero in ogni formato (VST3, CLAP, LV2), rende una voce reale e il risultato si
+`reaper_test.py`: REAPER carica il VST3 vero, rende una voce reale e il risultato si
 confronta campione per campione con il renderer offline: latenza compensata, stesso suono, automazione, progetto salvato e
 riaperto. REAPER gira su un desktop di Windows che non si vede mai, con un profilo suo: le impostazioni e i progetti
 dell'utente non si toccano.

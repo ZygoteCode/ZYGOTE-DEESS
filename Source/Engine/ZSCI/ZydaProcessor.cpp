@@ -155,9 +155,17 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
     aNotch = onePoleCoefficient (0.003, fs);
     aLoud = onePoleCoefficient (2.0, fs);
     aAutoGain = onePoleCoefficient (0.5, fs);
-    profile.reset();
     learnProfile.reset();
     prepared = true;
+    restart();
+}
+
+void ZydaProcessor::restart() noexcept
+{
+    reset(); // idle lanes first: whatever adapts only at rest is free to change
+    profile.reset();
+    splitHz = kFirstSplitHz;
+    config.autoLookahead = false; // no ramp to carry over
     applyConfig (pendingValid ? pending : config.p);
     pendingValid = false;
     reset();
@@ -197,6 +205,10 @@ void ZydaProcessor::reset() noexcept
         l.stftUltra.reset();
         l.demandS = l.demandSh = l.demandStage2 = l.demandBroadband = l.requestS = l.requestSh = 0.0;
         l.trans = l.presence = l.severity = l.voicing = l.hfDrop = 0.0;
+        l.confidence = l.eventActive = 0.0; // the last sound may have stopped inside a sibilant
+        l.body = 1.0;
+        l.whistleCandidate = l.whistleActive = false;
+        l.whistleAgeMs = l.whistleStrength = 0.0;
         l.peakHz = typicalS;
         l.centreS = l.cutHzS = typicalS;
         l.centreSh = l.cutHzSh = typicalSh;

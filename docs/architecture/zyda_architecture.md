@@ -648,10 +648,14 @@ digitale per la sua latenza più un secondo, o che non ha ancora ricevuto il pri
 ([decisione 0016](../decisions/0016-surround-and-silence.md)). Un blocco più grande di quello annunciato dall'host si
 elabora in parti di quella misura, senza allocare.
 
+Quando l'host ferma il plug-in (`setProcessing` del VST3) e quando passa dal tempo reale a un render
+offline, i motori ripartono come nuovi (`ZydaProcessor::restart()`, senza allocare): nessun audio rimasto nelle linee di
+ritardo, nessuna statistica della voce sentita prima. Restano le impostazioni e il profilo Custom.
+
 `EditHistory` tiene annulla/ripeti e i due slot A/B come stati completi dei parametri: un gesto su una manopola, un preset o
 un cambio di slot è un passo. I due slot si salvano con la sessione.
 
-Formati: VST3, CLAP (attraverso clap-juce-extensions), LV2 e Standalone, dallo stesso codice.
+Il formato è uno solo, VST3, per scelta del proprietario.
 
 ## 6. Performance mode
 
@@ -863,6 +867,7 @@ Proprietà citate e test che le verificano (`Tests/`):
 | due canali uguali: un'analisi, stessa uscita al bit, anche dopo che si separano | `Twin channels: one analysis for two equal inputs, the same output to the last bit, also after they part` |
 | dentro un evento una richiesta che cresce è servita dall'inizio | `ZLPE: inside an event a rising request is met from the event's start (level anticipation)` |
 | surround: ogni coppia come il plug-in stereo, il centro come quello mono, l'LFE solo ritardato | `Surround: a pair sounds like the stereo plug-in, the centre like the mono one, the LFE is only delayed` |
+| dopo uno stop non esce nulla di vecchio, e un render offline non dipende da ciò che si è suonato prima | `Restart: nothing old comes out after a stop, and an offline render does not depend on what was played before` |
 | i motori riposano sul silenzio, e il render non dipende dai blocchi vuoti prima | `Silence: engines rest on it, and a render does not depend on the silent blocks before it` |
 | i due stadi non cambiano la latenza e si accendono senza clic | `Optional stages: switching them never changes the latency`, `Optional stages: switching them on and off is silent, and off means off` |
 

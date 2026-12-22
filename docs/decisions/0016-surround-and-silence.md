@@ -18,7 +18,7 @@ la sibilante più forte del momento; LEARN PROFILE ascolta il centro, se c'è.
 **Riposo.** In una disposizione grande molti canali tacciono. Un motore che ha avuto solo silenzio digitale per la sua
 latenza e un secondo in più contiene solo silenzio: smette di lavorare e la sua uscita è il silenzio già presente nel
 buffer. Riparte con il livello di voce che aveva, che è meglio di uno decaduto. Lo stesso prima del primo suono: così un
-render non dipende da quanti blocchi vuoti l'host ha mandato prima (visto in REAPER con il CLAP), e le impostazioni
+render non dipende da quanti blocchi vuoti l'host ha mandato prima (visto in REAPER), e le impostazioni
 caricate dopo l'attivazione valgono senza dissolvenza.
 
 **Verifica.** In 5.1 ogni coppia è identica al bit al plug-in stereo, il centro a quello mono, l'LFE all'ingresso ritardato

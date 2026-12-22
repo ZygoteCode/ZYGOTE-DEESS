@@ -68,6 +68,9 @@ public:
 
     void prepare (double sampleRate, int maxBlockSize, int numChannels);
     void reset() noexcept;
+    /** Starts again as a new engine would, keeping the settings and the Custom profile: nothing heard before is
+        left, neither in the delay lines nor in what has been learnt about the voice. Real-time safe. */
+    void restart() noexcept;
 
     /** Takes effect at the next process() call (audio thread). */
     void setParameters (const ZydaParameters& p) noexcept;
@@ -254,7 +257,8 @@ private:
     bool learning = false, customValid = false;
     double learnRemaining = 0.0, learnTotal = 1.0;
     CustomProfile custom;
-    double splitHz = 4500.0, typicalS = 6500.0, typicalSh = 3500.0, typicalRel = -8.0, typicalRise = 15.0;
+    static constexpr double kFirstSplitHz = 4500.0;
+    double splitHz = kFirstSplitHz, typicalS = 6500.0, typicalSh = 3500.0, typicalRel = -8.0, typicalRise = 15.0;
     double sharedVoice = kFloorDb;
 
     // adaptive link coherence (on the >= 2 kHz band signals of the two analyses)

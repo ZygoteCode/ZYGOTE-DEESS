@@ -32,6 +32,8 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    /** The host has stopped the plug-in (VST3 setProcessing): it starts again from nothing. */
+    void reset() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -47,7 +49,7 @@ public:
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "Default"; } // LV2 hosts list it as a preset
+    const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -125,6 +127,7 @@ private:
 
     std::vector<dsp::DelayLine> bypassDelay; // one per channel
     double bypassMix = 0.0, bypassStep = 0.0;
+    bool wasOffline = false;
 
     std::atomic<double> learnRequest { 0.0 };
     std::atomic<bool> customAvailable { false }, customRestorePending { false };
