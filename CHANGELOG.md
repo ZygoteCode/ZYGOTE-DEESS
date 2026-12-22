@@ -4,6 +4,88 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.4.0] — 2026-12-22
+
+Measured against the de-essers on the market, then improved where it lost, without making anything worse.
+
+> **Upgrading from 0.3.0:** the sound changes a little, on purpose: the reduction no longer spills into the
+> vowel after a sibilant, and clear sibilants are caught sooner. Measured on voices never used in the
+> design, 27 measures are better than in 0.3.0 and none is worse. The 200 presets were recalibrated.
+
+### Compared
+- **Eight other processors at equal work** (nine settings), run in the same offline host: FabFilter Pro-DS, iZotope RX 12 De-ess (classic and spectral), iZotope Nectar 4 DeEsser,
+  oeksound soothe2, Accusonus ERA 6 De-Esser, IK Multimedia De Esser, TDR Nova and Airwindows DeEss. Each one is set to
+  remove 3 dB from the sibilants of the same calibration voices, then measured on six other voices.
+
+| At equal work, six unseen voices | ZYGOTE DEESS 0.4.0 | the others |
+|---|---|---|
+| /t/ | −0.08 dB | −0.23 … −1.56 dB |
+| /f/ /th/ | −0.04 dB | −0.07 … −0.94 dB |
+| Vowels above 3 kHz | −0.05 dB | −0.03 … −1.40 dB |
+| Median S of the six voices, with the S Leveler | within 2.1 dB | within 4.5 … 10.9 dB |
+| Long S that whistle, with De-Whistle | 14 % | 18 … 39 % |
+| S pushed below −17 dB (lisping) | 0 % | 0 … 11 % |
+| First 10 ms of a sibilant | −0.50 dB (5 ms of latency) | −0.30 … −1.87 dB (0–43 ms) |
+| CPU, one core | 6.5 % | 0.6 … 12.3 % |
+
+ZYGOTE DEESS is the cleanest on the consonants, keeps the vowels as the best do, pushes no sibilant into
+lisping, and with the S Leveler gives by far the most even sibilants across voices. It still loses on the
+first milliseconds of a sibilant (seven of the other nine reduce more there; the classic ones react at once
+to any burst of treble, which is also what costs them on /t/) and on CPU against the classic designs. sonible
+smart:deess (licence not active in the host) and the Waves shells (they do not load) are not included.
+Full table and settings: `Research/Reports/rivals.md`.
+
+### Changed
+- **The reduction no longer spills into the vowel after a sibilant.** Once the audio leaving the plug-in is
+  4–10 dB below the top of the sibilant, the release gets up to 30 times faster. The attack and the sibilant
+  itself are untouched.
+- **Sibilants are caught sooner.** Clear evidence (a high sibilance probability, no sign of a stop burst) no
+  longer waits for the 15 ms duration ramp; stop bursts still do. The S Leveler steps aside while a stop
+  burst sounds (/st/, /ts/).
+- **1.37 times less CPU** on real speech with the default settings: 4.8 % of a core at 48 kHz instead of 6.6 %
+  (1.31 times less in Zero Latency, 1.26 with the S Leveler and De-Whistle, 1.14 in High Quality), and faster in
+  every mode at 48, 96 and 192 kHz. Part of
+  it changes no bit at all: integer divisions out of the ring buffers, two bands per SSE2 instruction, several
+  sums side by side. Part of it lets a finished release reach exactly zero, so a gain of 1 is no longer
+  computed.
+- All 200 presets recalibrated on the new engine.
+
+### Measured on six voices never used in the design (12 sentences each), against 0.3.0
+| Default settings | 0.3.0 | 0.4.0 |
+|---|---|---|
+| Sibilants /s z sh/ (the work) | −3.00 dB | −3.04 dB |
+| First 10 ms of a sibilant | −0.63 dB | −0.78 dB |
+| /t/ | −0.14 dB | −0.05 dB |
+| /f/ /th/ | −0.16 dB | −0.05 dB |
+| Vowels above 3 kHz | −0.17 dB | −0.06 dB |
+
+With the S Leveler the first 10 ms of a sibilant go from −1.44 to −1.79 dB, and the six voices end up closer
+together. Singing without consonants is unchanged (0.00 % of the time changed by more than 1 dB).
+Full report: `Research/Reports/no_regression.md`: of the 99 measures that can get better or worse, 27 are
+better, 72 the same, none is worse (10 more only record how much work is done).
+
+**Real songs** (50 MUSDB18 test songs, with their stems): on the full mix, time reduced by more than 1 dB
+without a sung sibilant (cymbals, hi-hats, instruments) falls from 0.19 % to 0.12 % by default and from 1.11 %
+to 0.73 % with *Mix Bus Firm*.
+
+**A real compressor** (FabFilter Pro-C 2, 4:1) brings the sibilants 5.5 dB closer to the vowels. Put
+ZYGOTE DEESS after it: with the S Leveler they end up at the level asked for. On a reverb send (FabFilter
+Pro-R 2) it lowers the reverb return above 4 kHz by 2.6 dB (3.1 with the S Leveler).
+
+### Added
+- `zygote_host`, an offline VST3 host, and `benchmark_rivals.py`.
+- `quality_gate.py`: every measure against the previous release, direction and noise margin included.
+- `validate_music.py` (real songs, bus and master), `validate_ensembles.py` (compressor, reverb, doubles and
+  choirs), `zygote_profile` (where the CPU goes).
+
+### Known limitations
+- /ch/ and /j/: their frication is treated, their release burst is not. It is acoustically a /t/, and catching
+  it would hit the /t/ twice as often.
+- Doubles and choirs: the detector is cautious, because one singer's S falls on another singer's vowel.
+  *Doubled Vocals* presets catch about 20 % of the sibilant time of a double, a whole choir about 2 %.
+- Drums alone (without a voice) are taken for sibilance about 11 % of the time (−0.5 dB above 2 kHz).
+- Measured, not verified by listening.
+
 ## [0.3.0] — 2026-12-21
 
 Every S at the level you choose, without its whistle: two optional stages and a page with three knobs.

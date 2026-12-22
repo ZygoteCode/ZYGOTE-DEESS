@@ -210,3 +210,18 @@ vocali. Due correzioni, misurate e accettate dal controllo:
 serie). Un compressore vero alza le S di 5,5 dB rispetto alle vocali: il de-esser va messo dopo. Sui cori il
 rilevamento è prudente, perché la S di un cantante cade sulla vocale di un altro.
 
+**Validazione finale** (una volta, a progetto chiuso, voci e cantanti di prova). Il controllo per misure con 6
+frasi per voce dava 22 misure migliori e 4 peggiori, tutte di uniformità della modalità a soglia (+0,1–0,3 dB su
+6 voci). Rifatto con 12 frasi: 27 migliori, 72 uguali, nessuna peggiore; anche la validazione dello S Leveler,
+con 25 frasi, dà per la stessa modalità 8,1 → 8,0 dB. Le quattro righe erano rumore di una misura su 6 voci e 6
+frasi: pubblicato il report con 12 frasi, scritto qui anche l'altro.
+
+**CPU, come si confrontano due versioni.** La tabella per blocco di `zygote_perf`, rifatta tre volte, dava High
+Quality e Ultra il 35–48 % sopra quella pubblicata con 0.3.0, mentre Zero Latency e Low Latency erano il 13–20 %
+sotto. Nessuna modifica di 0.4.0 tocca il percorso STFT, e la corsa di 0.3.0 non era coerente con sé stessa
+(Balanced a 96 kHz costava come a 48 kHz, Zero Latency 1,5 volte). Anche le coppie alternate a tempo di orologio
+oscillavano di 2–5 volte tra una corsa e l'altra, con la macchina condivisa. Misurando il tempo CPU del processo
+(kernel + utente, che non conta le attese per altri programmi), minimo di sette coppie alternate, le oscillazioni
+scendono sotto il 10 % e 0.4.0 risulta più veloce in ogni modo e frequenza: 1,08–1,41 volte nel caso peggiore,
+1,37 sul parlato con le impostazioni predefinite. Da ora il confronto CPU tra versioni si fa così (`perf.md`).
+

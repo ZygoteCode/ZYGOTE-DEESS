@@ -542,8 +542,8 @@ void ZydaProcessor::controlStep() noexcept
         {
             r *= 1.0 - 0.5 * ar * lead.probs[kClassVoiced];
         }
-        // Into the vowel: once the audio leaving the plug-in is 10-20 dB below the top of the
-        // sibilant, the release gets up to ten times faster. The attack and the sibilant itself are
+        // Into the vowel: once the audio leaving the plug-in is 4-10 dB below the top of the
+        // sibilant, the release gets up to 30 times faster. The attack and the sibilant itself are
         // not touched; the reduction no longer spills into the vowel that follows.
         l.hfDrop = std::max (0.0, t.peakLevel() - lead.features.current().hfDb);
         r *= 1.0 - 0.97 * smoothstep (l.dropDelay.read (c.lookahead), 4.0, 10.0);

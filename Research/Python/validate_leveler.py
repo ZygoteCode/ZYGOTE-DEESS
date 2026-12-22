@@ -47,11 +47,11 @@ BASE = {"mode": 0, "performance": 2}
 TEST_SINGERS = ["female7", "female8", "female9", "male9", "male10", "male11"]
 SETTINGS = {
     "originale": None,
-    "v0.2.0 (soglia)": {},
+    "soglia (predefinito)": {},
     "S Leveler": {"leveler": 1},
     "De-Whistle": {"whistle": 1},
     "S Leveler + De-Whistle": {"leveler": 1, "whistle": 1},
-    "v0.2.0, 10 ms": {"lookahead": 4},
+    "soglia, 10 ms": {"lookahead": 4},
     "S Leveler + De-Whistle, 10 ms": {"leveler": 1, "whistle": 1, "lookahead": 4},
     "S Leveler + De-Whistle, Zero Latency": {"leveler": 1, "whistle": 1, "performance": 0},
     "S Leveler + De-Whistle, High Quality 10 ms": {"leveler": 1, "whistle": 1, "performance": 3, "mode": 5, "lookahead": 4},
@@ -151,8 +151,8 @@ def main():
     L = [f"# S Leveler e De-Whistle su voci reali\n",
          f"{'Voci di addestramento' if a.train else '6 parlanti di prova'} ({', '.join(speakers)}), {a.count} frasi ciascuno, come registrate; {n} sibilanti /s z sh/. "
          "Stesse impostazioni per tutte le voci: dove non è scritto altro, Natural Vocal, Balanced, lookahead 5 ms, S Level −12 dB, Evenness 100 %, "
-         "Lift 3 dB. Livelli sopra 2 kHz, rispetto alle vocali entro 1,5 s da ogni sibilante. A stadi spenti il motore è identico a v0.2.0 "
-         "([regression_check.md](regression_check.md)).\n",
+         "Lift 3 dB. Livelli sopra 2 kHz, rispetto alle vocali entro 1,5 s da ogni sibilante. *Soglia* = i due stadi spenti, cioè il de-esser a soglia di questa versione "
+         "([no_regression.md](no_regression.md)).\n",
          "## Livello delle sibilanti e costo sugli altri suoni (dB)\n"] + head
     for name in settings:
         lev = [r[2][name][0] for r in res]

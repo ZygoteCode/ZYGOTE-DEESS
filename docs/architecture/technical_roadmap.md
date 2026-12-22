@@ -4,7 +4,7 @@ Stato per milestone (spec §15). Ogni milestone ha obiettivi, deliverable, test,
 accettazione, problemi noti e decisioni. Le decisioni architetturali motivate sono in
 `docs/decisions/`, il diario in `docs/DEVELOPMENT_LOG.md`.
 
-| Milestone | Stato v0.3.0 | Deliverable | Test e criteri di accettazione | Problemi noti |
+| Milestone | Stato v0.4.0 | Deliverable | Test e criteri di accettazione | Problemi noti |
 |---|---|---|---|---|
 | M0 Audit | fatto | ambiente (MSVC, CMake, Ninja, JUCE 9.0.7, Catch2, Python 3.11 + NumPy/SciPy), repository | build pulita, test verdi | — |
 | M1 Concorrenza | fatto | `docs/research/competitive_analysis.md` | 11 prodotti, tabella a 9 dimensioni, fonti | nessun dato CPU pubblico dei concorrenti |
@@ -22,8 +22,8 @@ accettazione, problemi noti e decisioni. Le decisioni architetturali motivate so
 | M13 Stereo e sidechain | fatto | linked, independent, adaptive, mid, side, dual mono; sidechain esterno con EQ e blend | test d'integrazione | — |
 | M14 GUI | fatto (v2) | timeline, display di frequenza, pannello di analisi, pagina EASY e 6 pagine complete | snapshot offline, apertura di ogni pagina a tre misure | nessun test di usabilità |
 | M15 Preset | fatto | 200 preset in 50 categorie, tarati su voci reali e misurati su altre voci; 12 per S Leveler e De-Whistle | `preset_verification.md`, `leveler_presets.md`, test di caricamento | verificati per misura, non all'ascolto |
-| M16 Validazione | parziale | report del classificatore, delle etichette, del processore (sintetico e voci reali), dei preset, CPU | metriche di `benchmark_strategy.md` | mancano ascolti e confronto con prodotti commerciali |
-| M17 Ottimizzazione | parziale | misure CPU per modo | `zygote_perf` | nessuna ottimizzazione SIMD |
+| M16 Validazione | parziale | report del classificatore, delle etichette, del processore, dei preset, CPU; confronto con 8 processori in commercio (9 impostazioni) a parità di lavoro; canzoni, cori, compressore e riverbero veri; controllo per misure contro la versione precedente | metriche di `benchmark_strategy.md` | mancano gli ascolti |
+| M17 Ottimizzazione | parziale | SSE2 nel banco di filtri e nello YIN, buffer senza divisioni, rilascio che arriva a zero; profilatore | `zygote_perf`, `zygote_profile`, confronto bit per bit | 1,4 volte più veloce di 0.3.0, ancora 6 % di un core contro meno dell'1 % dei de-esser classici |
 | M18 Compatibilità | parziale | test di hosting VST3 con l'host JUCE | caricamento, latenza, stato | prove nei DAW (Ableton, Reaper, Cubase, Studio One, FL) da fare |
 | M19 Release candidate | — | — | — | dipende da M16–M18 |
 | Oltre la specifica: S Leveler | fatto (v1), facoltativo | ZSLE, [`sibilance_leveler.md`](sibilance_leveler.md) | livello chiesto, un guadagno per sibilante, identico a v0.2.0 da spento (903 casi); voci mai viste: `leveler_whistle.md` | errore residuo circa 2 dB, dal riferimento di voce |
@@ -36,5 +36,5 @@ accettazione, problemi noti e decisioni. Le decisioni architetturali motivate so
 2. Test d'ascolto ciechi a loudness allineata (`benchmark_strategy.md` §6) e taratura dei pesi di
    ZIG.
 3. Prove nei DAW, pluginval e validator Steinberg (download da approvare).
-4. Confronto con i de-esser commerciali (servono licenze).
+4. Rilevamento nelle voci doppie e nei cori (oggi prudente) e attacchi più rapidi a parità di latenza.
 5. Ottimizzazione (filterbank vettorizzato, FFT reale).

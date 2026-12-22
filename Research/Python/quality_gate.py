@@ -111,6 +111,7 @@ def main():
     ap.add_argument("--quick", action="store_true", help="fewer sentences, for a first look")
     ap.add_argument("--only", nargs="*", help="only these settings (development); the full gate decides")
     ap.add_argument("--test", action="store_true", help="final report: the test speakers and singers, once, after the design is frozen")
+    ap.add_argument("--count", type=int, help="sentences per voice (default 6; 3 with --quick)")
     a = ap.parse_args()
     for name in list(SETTINGS):
         if a.only and name not in a.only:
@@ -118,7 +119,7 @@ def main():
     t0 = time.time()
     ref = ROOT / "build" / f"baseline_v{a.reference}" / "zygote_render.exe"
     progs = [str(ref), str(exe())]
-    count = 3 if a.quick else 6
+    count = a.count or (3 if a.quick else 6)
     singers = sorted(TEST_SINGERS) if a.test else [s for s in SG.SINGERS if s not in TEST_SINGERS]
     speakers = R.TEST_SPEAKERS if a.test else R.TRAIN_SPEAKERS
     jobs = [(s, count, p, n, st) for s in speakers for p in progs for n, st in SETTINGS.items()]

@@ -99,6 +99,13 @@ included in this repository or in the binaries.
 - **CMUdict**, the CMU Pronouncing Dictionary (Copyright (C) 1993-2015 Carnegie Mellon University, BSD-style licence),
   https://github.com/cmusphinx/cmudict: used offline to find the phones of the PTDB-TUG sentences.
 
+### Material used only for measurements (0.4.0; no recording or excerpt is included)
+
+- **MUSDB18 7-second excerpts** (SiSEC 2018, Zenodo record 3270814, CC BY 4.0): real songs with their stems,
+  used to measure the plug-in on buses and masters.
+- **Choral Singing Dataset** (H. Cuesta, E. Gómez, A. Martorell, F. Loáiciga, 2018, Zenodo record 2649950,
+  CC BY-NC 4.0): choral recordings with one track per singer, used to measure doubles, sections and choirs.
+
 ## Development-only tools (not distributed with the plug-in)
 
 | Tool | Licence |
@@ -112,6 +119,9 @@ included in this repository or in the binaries.
 FabFilter and Pro-DS are trademarks of FabFilter; Waves, Sibilance and Renaissance are trademarks of Waves Audio; Slate Digital and
 FG-DS are trademarks of Slate Digital; SSL is a trademark of Solid State Logic; iZotope and RX are trademarks of iZotope/Native
 Instruments; Sonnox and SuprEsser are trademarks of Sonnox; oeksound and soothe are trademarks of oeksound; Eiosis is a trademark of
-its owner; TDR Nova is a product of Tokyo Dawn Records; Kilohearts is a trademark of Kilohearts AB; dbx is a trademark of Harman.
+its owner; TDR Nova is a product of Tokyo Dawn Records; Kilohearts is a trademark of Kilohearts AB; dbx is a trademark of Harman;
+Nectar is a trademark of iZotope; Pro-C and Pro-R are trademarks of FabFilter; Accusonus and ERA are trademarks of their owner;
+IK Multimedia is a trademark of IK Multimedia Production; Airwindows is the name of Chris Johnson's open-source plug-ins;
+sonible and smart:deess are trademarks of sonible.
 They are mentioned in the documentation only as references for comparison. ZYGOTE DEESS is not affiliated with, endorsed by
 or an emulation of any of these products or companies.
