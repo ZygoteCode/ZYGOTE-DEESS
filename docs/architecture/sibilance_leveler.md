@@ -89,7 +89,8 @@ mediano con i due stadi accesi era −13,2 dB per −12 chiesti; con lo sconto �
 Il guadagno viene moltiplicato per tre fattori tra 0 e 1:
 
 - **evento**: $\min(1,\text{confidenza}/0{,}75)$ trattenuta al massimo per tutta la sibilante, per
-  $S(\tilde P;\,0{,}15;\,0{,}4)$ sulla probabilità lisciata, che lo chiude appena il suono finisce;
+  $S(\tilde P;\,0{,}15;\,0{,}4)$ sulla probabilità lisciata, che lo chiude appena il suono finisce, e (dalla
+  0.4.0) per $1-S(\hat P_{plos};\,0{,}15;\,0{,}35)$, che lo chiude mentre suona uno scoppio (/st/, /ts/);
 - **presenza**: $S(h-h_{max};\,-18;\,-8)$, con $h$ il livello sopra 2 kHz dell'audio **che sta uscendo**
   e $h_{max}$ quello raggiunto dalla sibilante. La rampa del lookahead non tocca così la vocale prima e
   il rilascio non tocca quella dopo;

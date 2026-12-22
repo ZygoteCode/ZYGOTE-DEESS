@@ -370,7 +370,14 @@ da 1 e vale ($a_r$ = Adaptive Release/100):
 
 - $\times(1-0{,}6\,a_r)$ nelle fasi `Transition` e `Decay`;
 - $\times\,\texttt{longEventRelease}\cdot(1+0{,}5\,a_r)$ per eventi più lunghi di 150 ms;
-- $\times(1-0{,}5\,a_r\,P_{voiced})$ fuori dagli eventi.
+- $\times(1-0{,}5\,a_r\,P_{voiced})$ fuori dagli eventi;
+- $\times\big(1-0{,}97\,S(\Delta_A;4,10)\big)$ sempre, dove $\Delta_A$ è di quanti dB la banda alta dell'audio
+  **che sta uscendo** è sotto il massimo dell'evento (ritardo del lookahead): finita la sibilante, il
+  rilascio diventa fino a trenta volte più rapido e non entra nella vocale. Attacco e corpo della
+  sibilante non cambiano ([decisione 0011](../decisions/0011-release-into-vowels.md)).
+
+Un rilascio terminato vale esattamente 0 sotto $10^{-6}$ dB, così il guadagno torna esattamente 1 e il
+motore smette di calcolarlo.
 
 Il fattore d'attacco adattivo (solo senza lookahead) è $\kappa_a=1-0{,}7\,a_a\,S(\text{onset};4,12)$,
 con $a_a$ = Adaptive Attack/100: gli attacchi più netti vengono seguiti più in fretta. Dettagli,

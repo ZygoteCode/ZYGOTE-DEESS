@@ -477,9 +477,17 @@ $L_{hf}>L_{pk}-1{,}5$ dB; altrimenti `Sustain`.
 Confidenza, che ZLPE applica alle richieste di livello di ZDCE (§9):
 
 $$
-\mathrm{conf}=\operatorname{clamp}_{[0,1]}\Big(\tilde P\cdot\big[\text{attivo}\ ?\ c_0+(1-c_0)\,S(\text{età};0,d_{min})\ :\ c_0\big]\Big),
+\mathrm{conf}=\operatorname{clamp}_{[0,1]}\Big(\tilde P\cdot\big[\text{attivo}\ ?\ \max\big(c_0+(1-c_0)\,S(\text{età};0,d_{min}),\ E\big)\ :\ c_0\big]\Big),
 \qquad c_0=\operatorname{clamp}(0{,}6-0{,}5\,t_s,\;0{,}05,\;0{,}6)
 $$
+
+$$
+E=S(\tilde P;0{,}55;0{,}75)\,\big(1-S(\hat P_{plos};0{,}05;0{,}15)\big)
+$$
+
+$E$ (dalla 0.4.0) è la prova netta: una sibilante si distingue da uno scoppio già nei primi millisecondi
+(voci reali: $\hat P_{sib}$ 0,87 e $\hat P_{plos}$ 0,05 contro 0,69 e 0,24 delle /t/), quindi non aspetta
+la rampa di durata, che resta per i suoni ambigui ([decisione 0012](../decisions/0012-clear-evidence.md)).
 
 Riassunto a fine evento: durata $=\max(0,\text{età}-\text{sotto})$; picco $=w_f/w$ (oppure $f_{ev}$
 se $w=0$); livello di picco $=L_{pk}-V$ se $V>-119$ dB, altrimenti 0; salita; `burstLike` se
@@ -882,6 +890,10 @@ $$
 s\leftarrow\begin{cases}v & v>s,\ L>0\\ v+a_A(s-v) & v>s,\ L=0\\ v+a_R(s-v) & v<s\end{cases},\qquad
 a_A=a(\tau_A,f_s),\quad a_R=e^{-1/(\tau_R\max(r_{rel},0{,}05)f_s)}
 $$
+
+e $s\leftarrow0$ quando $v=0$ e $s<10^{-6}$ dB. Nel fattore $r_{rel}$ entra, dalla 0.4.0,
+$1-0{,}97\,S(\Delta_A;4,10)$ con $\Delta_A$ = dB della banda alta dell'audio in uscita sotto il massimo
+dell'evento ([`zyda_architecture.md` §4.7](../architecture/zyda_architecture.md#47-zlpe-modellazione-temporale)).
 
 Il livello del campione $n-(L-A)$ viene moltiplicato per la confidenza più alta dei $L-A$ campioni
 successivi: per un evento con livello costante e confidenza crescente, al primo campione audio la
