@@ -5,6 +5,7 @@
 #include "DSP/Core/DelayLine.h"
 #include "Engine/ZSCI/ZydaProcessor.h"
 #include "Parameters/ParameterLayout.h"
+#include "PluginProcessor/ChannelGroups.h"
 #include "Presets/PresetManager.h"
 #include "Utilities/EditHistory.h"
 
@@ -15,9 +16,11 @@
 namespace zygote
 {
 /** ZYGOTE DEESS plugin processor: wraps the JUCE-independent ZYDA engine.
-    Main bus mono or stereo (in == out) plus an optional mono/stereo sidechain bus. The engine
-    runs every block (also while bypassed, so switching back is seamless); bypass crossfades to
-    the input delayed by the reported latency. Latency changes (performance mode, lookahead) are
+    Main bus of any discrete layout up to 16 channels (in == out), one engine per pair of mirrored
+    speakers or single channel (ChannelGroups), plus an optional mono/stereo sidechain bus. The
+    engines run every block (also while bypassed, so switching back is seamless), except on digital
+    silence that has already left them and before the first sound: a render does not depend on how many
+    silent blocks the host sent before it; bypass crossfades to the input delayed by the reported latency. Latency changes (performance mode, lookahead) are
     computed on the audio thread and reported to the host from the message thread. Meters and
     scope samples reach the editor through lock-free FIFOs. */
 class ZygoteDeessProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -75,15 +78,34 @@ public:
     /** Latency the host has been told about (message thread). */
     [[nodiscard]] int reportedLatency() const noexcept { return getLatencySamples(); }
 
+    /** Engines in use and how many of them rest on silence (tests, editor). */
+    [[nodiscard]] int numEngines() const noexcept { return (int) voices.size(); }
+    [[nodiscard]] int numResting() const noexcept { return resting.load(); }
+
 private:
+    /** One engine and the channels it works on. */
+    struct Voice
+    {
+        std::unique_ptr<dsp::ZydaProcessor> engine;
+        ChannelGroups::Group channels;
+        juce::int64 silentFor = 0; // samples of digital silence at its inputs
+        bool untouched = true;     // nothing processed since prepareToPlay()
+    };
+
     void timerCallback() override;
     void publishCustomProfile() noexcept;
+    [[nodiscard]] dsp::ZydaProcessor& mainEngine() noexcept { return *voices[(std::size_t) mainVoice].engine; }
+    void setCustomProfileOnAll (const dsp::ZydaProcessor::CustomProfile& c) noexcept;
 
     juce::AudioProcessorValueTreeState state;
     params::ParameterReader reader;
     presets::PresetManager presetManager;
     EditHistory history;
-    dsp::ZydaProcessor engine;
+    std::vector<Voice> voices; // at least one
+    std::vector<int> delayedOnly;
+    int mainVoice = 0;
+    dsp::ZydaParameters lastParameters;
+    std::atomic<int> resting { 0 };
     juce::AudioProcessLoadMeasurer loadMeasurer;
 
     std::atomic<int> desiredLatency { 0 };
@@ -98,11 +120,12 @@ private:
     std::vector<float> scopeIn, scopeOut;
     std::vector<float> preProcess;
 
-    std::array<dsp::DelayLine, 2> bypassDelay;
+    std::vector<dsp::DelayLine> bypassDelay; // one per channel
     double bypassMix = 0.0, bypassStep = 0.0;
 
     std::atomic<double> learnRequest { 0.0 };
     std::atomic<bool> customAvailable { false }, customRestorePending { false };
+    bool learnedShared = true; // the profile learnt by the main engine has reached the others
     std::atomic<double> customS { 6500.0 }, customSh { 3500.0 }, customRel { -8.0 }, customRise { 15.0 }, customDuration { 120.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteDeessProcessor)

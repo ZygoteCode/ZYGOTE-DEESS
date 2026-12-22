@@ -206,6 +206,11 @@ TEST_CASE ("Listen Ahead: every sibilant heard to its end gets one exact gain, i
         const auto out = run (in, p, latency, 256, {}, &tel);
         REQUIRE (latency == 14400);
         const auto before = sibilantLevels (in, in, 0, 4.0), after = sibilantLevels (out, in, latency, 4.0);
+        if (performance != 3) // the vowels pass untouched, to the last bit (the STFT of the lanes rounds)
+            for (int i = (int) (4.0 * kRate); i + latency < (int) out.size(); ++i)
+                if (const double cycle = std::fmod (i / kRate, kCycle); cycle > 0.02 && cycle < kVowelEnd - 0.01)
+                    if (out[(std::size_t) (i + latency)] != in[(std::size_t) i])
+                        FAIL ("vowel changed at " << i / kRate << " s: " << in[(std::size_t) i] << " -> " << out[(std::size_t) (i + latency)]);
         double worst = 0.0;
         for (int k = 7; (k + 1) * 600 + latency / 48 < (int) (tel.size() / kTelNumColumns); ++k)
         {
@@ -434,6 +439,61 @@ TEST_CASE ("Optional stages: switching them on and off is silent, and off means 
     REQUIRE (biggest <= 1.02 * natural);
     for (std::size_t i = (std::size_t) (off + 24000); i < in.size(); ++i)
         REQUIRE (std::abs (out[i] - in[i - (std::size_t) latency]) < 1.0e-6f);
+}
+
+TEST_CASE ("prepare() leaves nothing of what came before: a used engine sounds exactly like a new one", "[processor][rt]")
+{
+    // Hosts activate a plug-in with its default settings, change them, and activate it again before they render.
+    struct Case { const char* name; std::function<void (ZydaParameters&)> set; };
+    const auto which = GENERATE (0, 1, 2, 3, 4, 5);
+    const std::array<Case, 6> cases { {
+        { "default", [] (ZydaParameters&) {} },
+        { "S Leveler and De-Whistle", [] (ZydaParameters& p) { p.leveler = p.whistle = true; } },
+        { "Listen Ahead", [] (ZydaParameters& p) { p.leveler = true; p.levelerLookahead = LevelerLookahead::Ms300; } },
+        { "High Quality", [] (ZydaParameters& p) { p.performance = PerformanceMode::HighQuality; p.mode = DeessMode::IntelligentHybrid; } },
+        { "Auto lookahead", [] (ZydaParameters& p) { p.lookahead = LookaheadChoice::Auto; } },
+        { "everything", [] (ZydaParameters& p) { p.leveler = p.whistle = p.stage2 = p.autoGain = true; p.stereo = StereoMode::AdaptiveLink;
+                                                 p.levelerLookahead = LevelerLookahead::Ms300; p.performance = PerformanceMode::Ultra; } } } };
+    const auto& c = cases[(std::size_t) which];
+    const auto in = phrase (4.0, kUneven, [] (double) { return 6100.0; });
+    const auto other = phrase (2.0, { -3.0, -12.0 });
+    const auto play = [] (ZydaProcessor& proc, const Signal& x)
+    {
+        Signal left = x, right = x;
+        for (auto& v : right)
+            v *= 0.8f;
+        for (int i = 0; i < (int) left.size(); i += 512)
+        {
+            float* io[] = { left.data() + i, right.data() + i };
+            proc.process (io, 2, std::min (512, (int) left.size() - i));
+        }
+        return left;
+    };
+    ZydaParameters target, before;
+    c.set (target);
+
+    ZydaProcessor fresh;
+    fresh.setParameters (target);
+    fresh.prepare (kRate, 512, 2);
+    const auto expected = play (fresh, in);
+
+    for (const int history : { 0, 1, 2 })
+    {
+        ZydaProcessor used;
+        used.setParameters (before);
+        used.prepare (kRate, 512, 2);
+        if (history == 1)
+            play (used, other);
+        used.setParameters (target);
+        if (history != 2) // 2: a session restored after the activation, before the first block
+            used.prepare (kRate, 512, 2);
+        const auto got = play (used, in);
+        double worst = 0.0;
+        for (std::size_t i = 0; i < got.size(); ++i)
+            worst = std::max (worst, (double) std::abs (got[i] - expected[i]));
+        INFO (c.name << (history == 0 ? ", prepared with other settings first" : history == 1 ? ", after two seconds of another voice" : ", set after prepare()") << ": largest difference " << worst);
+        CHECK (worst == 0.0);
+    }
 }
 
 TEST_CASE ("Optional stages: real-time safe, independent of the block size, robust to bad input", "[processor][rt]")

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "DSP/Analysis/SpectralFeatures.h"
-#include "DSP/Core/Experiments.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/OnePole.h"
 #include "Engine/ZSCE/SibilanceClassifier.h"
@@ -51,7 +50,7 @@ public:
     void prepare (double controlRateHz) noexcept
     {
         dtMs = 1000.0 / controlRateHz;
-        aProb = onePoleCoefficient (0.001 * ZD_KNOB ("ZD_PROB_MS", 2.0), controlRateHz);
+        aProb = onePoleCoefficient (0.002, controlRateHz);
         aPeak = onePoleCoefficient (0.005, controlRateHz);
         aSlope = onePoleCoefficient (0.003, controlRateHz);
         reset();
@@ -127,11 +126,9 @@ public:
         // Clear evidence does not wait for the duration ramp: a sibilant is told from a stop burst
         // in its first milliseconds (real voices: P(sibilant) 0.87 and P(plosive) 0.05 against 0.69
         // and 0.24 for /t/). The ramp stays for what is ambiguous.
-        if (active || ZD_KNOB ("ZD_CE_PRE", 0.0) > 0.5)
-            durationConfidence = std::max (durationConfidence, smoothstep (smoothed, ZD_KNOB ("ZD_CE_A1", 0.55), ZD_KNOB ("ZD_CE_A2", 0.75))
-                                                                   * (1.0 - smoothstep (p[kClassPlosive], ZD_KNOB ("ZD_CE_B1", 0.05), ZD_KNOB ("ZD_CE_B2", 0.15))));
-        const double gamma = ZD_KNOB ("ZD_CONF_GAMMA", 1.0);
-        conf = clamp01 ((gamma == 1.0 ? smoothed : std::pow (smoothed, gamma)) * durationConfidence);
+        if (active)
+            durationConfidence = std::max (durationConfidence, smoothstep (smoothed, 0.55, 0.75) * (1.0 - smoothstep (p[kClassPlosive], 0.05, 0.15)));
+        conf = clamp01 (smoothed * durationConfidence);
     }
 
     [[nodiscard]] bool isActive() const noexcept { return active; }

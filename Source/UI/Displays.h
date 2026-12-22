@@ -3,6 +3,7 @@
 #include "Engine/ZSCI/ZydaProcessor.h"
 #include "UI/Theme.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
 #include <array>
@@ -46,10 +47,21 @@ private:
 /** Frequency display (spec 11.3): input and output spectra, detection range, split frequency,
     the current attenuation bands with their depth, the S Leveler's shelf, the narrow cuts of
     De-Whistle and the sidechain filter curve. */
-class SpectrumDisplay final : public juce::Component
+class SpectrumDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     SpectrumDisplay();
+    /** Makes the edges of the shaded band draggable: Freq Low and Freq High (0.5.0). One drag is one edit for
+        the host and for undo; a double-click on an edge resets it. */
+    void setBandParameters (juce::RangedAudioParameter* low, juce::RangedAudioParameter* high);
+    /** x of an edge in this component (0 low, 1 high): tests and snapshots. */
+    [[nodiscard]] float handleX (int handle) const;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     /** Feeds scope samples (mono in / out) from the processor. */
     void pushSamples (const float* in, const float* out, int n);
     void setState (const dsp::ZydaMeters& m, double freqLow, double freqHigh, double scLow, double scHigh, double sampleRate);
@@ -57,9 +69,13 @@ public:
 
 private:
     static constexpr int kOrder = 11, kSize = 1 << kOrder;
+    juce::Rectangle<float> plotArea() const;
     float xForHz (float hz, juce::Rectangle<float> r) const;
+    float hzForX (float x, juce::Rectangle<float> r) const;
     float yForDb (float db, juce::Rectangle<float> r) const;
     void analyse();
+    int handleAt (juce::Point<float> p) const; // 0 low edge, 1 high edge, -1 none
+    void moveHandle (int handle, float hz);
 
     juce::dsp::FFT fft { kOrder };
     juce::dsp::WindowingFunction<float> window { (size_t) kSize, juce::dsp::WindowingFunction<float>::hann };
@@ -68,6 +84,8 @@ private:
     std::vector<float> specIn, specOut; // smoothed dB per bin
     dsp::ZydaMeters meters;
     double lowHz = 2000.0, highHz = 16000.0, scLowHz = 20.0, scHighHz = 20000.0, fs = 48000.0;
+    std::array<juce::RangedAudioParameter*, 2> band {};
+    int hovered = -1, dragged = -1;
 };
 
 /** Advanced view (spec 11.5): class probabilities, ZCFM vector, descriptors, guard cost,

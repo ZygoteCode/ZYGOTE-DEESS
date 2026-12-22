@@ -1,7 +1,6 @@
 #pragma once
 
 #include "DSP/Core/DelayLine.h"
-#include "DSP/Core/Experiments.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/OnePole.h"
 
@@ -38,6 +37,8 @@ namespace zygote::dsp
 class ShaperAnticipation
 {
 public:
+    static constexpr double kEventGateMs = 2.0; // G: an event is recognised about 2 ms after it starts
+
     void prepare (double sampleRate, int maxLookaheadSamples)
     {
         fs = sampleRate;
@@ -60,7 +61,7 @@ public:
         lookahead = std::clamp (lookaheadSamples, 0, activeDelay.capacity());
         window = lookahead - std::clamp (rampSamples, 0, lookahead);
         confidenceMax.setWindow (window);
-        gateLength = std::clamp ((int) std::lround (ZD_KNOB ("ZD_LEVEL_GATE_MS", 2.0) * 1.0e-3 * fs), 0, window);
+        gateLength = std::clamp ((int) std::lround (kEventGateMs * 1.0e-3 * fs), 0, window);
         activeMax.setWindow (gateLength);
     }
 
@@ -156,7 +157,7 @@ public:
             const double level = std::max (0.0, levelDb);
             levelDelay.push (level);
             const double now = levelDelay.read (lookahead - rampLength);
-            v = (now + ZD_KNOB ("ZD_LEVEL_FAR", 1.0) * a.gate * std::max (0.0, level - now)) * a.confidenceAhead;
+            v = (now + a.gate * std::max (0.0, level - now)) * a.confidenceAhead;
             v = ramp.process (hold.process (v));
             if (v > state)
                 state = v; // the ramp is the attack

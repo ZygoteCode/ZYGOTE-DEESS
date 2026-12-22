@@ -120,6 +120,8 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
     learnButton.setTooltip ("Analyses 20 s of voice and stores a Custom sibilance profile (peak frequencies, level, rise time).");
     learnButton.onClick = [this] { processor.requestLearn (20.0); learnTicks = 1; };
 
+    spectrum.setBandParameters (s.getParameter ("freqLow"), s.getParameter ("freqHigh"));
+
     // Undo / redo and A/B compare. A preset load and an A/B switch are one step each.
     for (auto* b : { &undoButton, &redoButton, &slotAButton, &slotBButton, &copySlotButton })
         addAndMakeVisible (b);

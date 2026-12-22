@@ -11,7 +11,7 @@
 param(
     [ValidateSet('Debug', 'Release', 'RelWithDebInfo')]
     [string] $Config = 'Release',
-    [string] $Target = '',
+    [string[]] $Target = @(),
     [switch] $Clean,
     [switch] $NoTests,
     [switch] $Fresh,
@@ -54,7 +54,7 @@ foreach ($d in $Define) { $configureArgs += "-D$d" }
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 
 $buildArgs = @('--build', $build, '--parallel')
-if ($Target) { $buildArgs += @('--target', $Target) }
+if ($Target) { $buildArgs += @('--target') + $Target }
 & $cmake @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 

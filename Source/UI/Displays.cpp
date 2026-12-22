@@ -230,11 +230,102 @@ void SpectrumDisplay::setState (const dsp::ZydaMeters& m, double freqLow, double
     fs = sampleRate;
 }
 
+juce::Rectangle<float> SpectrumDisplay::plotArea() const
+{
+    return getLocalBounds().toFloat().reduced (10.0f, 8.0f).withTrimmedTop (16.0f).withTrimmedBottom (14.0f);
+}
+
 float SpectrumDisplay::xForHz (float hz, juce::Rectangle<float> r) const
 {
     const float t = std::log (juce::jlimit (40.0f, 20000.0f, hz) / 40.0f) / std::log (20000.0f / 40.0f);
     return r.getX() + t * r.getWidth();
 }
+
+float SpectrumDisplay::hzForX (float x, juce::Rectangle<float> r) const
+{
+    return 40.0f * std::pow (20000.0f / 40.0f, juce::jlimit (0.0f, 1.0f, (x - r.getX()) / std::max (1.0f, r.getWidth())));
+}
+
+//==================================================================================================
+void SpectrumDisplay::setBandParameters (juce::RangedAudioParameter* low, juce::RangedAudioParameter* high)
+{
+    band = { low, high };
+    setTooltip ("Drag the edges of the shaded band to set Freq Low and Freq High; double-click an edge to reset it.");
+}
+
+float SpectrumDisplay::handleX (int handle) const { return xForHz ((float) (handle == 0 ? lowHz : highHz), plotArea()); }
+
+int SpectrumDisplay::handleAt (juce::Point<float> p) const
+{
+    const auto r = plotArea();
+    if (band[0] == nullptr || band[1] == nullptr || ! r.expanded (8.0f, 4.0f).contains (p))
+        return -1;
+    const float d0 = std::abs (p.x - handleX (0)), d1 = std::abs (p.x - handleX (1));
+    return std::min (d0, d1) > 8.0f ? -1 : (d0 <= d1 ? 0 : 1);
+}
+
+void SpectrumDisplay::moveHandle (int handle, float hz)
+{
+    // The engine keeps the edges at least a third of an octave apart; the handles do not promise more.
+    hz = handle == 0 ? std::min (hz, 0.8f * (float) highHz) : std::max (hz, 1.25f * (float) lowHz);
+    auto& p = *band[(std::size_t) handle];
+    const auto range = p.getNormalisableRange();
+    hz = juce::jlimit (range.start, range.end, hz);
+    (handle == 0 ? lowHz : highHz) = hz;
+    p.setValueNotifyingHost (p.convertTo0to1 (hz));
+    repaint();
+}
+
+void SpectrumDisplay::mouseMove (const juce::MouseEvent& e)
+{
+    const int h = handleAt (e.position);
+    if (h == hovered)
+        return;
+    hovered = h;
+    setMouseCursor (h >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    repaint();
+}
+
+void SpectrumDisplay::mouseExit (const juce::MouseEvent&)
+{
+    if (dragged < 0 && hovered >= 0)
+    {
+        hovered = -1;
+        repaint();
+    }
+}
+
+void SpectrumDisplay::mouseDown (const juce::MouseEvent& e)
+{
+    dragged = e.mods.isLeftButtonDown() ? handleAt (e.position) : -1;
+    if (dragged >= 0)
+        band[(std::size_t) dragged]->beginChangeGesture();
+}
+
+void SpectrumDisplay::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragged >= 0)
+        moveHandle (dragged, hzForX (e.position.x, plotArea()));
+}
+
+void SpectrumDisplay::mouseUp (const juce::MouseEvent&)
+{
+    if (dragged >= 0)
+        band[(std::size_t) dragged]->endChangeGesture();
+    dragged = -1;
+}
+
+void SpectrumDisplay::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int h = handleAt (e.position);
+    if (h < 0)
+        return;
+    auto& p = *band[(std::size_t) h];
+    p.beginChangeGesture();
+    p.setValueNotifyingHost (p.getDefaultValue());
+    p.endChangeGesture();
+}
+//==================================================================================================
 
 float SpectrumDisplay::yForDb (float db, juce::Rectangle<float> r) const
 {
@@ -245,12 +336,10 @@ void SpectrumDisplay::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
     drawPanel (g, bounds);
-    auto r = bounds.reduced (10.0f, 8.0f);
-    auto title = r.removeFromTop (16.0f);
+    const auto r = plotArea();
     g.setFont (font (11.5f, true));
     g.setColour (c::textSecondary);
-    g.drawText ("FREQUENCY", title, juce::Justification::centredLeft);
-    r.removeFromBottom (14.0f);
+    g.drawText ("FREQUENCY", bounds.reduced (10.0f, 8.0f).removeFromTop (16.0f), juce::Justification::centredLeft);
 
     // Grid
     g.setFont (font (9.5f));
@@ -350,6 +439,28 @@ void SpectrumDisplay::paint (juce::Graphics& g)
         g.setColour (col);
         g.strokePath (p, juce::PathStrokeType (1.4f));
     };
+    // Handles of the detection band: a line and a grip on each edge, with the frequency while in use.
+    if (band[0] != nullptr && band[1] != nullptr)
+        for (int h = 0; h < 2; ++h)
+        {
+            const bool active = h == dragged || (dragged < 0 && h == hovered);
+            const float x = handleX (h);
+            g.setColour (c::regionS.withAlpha (active ? 1.0f : 0.45f));
+            g.fillRect (x - 0.75f, r.getY(), 1.5f, r.getHeight());
+            g.fillRoundedRectangle (x - 3.0f, r.getCentreY() - 11.0f, 6.0f, 22.0f, 3.0f);
+            if (active)
+            {
+                const double hz = h == 0 ? lowHz : highHz;
+                const juce::String text = hz >= 1000.0 ? juce::String (hz / 1000.0, 2) + " kHz" : juce::String ((int) hz) + " Hz";
+                const auto box = juce::Rectangle<float> (62.0f, 16.0f).withCentre ({ juce::jlimit (r.getX() + 31.0f, r.getRight() - 31.0f, x), r.getBottom() - 12.0f });
+                g.setColour (c::panel.withAlpha (0.9f));
+                g.fillRoundedRectangle (box, 3.0f);
+                g.setColour (c::textPrimary);
+                g.setFont (font (10.5f, true));
+                g.drawText (text, box, juce::Justification::centred);
+            }
+        }
+
     bell (meters.cutHzSh, meters.grShDb, c::regionSh, 0.9f);
     bell (meters.cutHzS, meters.grSDb, c::regionS, 0.7f);
     bell (meters.eventPeakHz, meters.grStage2Db, c::stage2, 0.25f);

@@ -7,6 +7,7 @@ namespace zygote
 namespace
 {
     const juce::Identifier kCustomProfileType { "CustomProfile" };
+    constexpr juce::int64 kLongAgo = juce::int64 { 1 } << 40; // samples of silence before the first sound
 }
 
 ZygoteDeessProcessor::ZygoteDeessProcessor()
@@ -37,7 +38,7 @@ bool ZygoteDeessProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
 {
     const auto in = layouts.getMainInputChannelSet();
     const auto out = layouts.getMainOutputChannelSet();
-    if (in != out || (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo()))
+    if (in != out || ! isSupportedMainLayout (in))
         return false;
     if (layouts.inputBuses.size() > 1)
     {
@@ -50,53 +51,123 @@ bool ZygoteDeessProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
 
 void ZygoteDeessProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    const int channels = juce::jlimit (1, 2, getMainBusNumOutputChannels());
+    const int channels = juce::jlimit (1, ChannelGroups::kMaxChannels, getMainBusNumOutputChannels());
+    // A host may set only the number of channels: then the layout is the usual one for that number.
+    auto layout = getChannelLayoutOfBus (false, 0);
+    if (layout.size() != channels)
+        layout = juce::AudioChannelSet::canonicalChannelSet (channels);
+    const auto split = channelGroups (layout);
     sampleRateValue.store (sampleRate);
     loadMeasurer.reset (sampleRate, samplesPerBlock);
-    engine.setParameters (reader.read());
-    engine.prepare (sampleRate, samplesPerBlock, channels);
+    lastParameters = reader.read();
+    voices.resize (split.groups.size());
+    for (std::size_t i = 0; i < voices.size(); ++i)
+    {
+        auto& v = voices[i];
+        if (v.engine == nullptr)
+            v.engine = std::make_unique<dsp::ZydaProcessor>();
+        v.channels = split.groups[i];
+        v.silentFor = kLongAgo; // at rest until the first sound
+        v.untouched = true;
+        v.engine->setParameters (lastParameters);
+        v.engine->prepare (sampleRate, samplesPerBlock, v.channels.size());
+    }
+    delayedOnly = split.delayedOnly;
+    mainVoice = split.main;
+    resting.store (0);
     if (customRestorePending.exchange (false) || customAvailable.load())
-        engine.setCustomProfile ({ customS.load(), customSh.load(), customRel.load(), customRise.load(), customDuration.load() });
-    const int maxLatency = (int) std::ceil (sampleRate * (dsp::kMaxLookaheadMs + 50.0) * 1.0e-3) + 8192;
+        setCustomProfileOnAll ({ customS.load(), customSh.load(), customRel.load(), customRise.load(), customDuration.load() });
+    // The longest latency any setting can ask for (Listen Ahead, or lookahead plus an STFT) and one block.
+    const double longestMs = std::max (dsp::kMaxLookaheadMs + 50.0, dsp::levelerLookaheadMilliseconds (dsp::LevelerLookahead::Ms300) + 1.0);
+    const int maxLatency = (int) std::ceil (sampleRate * longestMs * 1.0e-3) + std::max (8192, samplesPerBlock);
+    bypassDelay.resize ((std::size_t) channels);
     for (auto& d : bypassDelay)
         d.prepare (maxLatency);
     preProcess.assign ((std::size_t) std::max (1, samplesPerBlock), 0.0f);
     bypassMix = reader.bypassed() ? 1.0 : 0.0;
     bypassStep = 1.0 / (0.010 * sampleRate);
-    const int latency = engine.latencySamples();
+    const int latency = mainEngine().latencySamples();
     desiredLatency.store (latency);
     setLatencySamples (latency);
 }
 
+namespace
+{
+bool isSilent (const float* const* data, int channels, int samples) noexcept
+{
+    for (int ch = 0; ch < channels; ++ch)
+        if (juce::FloatVectorOperations::findMinAndMax (data[ch], samples) != juce::Range<float> {})
+            return false;
+    return true;
+}
+
+bool sameParameters (const dsp::ZydaParameters& a, const dsp::ZydaParameters& b) noexcept
+{
+    for (const auto& spec : dsp::parameterSpecs())
+        if (spec.read (a) != spec.read (b))
+            return false;
+    return true;
+}
+
+/** What the editor sees of an engine at rest: its settings, and silence. */
+dsp::ZydaMeters atRest (dsp::ZydaMeters m, int samples) noexcept
+{
+    m.grSDb = m.grShDb = m.grStage2Db = m.grBroadbandDb = m.grTotalDb = m.levelerGainDb = 0.0f;
+    m.sibilanceProbability = m.confidence = 0.0f;
+    m.eventActive = false;
+    m.eventPhase = 0;
+    m.classes = {};
+    m.classes[(std::size_t) dsp::kClassSilence] = 1.0f;
+    m.cSib = m.cFric = m.cTrans = m.cHarm = m.guardCost = 0.0f;
+    m.inputPeakDb = m.outputPeakDb = m.inputRmsDb = m.outputRmsDb = m.removedRmsDb = -120.0f;
+    m.whistleDb = {};
+    m.blockSamples = samples;
+    return m;
+}
+} // namespace
+
 void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    if (voices.empty())
+        return; // not prepared
     const int numSamples = buffer.getNumSamples();
     juce::AudioProcessLoadMeasurer::ScopedTimer loadTimer (loadMeasurer, numSamples);
     auto mainBus = getBusBuffer (buffer, true, 0);
-    const int channels = juce::jlimit (1, 2, mainBus.getNumChannels());
+    const int channels = juce::jmin (mainBus.getNumChannels(), (int) bypassDelay.size());
 
     const auto p = reader.read();
-    engine.setParameters (p);
+    const bool changed = ! sameParameters (p, lastParameters);
+    lastParameters = p;
+    for (auto& v : voices)
+        v.engine->setParameters (p);
     desiredLatency.store (dsp::ZydaProcessor::latencyFor (p, getSampleRate()));
 
     if (const double learn = learnRequest.exchange (0.0); learn > 0.0)
-        engine.startLearning (learn);
-    if (customRestorePending.exchange (false))
-        engine.setCustomProfile ({ customS.load(), customSh.load(), customRel.load(), customRise.load(), customDuration.load() });
-
-    // Scope: mono input before processing.
-    if ((int) preProcess.size() < numSamples)
-        return; // host exceeded the announced block size: refuse to allocate on the audio thread
-    for (int i = 0; i < numSamples; ++i)
     {
-        float v = mainBus.getSample (0, i);
-        if (channels > 1)
-            v = 0.5f * (v + mainBus.getSample (1, i));
-        preProcess[(std::size_t) i] = v;
+        mainEngine().startLearning (learn);
+        learnedShared = false;
     }
+    if (customRestorePending.exchange (false))
+        setCustomProfileOnAll ({ customS.load(), customSh.load(), customRel.load(), customRise.load(), customDuration.load() });
 
-    // Dry copy for the bypass crossfade (delayed by the latency the host compensates).
+    if ((int) preProcess.size() < numSamples || numSamples == 0)
+        return; // host exceeded the announced block size: refuse to allocate on the audio thread
+
+    // Mono view of a block for the editor's spectrum: each pair as its mid, the pairs summed.
+    const auto monoSample = [&] (int i)
+    {
+        float sum = 0.0f;
+        for (const auto& v : voices)
+            if (v.channels.first < channels)
+                sum += v.channels.second >= 0 && v.channels.second < channels
+                         ? 0.5f * (mainBus.getSample (v.channels.first, i) + mainBus.getSample (v.channels.second, i))
+                         : mainBus.getSample (v.channels.first, i);
+        return sum;
+    };
+    for (int i = 0; i < numSamples; ++i)
+        preProcess[(std::size_t) i] = monoSample (i);
+
     const int latency = getLatencySamples();
 
     const float* sc[2] {};
@@ -108,17 +179,66 @@ void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         for (int ch = 0; ch < scChannels; ++ch)
             sc[ch] = scBus.getReadPointer (ch);
     }
+    const bool scSilent = scChannels == 0 || p.sidechain == dsp::SidechainSource::Internal || isSilent (sc, scChannels, numSamples);
 
-    float* io[2] { mainBus.getWritePointer (0), channels > 1 ? mainBus.getWritePointer (1) : nullptr };
-    // Keep the input for the bypass path before the engine overwrites it. The delay lines always
+    // Keep the input for the bypass path before the engines overwrite it. The delay lines always
     // run, so a bypass switch is instant and click-free (10 ms crossfade).
     const bool bypassed = reader.bypassed();
     const bool needDry = bypassed || bypassMix > 0.0;
     for (int ch = 0; ch < channels; ++ch)
+    {
+        const float* data = mainBus.getReadPointer (ch);
         for (int i = 0; i < numSamples; ++i)
-            bypassDelay[(std::size_t) ch].push ((double) io[ch][i]);
+            bypassDelay[(std::size_t) ch].push ((double) data[i]);
+    }
 
-    engine.process (io, channels, numSamples, scChannels > 0 ? sc : nullptr, scChannels);
+    // The engines. One that has had only digital silence for its latency and a second more holds
+    // nothing but silence: it rests until a signal or a new setting arrives, and its output is the
+    // silence already in the buffer.
+    const juce::int64 restAfter = (juce::int64) (getSampleRate() + mainEngine().latencySamples());
+    dsp::ZydaMeters shown;
+    bool haveShown = false;
+    int atRestNow = 0;
+    for (auto& v : voices)
+    {
+        const int n = v.channels.size();
+        if (v.channels.first >= channels || v.channels.second >= channels)
+            continue;
+        float* io[2] { mainBus.getWritePointer (v.channels.first), n > 1 ? mainBus.getWritePointer (v.channels.second) : nullptr };
+        const bool silent = scSilent && (v.untouched || ! changed) && isSilent (io, n, numSamples);
+        v.silentFor = silent ? std::min (v.silentFor, kLongAgo) + numSamples : 0;
+        dsp::ZydaMeters m;
+        if (v.silentFor > restAfter)
+        {
+            ++atRestNow;
+            m = atRest (v.engine->meters(), numSamples);
+        }
+        else
+        {
+            v.untouched = false;
+            v.engine->process (io, n, numSamples, scChannels > 0 ? sc : nullptr, scChannels);
+            m = v.engine->meters();
+        }
+        // The editor follows the group with the loudest sibilant of the moment, the main one otherwise.
+        const bool isMain = &v == &voices[(std::size_t) mainVoice];
+        const float in = haveShown ? std::max (shown.inputPeakDb, m.inputPeakDb) : m.inputPeakDb;
+        const float out = haveShown ? std::max (shown.outputPeakDb, m.outputPeakDb) : m.outputPeakDb;
+        if (! haveShown || (m.eventActive && (! shown.eventActive || m.inputRmsDb > shown.inputRmsDb)) || (isMain && ! shown.eventActive))
+            shown = m;
+        shown.inputPeakDb = in;
+        shown.outputPeakDb = out;
+        haveShown = true;
+    }
+    resting.store (atRestNow);
+
+    for (const int ch : delayedOnly)
+    {
+        if (ch >= channels)
+            continue;
+        auto* data = mainBus.getWritePointer (ch);
+        for (int i = 0; i < numSamples; ++i)
+            data[i] = (float) bypassDelay[(std::size_t) ch].read (latency + (numSamples - 1 - i));
+    }
 
     if (needDry)
     {
@@ -127,8 +247,9 @@ void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             bypassMix = bypassed ? std::min (1.0, bypassMix + bypassStep) : std::max (0.0, bypassMix - bypassStep);
             for (int ch = 0; ch < channels; ++ch)
             {
+                auto* data = mainBus.getWritePointer (ch);
                 const double dry = bypassDelay[(std::size_t) ch].read (latency + (numSamples - 1 - i));
-                io[ch][i] = (float) ((1.0 - bypassMix) * io[ch][i] + bypassMix * dry);
+                data[i] = (float) ((1.0 - bypassMix) * data[i] + bypassMix * dry);
             }
         }
     }
@@ -136,8 +257,8 @@ void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // Meters and scope for the editor (dropped when the editor is not reading).
     {
         const auto scope = meterFifo.write (1);
-        if (scope.blockSize1 > 0)
-            meterRing[(std::size_t) scope.startIndex1] = engine.meters();
+        if (scope.blockSize1 > 0 && haveShown)
+            meterRing[(std::size_t) scope.startIndex1] = shown;
     }
     {
         const auto w = scopeFifo.write (numSamples);
@@ -146,24 +267,37 @@ void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             for (int k = 0; k < size; ++k)
             {
                 const int i = offset + k;
-                float out = io[0][i];
-                if (channels > 1)
-                    out = 0.5f * (out + io[1][i]);
                 scopeIn[(std::size_t) (start + k)] = preProcess[(std::size_t) i];
-                scopeOut[(std::size_t) (start + k)] = out;
+                scopeOut[(std::size_t) (start + k)] = monoSample (i);
             }
         };
         copy (w.startIndex1, w.blockSize1, 0);
         copy (w.startIndex2, w.blockSize2, w.blockSize1);
     }
 
-    if (engine.hasCustomProfile() && ! engine.isLearning())
+    if (mainEngine().hasCustomProfile() && ! mainEngine().isLearning())
+    {
         publishCustomProfile();
+        if (! learnedShared)
+        {
+            const auto c = mainEngine().customProfile();
+            for (auto& v : voices)
+                if (v.engine.get() != &mainEngine())
+                    v.engine->setCustomProfile (c);
+            learnedShared = true;
+        }
+    }
+}
+
+void ZygoteDeessProcessor::setCustomProfileOnAll (const dsp::ZydaProcessor::CustomProfile& c) noexcept
+{
+    for (auto& v : voices)
+        v.engine->setCustomProfile (c);
 }
 
 void ZygoteDeessProcessor::publishCustomProfile() noexcept
 {
-    const auto c = engine.customProfile();
+    const auto c = mainEngine().customProfile();
     customS.store (c.sPeakHz);
     customSh.store (c.shPeakHz);
     customRel.store (c.typicalRelDb);
@@ -176,7 +310,7 @@ void ZygoteDeessProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffe
 {
     // Host bypass: the input delayed by the reported latency, so the timing does not jump.
     auto mainBus = getBusBuffer (buffer, true, 0);
-    const int channels = juce::jlimit (1, 2, mainBus.getNumChannels());
+    const int channels = juce::jmin (mainBus.getNumChannels(), (int) bypassDelay.size());
     const int latency = getLatencySamples();
     for (int ch = 0; ch < channels; ++ch)
     {

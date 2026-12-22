@@ -2,7 +2,6 @@
 
 #include "DSP/Analysis/SpectralFeatures.h"
 #include "DSP/Core/DelayLine.h"
-#include "DSP/Core/Experiments.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/OnePole.h"
 #include "DSP/Filtering/Svf.h"
@@ -184,13 +183,12 @@ public:
         double referenceDb = kFloorDb;  // voice before the sibilant
         double afterPower = 0.0, afterMs = 0.0; // voiced power heard after it
         double excessDb = 0.0, gainDb = 0.0, plateauDb = kFloorDb, shelfHz = 3000.0;
-        double predictedRelDb = 0.0;    // the predictor's level re referenceDb at the end of the sound
         double probabilitySum = 0.0;    // smoothed sibilant probability over the event: how sure it is a sibilant
         int probabilitySteps = 0;
         [[nodiscard]] double certainty() const noexcept
         {
             const double p = probabilitySteps > 0 ? probabilitySum / probabilitySteps : 0.0;
-            return smoothstep (p, ZD_KNOB ("ZD_LEV_P1", 0.45), ZD_KNOB ("ZD_LEV_P2", 0.65));
+            return smoothstep (p, 0.45, 0.65);
         }
         double lossSum = 0.0;           // De-Whistle: what its cuts took from this sibilant (dB, summed per step)
         int lossSteps = 0;
@@ -198,6 +196,7 @@ public:
         [[nodiscard]] double lossDb() const noexcept { return lossSteps > 0 ? lossSum / lossSteps : 0.0; }
     };
     static constexpr int kSegments = 16;
+    static constexpr double kBeforeWeightMs = 500.0; // weight of the voice before a sibilant against the one after it
 
     /** on: keep the timeline; delay: input samples between the analysis and the output ramp of the
         segments (lane latency + leveler delay); preRoll / postRoll: margins of a segment. */
@@ -253,8 +252,8 @@ public:
                 if (finishedValid)
                 {
                     current->sDb = finishedLevelDb;
-                    current->predictedRelDb = level;
                     refine (*current, c);
+                    lastGain = current->gainDb; // shown by the editor: the exact one, not the prediction
                 }
                 else
                 {
@@ -273,7 +272,7 @@ public:
                 g.afterMs += dtMs;
                 refine (g, c);
             }
-            if (now >= g.freezeAt && (! g.open || ZD_KNOB ("ZD_LEV_FREEZE_OPEN", 0.0) > 0.5))
+            if (now >= g.freezeAt && ! g.open)
                 g.frozen = true; // a sibilant longer than D keeps following its estimate while it leaves
         }
         // Segments that have left the output (with a margin for the release ramp) are dropped.
@@ -354,14 +353,9 @@ private:
     void refine (Segment& g, const Config& c) const noexcept
     {
         double reference = g.referenceDb;
-        const double afterMode = ZD_KNOB ("ZD_LEV_AFTER", 2.0);
-        if (g.afterMs >= 20.0 && afterMode > 0.5)
-        {
-            const double wBefore = afterMode > 1.5 ? ZD_KNOB ("ZD_LEV_BEFORE_MS", 500.0) : g.afterMs;
-            reference = powerToDb ((wBefore * dbToPower (g.referenceDb) + g.afterPower) / (wBefore + g.afterMs));
-        }
-        const double mix = ZD_KNOB ("ZD_LEV_MIX", 0.0); // 0: the exact mean, 1: the predictor's level
-        const double lvl = (1.0 - mix) * (g.sDb - reference) + mix * (g.predictedRelDb + g.referenceDb - reference);
+        if (g.afterMs >= 20.0) // the second before it is a long average, the voice after it 100 ms or so: weighted by time
+            reference = powerToDb ((kBeforeWeightMs * dbToPower (g.referenceDb) + g.afterPower) / (kBeforeWeightMs + g.afterMs));
+        const double lvl = g.sDb - reference;
         const double wanted = c.targetDb + (1.0 - clamp01 (c.evenness)) * (lvl - typicalLevel());
         g.excessDb = lvl - wanted;
         g.gainDb = sure (g, limited (g.excessDb - g.lossDb(), c));
@@ -370,10 +364,7 @@ private:
     /** Raising needs certainty: an uncertain event (an /h/, a breath) is never lifted; reductions stay whole. */
     static double sure (const Segment& g, double gainDb) noexcept
     {
-        const double mode = ZD_KNOB ("ZD_LEV_CERT", 2.0); // 0 off, 1 both signs, 2 lift only
-        if (mode < 0.5 || (mode > 1.5 && gainDb >= 0.0))
-            return gainDb;
-        return gainDb * g.certainty();
+        return gainDb >= 0.0 ? gainDb : gainDb * g.certainty();
     }
 
     std::array<Segment, kSegments> segmentsRing {};

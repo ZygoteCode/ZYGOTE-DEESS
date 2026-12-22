@@ -788,8 +788,10 @@ double ZydaProcessor::longLevelSample (Lane& l, int laneIndex, double y, double&
             hz = otherHz;
         }
     }
-    g *= burst;
-    g = g + l.postSmooth * (l.postGain - g);
+    const double target = g * burst;
+    g = target + l.postSmooth * (l.postGain - target);
+    if (target == 0.0 && std::abs (g) < 1.0e-4)
+        g = 0.0; // as in LevelShaper: a decay never ends, and the vowel has to pass untouched
     l.postGain = g;
     l.grLevel = g;
     if (std::abs (hz - l.postShelfHz) > 1.0)
@@ -1051,6 +1053,14 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
 
     if (pendingValid && ! switching && ! parametersDiffer (pending, config.p))
         pendingValid = false; // the host sends the parameters every block: nothing changed
+    if (pendingValid && sampleIndex == 0)
+    {
+        // Nothing has been heard since the start: these settings are simply the settings, as if they had
+        // been there in prepare(). A host that restores a session after activating gets no fade at the start.
+        applyConfig (pending);
+        pendingValid = false;
+        reset();
+    }
     if (pendingValid && ! switching)
     {
         const ZydaParameters& p = pending;
