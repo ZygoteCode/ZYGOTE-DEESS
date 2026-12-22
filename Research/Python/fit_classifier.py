@@ -7,6 +7,8 @@ analysis (zygote_render telemetry), weighted as SHARES:
   real speech       PTDB-TUG, 14 speakers, automatic phone labels (align_ptdb.py, real_rows.py)
   synthetic voices  zd/corpus.py, exact labels, 192 utterances (synth_rows.py)
   sung vowels       VocalSet, 14 singers: nothing in them is a sibilant (singing_rows.py)
+  (music            full mixes of MUSDB18 training songs labelled with their stems, music_rows.py:
+                    development only, see SHARES)
 
 Tests never seen in training: 6 other speakers reading other sentences (as recorded and through
 random recording chains), 72 other synthetic utterances, 6 other singers.
@@ -47,6 +49,11 @@ K = len(C.CLASSES)
 HIDDEN = 16
 L2 = 1e-4
 SHARES = {"real speech": 0.55, "synthetic": 0.30, "sung vowels": 0.15}
+# The music rows (full mixes labelled with their stems) are kept for development only: with a 6 %
+# share they found 72 % of the sung sibilants in held-out mixes instead of 41 %, but called 1.35 % of
+# cymbals and instruments a sibilant instead of 0.32 %, and /t/ and sung vowels got worse
+# (quality_gate.py): not accepted. fit_classifier.py --dev --music to try again.
+MUSIC_SHARE = 0.06
 STEP = 3                    # one row in three: 12 ms, neighbouring rows are almost equal
 MODEL = ROOT / "Research" / "Generated" / "classifier_model.npz"
 
@@ -102,7 +109,7 @@ def class_weights(y):
     return np.sqrt(c.sum() / (K * np.maximum(c, 1.0)))[y]
 
 
-def training_set(speakers, singers, warp=True):
+def training_set(speakers, singers, warp=True, songs=None):
     d = S.load("train", speakers)
     ok = S.judged(d) & (warp | (d["speed"] == 1.0))
     parts = {"real speech": (d["X"][ok][::STEP], d["y"][ok][::STEP].astype(int))}
@@ -111,9 +118,12 @@ def training_set(speakers, singers, warp=True):
     X, sings, _ = S.sung(singers)
     X = X[sings][::STEP]
     parts["sung vowels"] = (X, np.full(X.shape[0], C.VOWEL))
+    if SHARES.get("music", 0.0) > 0.0:
+        X, y = S.music(songs if songs is not None else S.music_songs())
+        parts["music"] = (X[::STEP], y[::STEP])
     w = []
     for name, (_, y) in parts.items():
-        v = class_weights(y) if name != "sung vowels" else np.ones(y.size)
+        v = class_weights(y) if name not in ("sung vowels",) else np.ones(y.size)
         w.append(SHARES[name] * v / v.sum())
     return np.concatenate([p[0] for p in parts.values()]), np.concatenate([p[1] for p in parts.values()]), np.concatenate(w), \
         {n: p[1].size for n, p in parts.items()}
@@ -216,7 +226,11 @@ def development(a):
     t = time.time()
     speakers = [s for s in R.TRAIN_SPEAKERS if s not in DEV_SPEAKERS]
     singers, held = S.SING_TRAIN[:-3], S.SING_TRAIN[-3:]
-    X, y, w, _ = training_set(speakers, singers, not a.no_warp)
+    songs = S.music_songs()
+    if a.music:
+        SHARES["music"] = MUSIC_SHARE
+    X, y, w, _ = training_set(speakers, singers, not a.no_warp, songs[:-15])
+    Xm, ym = S.music(songs[-15:])
     net, _ = fit(X, y, w, a.hidden, seed=a.seed, maxiter=a.iterations)
     d = S.load("dev", DEV_SPEAKERS)
     ok = S.judged(d)
@@ -225,10 +239,12 @@ def development(a):
     u = S.UNIT[d["unit"]]
     share = lambda q, units: 100 * np.mean(q[ok & np.isin(u, units)] >= 0.5)
     Xs, _, minutes = S.sung(held)
-    for name, q, s in (("v0.1.0", old, probability_v010(Xs)[:, 0]), (f"hidden {a.hidden} warp {not a.no_warp} seed {a.seed}", p, net(Xs)[:, 0])):
+    for name, q, s, m in (("v0.1.0", old, probability_v010(Xs)[:, 0], probability_v010(Xm)[:, 0]),
+                          (f"hidden {a.hidden} warp {not a.no_warp} music {a.music} seed {a.seed}", p, net(Xs)[:, 0], net(Xm)[:, 0])):
         pr, rc, f1 = S.binary(d["y"][ok], q[ok])
-        print(f"{name:30s} P {pr:.3f} R {rc:.3f} F1 {f1:.3f} AP {S.average_precision(d['y'][ok], q[ok]):.4f} | T {share(q, ['T']):.0f} % "
-              f"SH/CH {share(q, ['SH', 'ZH', 'CH', 'JH']):.0f} % F/TH {share(q, ['F', 'TH']):.1f} % | sung events/min {S.false_events(s) / minutes:.2f}")
+        print(f"{name:42s} P {pr:.3f} R {rc:.3f} F1 {f1:.3f} AP {S.average_precision(d['y'][ok], q[ok]):.4f} | T {share(q, ['T']):.1f} % "
+              f"SH/CH {share(q, ['SH', 'ZH', 'CH', 'JH']):.0f} % F/TH {share(q, ['F', 'TH']):.1f} % | sung events/min {S.false_events(s) / minutes:.2f} | "
+              f"mixes held out: sung S found {100 * np.mean(m[ym == C.SIB] >= 0.5):.1f} %, rest called S {100 * np.mean(m[ym != C.SIB] >= 0.5):.2f} %")
     print(f"{X.shape[0]} rows, {time.time() - t:.0f} s")
 
 
@@ -280,6 +296,7 @@ def main():
     ap.add_argument("--report", action="store_true", help="only rewrite the report, from the saved model")
     ap.add_argument("--golden", action="store_true", help="only rewrite the unit-test reference from the saved model")
     ap.add_argument("--no-warp", action="store_true")
+    ap.add_argument("--music", action="store_true", help="development: with the music rows")
     ap.add_argument("--hidden", type=int, default=HIDDEN)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--iterations", type=int, default=220)
@@ -324,13 +341,13 @@ def main():
         f1[title] = S.binary(yt, p)[2]
         level = Xt[:, FEATURE_NAMES.index("rel_hf")]
         thr = max(np.arange(-30.0, 6.1, 1.0), key=lambda t: S.binary(yt, (level >= t).astype(float))[2])
-        L += [score_line("**ZSCE v0.2.0**", yt, p), score_line("ZSCE v0.1.0 (solo sintetico)", yt, probability_v010(Xt)[:, 0]),
+        L += [score_line("**ZSCE v0.4.0**", yt, p), score_line("ZSCE v0.1.0 (solo sintetico)", yt, probability_v010(Xt)[:, 0]),
               score_line("ZSCE regole", yt, rules_probability(Xt)[:, 0]),
               score_line(f"Classico: banda alta ≥ {thr:.0f} dB re voce (soglia migliore su questa prova)", yt, (level >= thr).astype(float)), ""]
     d = S.load("test", R.TEST_SPEAKERS)
-    probs = {"v0.1.0": probability_v010(d["X"])[:, 0], "v0.2.0": net(d["X"])[:, 0]}
+    probs = {"v0.1.0": probability_v010(d["X"])[:, 0], "v0.4.0": net(d["X"])[:, 0]}
     L += ["## Per fono, voci reali come registrate\n", "*frames*: istanti chiamati sibilante; *events*: segmenti con almeno 20 ms di fila.\n"] + S.table(d, probs)
-    L += ["", "## Per parlante di prova (F1)\n", "| Parlante | v0.1.0 | v0.2.0 |", "|---|---|---|"]
+    L += ["", "## Per parlante di prova (F1)\n", "| Parlante | v0.1.0 | v0.4.0 |", "|---|---|---|"]
     ok = S.judged(d)
     for i, spk in enumerate(R.TEST_SPEAKERS):
         m = ok & (d["speaker"] == 100 + i)
@@ -341,13 +358,13 @@ def main():
           f"{minutes:.1f} minuti di scale, arpeggi e note tenute: ogni sibilante è un falso allarme.\n",
           "| Rilevatore | Tempo chiamato sibilante | Eventi ≥ 20 ms al minuto |", "|---|---|---|",
           f"| ZSCE v0.1.0 | {100 * np.mean(q0 >= 0.5):.2f} % | {S.false_events(q0) / minutes:.2f} |",
-          f"| **ZSCE v0.2.0** | {100 * np.mean(q1 >= 0.5):.2f} % | {S.false_events(q1) / minutes:.2f} |", ""]
+          f"| **ZSCE v0.4.0** | {100 * np.mean(q1 >= 0.5):.2f} % | {S.false_events(q1) / minutes:.2f} |", ""]
     L += ["## Frequenza di campionamento (una sequenza per parlante di prova, ricampionata)\n", "| Frequenza | Precision | Recall | F1 |", "|---|---|---|---|"]
     L += [f"| {fs / 1000:g} kHz | {pr:.3f} | {rc:.3f} | {f:.3f} |" for fs, pr, rc, f in rates(net)] + [""]
     cm = np.zeros((K, K), int)
     Xt, yt = sets["Voci reali come registrate"]
     np.add.at(cm, (yt, net(Xt).argmax(1)), 1)
-    L += ["## Matrice di confusione, voci reali come registrate (righe = etichetta, colonne = v0.2.0)\n",
+    L += ["## Matrice di confusione, voci reali come registrate (righe = etichetta, colonne = v0.4.0)\n",
           "| | " + " | ".join(C.CLASSES) + " | recall |", "|---" * (K + 2) + "|"]
     L += [f"| **{C.CLASSES[c]}** | " + " | ".join(str(v) for v in cm[c]) + f" | {cm[c, c] / max(cm[c].sum(), 1):.3f} |" for c in range(K)]
     names = list(sets)

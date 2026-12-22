@@ -47,6 +47,16 @@ def sung(singers):
     return X, X[:, 13] >= 20.0, sum(float(a["seconds"]) for a in z) / 60.0
 
 
+def music(songs):
+    """Drum and instrument stems of real songs (music_rows.py): X, y. Nothing in them is a sibilant."""
+    z = [np.load(ROWS.parent / "music_rows" / f"{s}.npz") for s in songs]
+    return np.concatenate([a["X"] for a in z]), np.concatenate([a["y"] for a in z]).astype(int)
+
+
+def music_songs():
+    return sorted(p.stem for p in (ROWS.parent / "music_rows").glob("*.npz"))
+
+
 def false_events(p, thr=0.5, min_ms=20.0):
     """Runs of p >= thr lasting at least min_ms."""
     e = np.flatnonzero(np.diff(np.concatenate([[0], (p >= thr).astype(int), [0]])))
