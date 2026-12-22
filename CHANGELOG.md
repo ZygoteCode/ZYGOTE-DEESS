@@ -4,6 +4,58 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.5.0] — 2026-12-22
+
+Every S heard to its end, cleaner first milliseconds, surround, undo and A/B.
+
+> **Upgrading from 0.4.0:** the default sound changes a little, on purpose: the first milliseconds of a
+> sibilant are treated more like the rest of it. On voices never used in the design,
+> 5 of the 99 measures that can get better or worse are better than in 0.4.0 and none is worse. Sessions keep
+> their settings; the 200 presets were recalibrated. Everything new is off until you choose it.
+
+### Added
+- **Listen Ahead** (EASY page, with the S Leveler): 300 ms of latency in exchange for one exact gain per S. The
+  S Leveler hears every S to its end, and the voice after it, before the S leaves the plug-in; the first
+  milliseconds of each S get the same gain as the rest, and an S is raised only when it is surely an S. For
+  mixing and post-production. On unseen voices, against the S Leveler and De-Whistle alone: loud and soft S 6.2 dB
+  apart instead of 6.5, 12 % of the long S whistling instead of 19 %, /f/ /th/ −0.08 dB instead of −0.12.
+- **Undo / redo** (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) and **A/B compare** with copy between slots; a preset load
+  and an A/B switch are one step each, and both slots are saved with the session.
+- **Surround up to 9.1.6**: each pair of mirrored speakers is treated as a stereo pair, the centre as a mono
+  voice, the LFE is only delayed.
+- **Draggable detection band**: the edges of the band can be moved in the frequency display; a double click
+  puts an edge back to its default.
+- Three presets for Listen Ahead: *S Leveler Post Production*, *S Leveler Dialogue Post*, *S Leveler Vocal Post*.
+
+### Changed
+- **The first milliseconds of a sibilant.** Inside an event, a rising request now takes from the start the
+  level it reaches a lookahead later, instead of its own: the soft start of an S is no longer reduced less
+  than the rest. Before the event nothing changes. On unseen voices, with the default settings, the first 10 ms go
+  from −0.78 to −0.97 dB (High Quality: −0.79 to −0.98) and no other sound changes beyond the noise margin.
+- **Less work for the same sound.** A mono voice on a stereo track, the most common case, is analysed once
+  instead of twice, and the engine rests on silence. High Quality and Ultra compute their mask only when it is
+  needed. None of this changes a bit of the output. CPU load was not measured again for this version.
+
+### Removed
+- The standalone application: ZYGOTE DEESS is a VST3 plug-in only.
+
+### Fixed
+- Settings loaded with a session apply from the first sample, without a fade, and the result of a render no
+  longer depends on how many silent blocks the host sends before it.
+- When the host stops the plug-in and starts it again, nothing heard before the stop comes out, and an offline
+  render gives the same file whatever was played before it.
+- A block larger than the size the host announced is processed like any other; it used to pass untreated and
+  without the latency.
+
+### Measured
+- Against eight other de-essers and resonance suppressors at equal work, on six unseen voices
+  ([report](Research/Reports/rivals.md)): still the cleanest on consonants (/t/ −0.07 dB against −0.23 to −1.56);
+  with Listen Ahead the most even S inside a voice (7.0 dB, the best of the others 7.3) and the fewest whistles
+  (10 % of the long S, the best of the others 18 %). It still loses on the first 10 ms of a sibilant.
+- In REAPER, five set-ups, automation included: equal to the offline renderer within rounding, latency
+  compensated, also after saving and reopening the project ([report](Research/Reports/reaper.md)).
+- 186 of the 200 calibrated presets reach their target (185 in 0.4.0).
+
 ## [0.4.0] — 2026-12-22
 
 Measured against the de-essers on the market, then improved where it lost, without making anything worse.

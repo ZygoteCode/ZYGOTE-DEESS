@@ -11,7 +11,7 @@ stereo at 48 kHz with blocks of 512 samples, every other control at its default 
   lisp risk  sibilants pushed below -17 dB re the voice that were above it
   whistles   long sibilants with a narrow peak (Research/Python/validate_leveler.py)
   onset      change above 3 kHz in the first 10 ms of each sibilant
-  latency, CPU (one core, measured alone after the rest)
+  latency    measured on the audio
 
 Material: PTDB-TUG as recorded (vowels at -20 dBFS). Calibration on 4 training speakers; the
 measurements on the 6 test speakers (default) or, while ZYGOTE DEESS is being developed, on 6 other
@@ -182,11 +182,6 @@ def whistling(results, name, limit):
     return 100 * np.mean(w[:, 0] > lim), 100 * np.mean(w[:, 1] > lim)
 
 
-def cpu(name, value):
-    x, _, _ = material(tuple(CALIBRATION), 4)
-    return min(run(name, x, value).cpu for _ in range(3))
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", action="store_true", help="measure on 6 other training speakers (development)")
@@ -200,8 +195,6 @@ def main():
         x, phones, labels = material(speakers, 10)
         rendered = dict(zip(names, pool.map(lambda n: run(n, x, cal[n]["value"]), names)))
         res = dict(zip(names, pool.map(lambda n: measure(x, rendered[n].output[0], phones, labels), names)))
-    with ThreadPoolExecutor(1) as pool:   # alone: CPU is measured without the others running
-        load = dict(zip(names, pool.map(lambda n: cpu(n, cal[n]["value"]), names)))
     limit = V.noise_limit()
     orig = measure(x, x, phones, labels)
     L = ["# ZYGOTE DEESS e gli altri de-esser, a parità di lavoro\n",
@@ -209,22 +202,22 @@ def main():
          f"{'6 altre voci di addestramento (sviluppo)' if a.dev else '6 voci di prova mai usate per progettare né per tarare (' + ', '.join(speakers) + ')'}, "
          f"{sum(1 for p in phones if p[0] in SIB and not p[1])} sibilanti. Tutti girano come VST3 nello stesso host, in stereo a 48 kHz, blocchi da 512. "
          "Valori in dB; per le consonanti sopra 2 kHz, per le vocali sopra 3 kHz. **Non è un ascolto.**\n",
-         "| Processore | Sibilanti | /t/ | /k p/ | /f th/ | vocali | /ch j/ | S forti e deboli (dentro una voce) | Mediane delle voci | S spinte sotto −17 dB | S lunghe che fischiano | Primi 10 ms | Latenza | CPU |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "| Processore | Sibilanti | /t/ | /k p/ | /f th/ | vocali | /ch j/ | S forti e deboli (dentro una voce) | Mediane delle voci | S spinte sotto −17 dB | S lunghe che fischiano | Primi 10 ms | Latenza |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     w0 = whistling({"o": orig}, "o", limit)[1]
-    L.append(f"| originale | 0 | 0 | 0 | 0 | 0 | 0 | {orig['spread']:.1f} | {orig['medians'][0]:.1f} … {orig['medians'][1]:.1f} | 0 % | {w0:.0f} % | 0 | — | — |")
+    L.append(f"| originale | 0 | 0 | 0 | 0 | 0 | 0 | {orig['spread']:.1f} | {orig['medians'][0]:.1f} … {orig['medians'][1]:.1f} | 0 % | {w0:.0f} % | 0 | — |")
     for n in names:
         m = res[n]
         L.append(f"| {n} | {m['sibilants']:+.2f} | {m['/t/']:+.2f} | {m['/k p/']:+.2f} | {m['/f th/']:+.2f} | {m['vowels']:+.2f} | {m['/ch j/']:+.2f} | "
                  f"{m['spread']:.1f} | {m['medians'][0]:.1f} … {m['medians'][1]:.1f} | {m['lisp']:.1f} % | {whistling(res, n, limit)[0]:.0f} % | {m['onset']:+.2f} | "
-                 f"{1000 * rendered[n].latency / FS:.1f} ms{'' if abs(rendered[n].latency - rendered[n].reported) <= 1 else ' (dichiara ' + format(1000 * rendered[n].reported / FS, '.1f') + ')'} | {100 * load[n]:.1f} % |")
+                 f"{1000 * rendered[n].latency / FS:.1f} ms{'' if abs(rendered[n].latency - rendered[n].reported) <= 1 else ' (dichiara ' + format(1000 * rendered[n].reported / FS, '.1f') + ')'} |")
     L += ["", "## Impostazioni\n", "| Processore | Controllo cercato | Valore (0–1) | Riduzione raggiunta in taratura | Note |", "|---|---|---|---|---|"]
     for n in names:
         c = cal[n]
         L.append(f"| {n} | {RIVALS[n]['knob']} | {c['value']:.4f} | {c['reached']:+.2f} dB{'' if c['ok'] else ' (non raggiunge −3)'} | {RIVALS[n]['note']} |")
     text = "\n".join(L) + "\n"
     (ROOT / "Research" / "Generated").mkdir(parents=True, exist_ok=True)
-    (ROOT / "Research" / "Generated" / f"rivals_{'dev' if a.dev else 'test'}.json").write_text(json.dumps({n: dict(cal=cal[n], cpu=load[n], **{k: v for k, v in res[n].items() if k != 'whistle_raw'}) for n in names}, indent=1))
+    (ROOT / "Research" / "Generated" / f"rivals_{'dev' if a.dev else 'test'}.json").write_text(json.dumps({n: dict(cal=cal[n], **{k: v for k, v in res[n].items() if k != 'whistle_raw'}) for n in names}, indent=1))
     if not a.dev and not a.only:
         (ROOT / "Research" / "Reports" / "rivals.md").write_text(text, encoding="utf-8")
     print(text)

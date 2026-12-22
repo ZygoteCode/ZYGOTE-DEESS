@@ -18,5 +18,5 @@ convergono ma non diventano mai uguali.
 - sotto lo S Leveler gli stadi a soglia, che hanno richiesta zero, riposano;
 - anticipazione ed esponenziali condivisi tra i sei shaper di una lane.
 
-**Misure** ([`perf.md`](../../Research/Reports/perf.md), tempo CPU contro 0.4.0): la voce mono costa circa la metà, High Quality
-e Ultra un quarto in meno anche in stereo vero.
+**Misure.** Il carico della CPU non è stato misurato di nuovo per la 0.5.0: [`perf.md`](../../Research/Reports/perf.md) riguarda
+la 0.4.0.

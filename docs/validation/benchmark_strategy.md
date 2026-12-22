@@ -139,7 +139,7 @@ di addestramento); le 6 voci e i 6 cantanti di prova si usano una volta, a proge
 blocchi da 512), con il suo controllo principale cercato per bisezione finché toglie in media **3 dB alle
 sibilanti** di 4 voci di taratura; poi tutto il resto è misurato su altre voci (`--dev` durante lo sviluppo, le
 voci di prova solo per il report). La latenza è misurata sull'audio (correlazione sotto 1 kHz), non presa da
-quella dichiarata; la CPU con un processore alla volta.
+quella dichiarata.
 
 ## 10. Controllo anti-regressione per misure (dalla 0.4.0)
 
