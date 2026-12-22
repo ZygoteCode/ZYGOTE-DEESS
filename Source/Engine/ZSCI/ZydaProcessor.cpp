@@ -35,7 +35,7 @@ bool spectralFor (const ZydaParameters& p) noexcept
     return proc == Processing::Spectral || proc == Processing::Hybrid || p.phase == PhaseMode::Linear;
 }
 
-// Leveler Lookahead: ramps of a sibilant's gain at the output (linear in dB).
+// Listen Ahead: ramps of a sibilant's gain at the output (linear in dB).
 constexpr double kLevelerRampInMs = 1.5, kLevelerRampOutMs = 4.0;
 
 bool levelerLongFor (const ZydaParameters& p) noexcept
@@ -52,7 +52,7 @@ int lookaheadSamplesFor (const ZydaParameters& p, double fs) noexcept
     return (int) std::lround (std::max (0.0, ms) * 1.0e-3 * fs);
 }
 
-/** Leveler Lookahead: total latency = the chosen value; D = what the lanes do not already take. */
+/** Listen Ahead: total latency = the chosen value; D = what the lanes do not already take. */
 int levelerDelayFor (const ZydaParameters& p, double fs, int laneLatency) noexcept
 {
     if (! levelerLongFor (p))
@@ -791,7 +791,7 @@ double ZydaProcessor::levelerSample (Lane& l, double burstGate) noexcept
     return l.levelShaper.process (l.levelGain, l.levelGate, presence) * burstGate;
 }
 
-/** Leveler Lookahead (0.5.0): the lane output waits D samples more. By then the leveler has heard each
+/** Listen Ahead (0.5.0): the lane output waits D samples more. By then the leveler has heard each
     sibilant to its end and the segment of that sibilant holds one exact gain, applied here with short
     ramps; linked channels follow the louder sibilant, a stop burst still passes. */
 double ZydaProcessor::longLevelSample (Lane& l, int laneIndex, double y, double& probe) noexcept

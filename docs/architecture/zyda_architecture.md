@@ -78,9 +78,9 @@ Lo schema, in sequenza:
 
 Due stadi facoltativi, spenti di fabbrica, si inseriscono tra i passi 3 e 4: ZSLE (S Leveler) mette a zero
 le richieste a soglia e dà a ogni sibilante un solo guadagno; ZWSE (De-Whistle) aggiunge fino a due tagli
-stretti prima degli altri filtri. Da spenti non eseguono codice e l'uscita è identica bit per bit a quella
-di v0.2.0 (`Research/Python/regression_check.py`, 903 casi). Il resto di questo documento descrive il
-motore senza di loro.
+stretti prima degli altri filtri. Con *Listen Ahead* (0.5.0) il guadagno di ZSLE si applica dopo il passo 4, in
+un post-stadio che ritarda l'uscita fino a 300 ms ([`sibilance_leveler.md` §10](sibilance_leveler.md#10-listen-ahead-050)).
+Da spenti non eseguono codice. Il resto di questo documento descrive il motore senza di loro.
 
 Il percorso di rilevamento non tocca mai l'audio: attraversa il confine solo come valori di
 controllo, ritardati per allinearsi all'audio
@@ -119,7 +119,9 @@ riapplicata solo quando un parametro cambia davvero (§5.5).
 
 ### 3.2 Ordine delle operazioni per campione
 
-`ZydaProcessor::process()` esegue, per ogni campione:
+All'inizio del blocco `ZydaProcessor::process()` applica le impostazioni in attesa e confronta i due canali: se dal
+`reset()` sono sempre stati identici al bit (una voce mono su una traccia stereo), un'analisi e una lane bastano per
+tutti e due ([decisione 0017](../decisions/0017-twin-channels.md)). Poi, per ogni campione:
 
 1. sostituisce NaN e infiniti con 0 (`sanitise`) e scrive l'ingresso nelle linee dry;
 2. prepara gli ingressi di rilevamento: M o S nei modi Mid Only e Side Only, sidechain esterno o
@@ -355,8 +357,10 @@ lane e applica a ogni campione:
 - con lookahead ($L>0$): **ritardo** della richiesta di livello di $L-A$ campioni e **massimo**
   della confidenza sugli ultimi $L-A+1$ campioni, dal campione di livello ritardato fino al presente,
   poi il loro prodotto: la confidenza raggiunta fino a $L-A$ campioni più tardi conta già dal primo
-  campione dell'evento (anticipazione dell'evento); senza lookahead il prodotto diretto
-  livello × confidenza;
+  campione dell'evento (anticipazione dell'evento). Dentro l'evento anche il livello, se cresce, vale già
+  quanto varrà $L-A$ campioni dopo ([decisione 0013](../decisions/0013-level-anticipation.md)); confidenza
+  anticipata e cancello dell'evento sono calcolati una volta per lane (`ShaperAnticipation`). Senza lookahead
+  il prodotto diretto livello × confidenza;
 - **hold**: massimo mobile sugli ultimi $H+1$ campioni (Hold, 0–50 ms);
 - con lookahead: **rampa** lineare in dB di $A$ campioni (massimo mobile seguito da media mobile,
   senza altro ritardo) e attacco istantaneo; senza lookahead: **attacco** a un polo con costante
@@ -377,7 +381,9 @@ da 1 e vale ($a_r$ = Adaptive Release/100):
   sibilante non cambiano ([decisione 0011](../decisions/0011-release-into-vowels.md)).
 
 Un rilascio terminato vale esattamente 0 sotto $10^{-6}$ dB, così il guadagno torna esattamente 1 e il
-motore smette di calcolarlo.
+motore smette di calcolarlo. Sotto lo S Leveler le richieste a soglia sono sempre zero: quando anche tutto ciò che
+gli shaper ricordano è zero, gli shaper e i filtri a soglia riposano, e ripartono puliti quando lo S Leveler si
+spegne.
 
 Il fattore d'attacco adattivo (solo senza lookahead) è $\kappa_a=1-0{,}7\,a_a\,S(\text{onset};4,12)$,
 con $a_a$ = Adaptive Attack/100: gli attacchi più netti vengono seguiti più in fretta. Dettagli,
@@ -402,7 +408,8 @@ questi metodi (la stessa numerazione è usata in [`technical_roadmap.md`](techni
   passo $N/4$, latenza esattamente $N$; maschera prodotto di bande di tre forme (Bell, finestra a
   coseno rialzato in $\log_2 f$; Flat, tutti i bin; HighShelf, salita a coseno rialzato in
   $\log_2 f$), pavimento per bin, protezione dei picchi armonici persistenti mentre la voce è sonora;
-  guadagni reali, quindi fase nulla in ogni frame;
+  guadagni reali, quindi fase nulla in ogni frame. La maschera si calcola una volta per frame, e una banda a
+  guadagno 1 non costa nulla;
 - **metodo E, ibrido**: nella topologia Hybrid una parte della riduzione degli eventi molto severi
   passa dai tagli stretti a un guadagno a banda larga (broadband assist),
   $a=\text{BA}\cdot S(\sigma;0{,}6,1)\cdot\max(GR_s,GR_{sh})$, con BA = `broadbandAssist` della
@@ -464,7 +471,8 @@ process(), any mode`).
 | Side Only | 1, su $S=(L-R)/2$ | 1, su S | — | proprio |
 | Dual Mono | 2 | 2 | 0 | proprio di ciascun canale |
 
-Con un ingresso mono si usano sempre un'analisi e una lane. Nei modi Mid e Side la componente non
+Con un ingresso mono si usano sempre un'analisi e una lane, e così con due canali identici al bit, finché lo restano
+(§3.2). Nei modi Mid e Side la componente non
 elaborata passa dal ritardo dry e l'uscita è ricostruita come $L=M+S$, $R=M-S$.
 
 Richieste di livello di una lane, con $d$ la propria e $d'$ quella dell'altro canale:
@@ -559,6 +567,8 @@ $$G^\star=\operatorname{clamp}\Big(10\log_{10}\frac{P_{dry}+10^{-20}}{P_{out}+10
   coerenza) vengono ricalcolate subito dopo il cambio, anche a metà blocco.
 - Gli altri cambi sono immediati e non azzerano filtri o rilevatori; con il lookahead Auto la rampa
   in corso viene conservata ([`lookahead_engine.md` §5](lookahead_engine.md#5-lookahead-auto)).
+- Impostazioni cambiate prima del primo campione (il caricamento di una sessione) valgono subito, senza
+  dissolvenza.
 - Il plugin comunica la nuova latenza all'host da un timer a 20 Hz sul thread dei messaggi
   (`desiredLatency`); il bypass del plugin è una dissolvenza di 10 ms verso l'ingresso ritardato
   della latenza riportata.
@@ -629,6 +639,19 @@ alta. Alla fine le mediane diventano il profilo Custom (con i valori tipici corr
   $\min(GR_{bb}+GR_2,\ \text{Max})$; con S Leveler si aggiunge la sua riduzione (non quando alza). Il meter `cIntell` e la colonna `c_intell` della telemetria
   riportano entrambi il minimo delle due regioni.
 
+### 5.8 Il plug-in attorno al motore
+
+`PluginProcessor` possiede un motore per **gruppo di canali** (`ChannelGroups`): uno stereo per ogni coppia di
+diffusori specchiati, uno mono per il centro, nessuno per l'LFE, che riceve solo il ritardo. Mono e stereo sono un gruppo
+solo; il massimo è 9.1.6. I meter seguono il gruppo con la sibilante più forte. Un motore che ha avuto solo silenzio
+digitale per la sua latenza più un secondo, o che non ha ancora ricevuto il primo suono, non lavora
+([decisione 0016](../decisions/0016-surround-and-silence.md)).
+
+`EditHistory` tiene annulla/ripeti e i due slot A/B come stati completi dei parametri: un gesto su una manopola, un preset o
+un cambio di slot è un passo. I due slot si salvano con la sessione.
+
+Formati: VST3, CLAP (attraverso clap-juce-extensions), LV2 e Standalone, dallo stesso codice.
+
 ## 6. Performance mode
 
 | Performance | Lookahead massimo | Motore | $N$ a 44,1/48 · 88,2/96 · 176,4/192 kHz |
@@ -653,7 +676,8 @@ $$
 con $\ell_{scelta}$ il lookahead scelto in ms (Auto = 10 ms, Custom = 0–30 ms), $\ell_{max}$ il
 massimo del modo e `lround` che arrotonda le metà lontano da zero. In Zero Latency la latenza è
 esattamente 0 per qualunque scelta, Auto compreso; in Low Latency Auto vale 5 ms. Le tabelle per
-tutte le frequenze sono in [`lookahead_engine.md` §7](lookahead_engine.md#7-tabella-delle-latenze).
+tutte le frequenze sono in [`lookahead_engine.md` §7](lookahead_engine.md#7-tabella-delle-latenze). Con S Leveler e
+Listen Ahead la latenza totale è 300 ms in ogni modo.
 La latenza dichiarata coincide con quella misurata con un impulso dopo il silenzio a 44,1, 48, 88,2,
 96, 176,4 e 192 kHz in tutti e cinque i modi (test `Latency: reported value equals the measured
 alignment in every performance mode`, con lookahead 10 ms e Processing Hybrid).
@@ -788,8 +812,8 @@ $g$ = Intelligibility Guard/100).
 
 ### 8.5 Stadi facoltativi
 
-Aggiunti in fondo all'elenco in 0.3.0: sessioni e preset precedenti non li contengono e partono dai valori
-predefiniti, cioè spenti.
+Aggiunti in fondo all'elenco in 0.3.0 (l'ultimo in 0.5.0): sessioni e preset precedenti non li contengono e partono
+dai valori predefiniti, cioè spenti.
 
 | ID (nome) | Intervallo (predefinito) | Effetto nel motore |
 |---|---|---|
@@ -799,6 +823,7 @@ predefiniti, cioè spenti.
 | `levelerLift` (Lift Soft S) | 0–6 dB (3) | $U$: quanto può salire una sibilante debole |
 | `whistle` (De-Whistle) | Off, On (Off) | attiva ZWSE |
 | `whistleAmount` (Whistle Amount) | 0–100 % (100) | $A$: quota della sporgenza tolta |
+| `levelerLookahead` (Listen Ahead) | Off, 300 ms (Off) | Listen Ahead: un guadagno esatto per S, sentita fino alla fine |
 
 Con S Leveler acceso 19 controlli non hanno effetto ([`sibilance_leveler.md` §7](sibilance_leveler.md#7-che-cosa-sostituisce)).
 
@@ -806,14 +831,14 @@ Con S Leveler acceso 19 controlli non hanno effetto ([`sibilance_leveler.md` §7
 
 Che cosa questo documento **non** afferma:
 
-- nessuna superiorità percettiva o comparativa rispetto ad altri de-esser: i confronti non sono
-  stati fatti ([`benchmark_strategy.md` §5](../validation/benchmark_strategy.md));
+- nessuna superiorità percettiva rispetto ad altri de-esser: il confronto a parità di lavoro è una misura
+  ([`rivals.md`](../../Research/Reports/rivals.md)), non un ascolto;
 - il classificatore appreso è verificato su parlato inglese letto, registrato con un solo tipo di
   microfono, con etichette di fono automatiche, e su canto di sole vocali; non su canto reale con
   consonanti etichettate né su altre lingue (`Research/Reports/classifier_fit.md`);
 - soglie, pesi della guardia e fattori delle modalità sono scelte di progetto da validare
   all'ascolto;
-- nessuna misura di CPU è riportata qui.
+- le misure di CPU sono in [`perf.md`](../../Research/Reports/perf.md).
 
 Proprietà citate e test che le verificano (`Tests/`):
 
@@ -833,6 +858,11 @@ Proprietà citate e test che le verificano (`Tests/`):
 | ZSLE: i controlli attenuati nell'editor non hanno davvero effetto | `S Leveler: the controls the editor dims really change nothing while it is on` |
 | ZWSE: il fischio se ne va, la sibilante resta, le vocali sono identiche bit per bit | `De-Whistle: the whistle goes, the sibilant stays`, `De-Whistle: a clean sibilant and a vowel are left alone` |
 | i due stadi insieme: la sibilante senza fischio è ancora al livello chiesto | `Both stages: a whistling sibilant without its whistle is still at the level asked for` |
+| Listen Ahead: latenza 300 ms, un guadagno per S, vocali identiche bit per bit | `Listen Ahead: every sibilant heard to its end gets one exact gain, its first milliseconds included` |
+| due canali uguali: un'analisi, stessa uscita al bit, anche dopo che si separano | `Twin channels: one analysis for two equal inputs, the same output to the last bit, also after they part` |
+| dentro un evento una richiesta che cresce è servita dall'inizio | `ZLPE: inside an event a rising request is met from the event's start (level anticipation)` |
+| surround: ogni coppia come il plug-in stereo, il centro come quello mono, l'LFE solo ritardato | `Surround: a pair sounds like the stereo plug-in, the centre like the mono one, the LFE is only delayed` |
+| i motori riposano sul silenzio, e il render non dipende dai blocchi vuoti prima | `Silence: engines rest on it, and a render does not depend on the silent blocks before it` |
 | i due stadi non cambiano la latenza e si accendono senza clic | `Optional stages: switching them never changes the latency`, `Optional stages: switching them on and off is silent, and off means off` |
 
 Riferimenti (solo fonti presenti nel report di ricerca):

@@ -4,7 +4,7 @@
 #
 #  Targets
 #    zygote_dsp          JUCE-independent C++20 DSP library (analysis, classification, processing)
-#    ZygoteDeess         JUCE plugin (VST3 + Standalone) built on top of zygote_dsp
+#    ZygoteDeess         JUCE plugin (VST3, CLAP, LV2, Standalone) built on top of zygote_dsp
 #    zygote_render       offline command-line renderer used by the Python research harness
 #    zygote_perf         CPU and latency measurement of the DSP engine
 #    zygote_tests        Catch2 unit / integration / regression tests
@@ -12,7 +12,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(ZygoteDeess
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "ZYGOTE DEESS - Intelligent de-esser"
     LANGUAGES C CXX)
 
@@ -26,7 +26,7 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(ZYGOTE_BUILD_PLUGIN "Build the JUCE VST3/Standalone plugin" ON)
+option(ZYGOTE_BUILD_PLUGIN "Build the JUCE plugin (VST3, CLAP, LV2, Standalone)" ON)
 option(ZYGOTE_BUILD_TESTS  "Build the automated tests" ON)
 option(ZYGOTE_BUILD_TOOLS  "Build the offline command-line tools" ON)
 option(ZYGOTE_COPY_PLUGIN  "Copy the VST3 into the system VST3 folder after building (needs admin rights)" OFF)

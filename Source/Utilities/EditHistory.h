@@ -8,20 +8,19 @@
 
 namespace zygote
 {
-/** Undo / redo of the user's edits and A/B compare (v0.4).
+/** Undo / redo of the user's edits and A/B compare (0.5.0).
 
     One step is one finished user action: a gesture of an editor control (a knob drag, a click on
     a button or a menu entry) or a compound action bracketed with beginAction() / endAction() (a
-    preset, a mode, APPLY RECOMMENDED, an A/B switch), however many parameters it changes. A step
+    preset, an A/B switch), however many parameters it changes. A step
     stores, for each parameter the action changed, the value before and after it, so undo and redo
     touch only those parameters: a gesture records only the parameters it touched, a compound
     action every parameter that changed while it ran. Parameter changes without a gesture (host
-    automation, the host's own controls) and the AUTO adaptation (bracketed with ScopedIgnore) are
-    not steps. The monitoring switches (bypass, delta, bypass match) are never part of a step.
+    automation, the host's own controls) and changes bracketed with ScopedIgnore are not steps. The
+    monitoring switches (Bypass, Listen, Gain Match) are never part of a step.
 
     A/B compare keeps two complete sets of the sound parameters; the live state belongs to the
-    active slot. It leaves alone the monitoring switches and the parameters presets do not store
-    (lookahead, true peak, external side-chain), which are engineering choices for the session. A
+    active slot. It leaves alone the monitoring switches and the parameters presets do not store. A
     switch is one undoable step. The inactive slot is saved with the session.
 
     Every method runs on the message thread, except saveCompareState() and restoreCompareState(),
@@ -38,7 +37,7 @@ public:
     void beginAction();
     void endAction();
 
-    /** While one exists, parameter gestures are not recorded (the AUTO adaptation). */
+    /** While one exists, parameter gestures are not recorded. */
     class ScopedIgnore
     {
     public:

@@ -59,7 +59,8 @@ if ($Target) { $buildArgs += @('--target') + $Target }
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 if (-not $NoTests) {
-    & $ctest --test-dir $build --output-on-failure --timeout 600
+    # Every test case is a process of its own and shares nothing with the others: half the cores run them.
+    & $ctest --test-dir $build --output-on-failure --timeout 600 --parallel ([Math]::Max(2, [int]([Environment]::ProcessorCount / 2)))
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 Write-Host "Build OK: $build"

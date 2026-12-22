@@ -124,7 +124,7 @@ private:
         DelayLine peakDelay, centreSDelay, centreShDelay, transDelay, presenceDelay, severityDelay, voicingDelay;
         DelayLine guardDelay;      // Preserved monitor: guard minus request gain, aligned with the output
         DelayLine dropDelay;       // how far the high band is below the top of the event (dB)
-        DelayLine postAudio, postProbe, postGate; // Leveler Lookahead: the lane output, monitor and burst gate, D later
+        DelayLine postAudio, postProbe, postGate; // Listen Ahead: the lane output, monitor and burst gate, D later
         LevelShelf postShelf;
         double postShelfHz = 0.0, burstGate = 1.0, postGain = 0.0, postSmooth = 0.0;
         double hfDrop = 0.0;
@@ -196,7 +196,7 @@ private:
         double profileThresholdOffset = 0.0;
         double outputGain = 1.0, mix = 1.0;
         bool leveler = false, whistle = false;  // the two optional stages
-        bool levelerLong = false;  // 0.5.0 Leveler Lookahead: the leveler gain is applied after the lanes, D later
+        bool levelerLong = false;  // 0.5.0 Listen Ahead: the leveler gain is applied after the lanes, D later
         int levelerDelay = 0;      // D (samples); the reported latency is latency + D
         int levelerRampOut = 0;
         int thresholdMemory = 0;   // how far back the shapers remember (samples)

@@ -35,7 +35,7 @@ namespace zygote::dsp
     second. The dB average used by the threshold stage wanders by 5 dB (rms) around the level of
     the vowels next to a sibilant, the power average by 2.6 dB.
 
-    Long lookahead (0.5.0, "Leveler Lookahead"): the processor delays the audio by D more, so each
+    Long lookahead (0.5.0, "Listen Ahead"): the processor delays the audio by D more, so each
     sibilant can be heard to its end before it leaves. The leveler then keeps a timeline of
     segments, one per sibilant, in input samples: the gain of a segment is the predicted one while
     the sibilant sounds, the exact one when it ends (level = mean high-band power of the whole

@@ -24,6 +24,7 @@ import os
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
+import hashlib  # noqa: E402
 import json  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
@@ -408,12 +409,30 @@ def calibrate(sources, settings, target):
     return thr, -seen[thr]
 
 
+CACHE = ROOT / "Research" / "Generated" / "preset_calibration"
+RENDERER = ""
+
+
 def start_worker(parameter_specs):
-    global SPECS
+    global SPECS, RENDERER
     SPECS = parameter_specs
+    RENDERER = hashlib.sha256(exe().read_bytes()).hexdigest()
+    CACHE.mkdir(parents=True, exist_ok=True)
 
 
 def calibrate_preset(p):
+    """calibrated() with a memory: a run that was interrupted starts again from where it was. A result is
+    found again only for the same renderer, the same preset and the same voices."""
+    what = json.dumps([RENDERER, p["ci"], p["params"], p["target"], CATEGORIES[p["ci"]]["src"], LOWEST, HIGHEST], sort_keys=True)
+    f = CACHE / f"{hashlib.sha256(what.encode()).hexdigest()[:24]}.json"
+    if f.exists():
+        return json.loads(f.read_text(encoding="utf-8"))
+    r = calibrated(p)
+    f.write_text(json.dumps(r), encoding="utf-8")
+    return r
+
+
+def calibrated(p):
     """Runs in a worker process: calibration, then verification on voices never used before."""
     ci = p["ci"]
     settings = {k: to_value(k, v) for k, v in p["params"].items()}

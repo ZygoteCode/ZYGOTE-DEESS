@@ -20,9 +20,10 @@ namespace zygote
     speakers or single channel (ChannelGroups), plus an optional mono/stereo sidechain bus. The
     engines run every block (also while bypassed, so switching back is seamless), except on digital
     silence that has already left them and before the first sound: a render does not depend on how many
-    silent blocks the host sent before it; bypass crossfades to the input delayed by the reported latency. Latency changes (performance mode, lookahead) are
-    computed on the audio thread and reported to the host from the message thread. Meters and
-    scope samples reach the editor through lock-free FIFOs. */
+    silent blocks the host sent before it. Bypass crossfades to the input delayed by the reported
+    latency. Latency changes (performance mode, lookahead) are computed on the audio thread and reported
+    to the host from the message thread. Meters and scope samples reach the editor through lock-free
+    FIFOs. */
 class ZygoteDeessProcessor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
@@ -46,7 +47,7 @@ public:
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    const juce::String getProgramName (int) override { return "Default"; } // LV2 hosts list it as a preset
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -93,6 +94,8 @@ private:
     };
 
     void timerCallback() override;
+    void process (juce::AudioBuffer<float>& buffer, bool bypassed);
+    void processPart (juce::AudioBuffer<float>& buffer, bool bypassed); // at most the announced block size
     void publishCustomProfile() noexcept;
     [[nodiscard]] dsp::ZydaProcessor& mainEngine() noexcept { return *voices[(std::size_t) mainVoice].engine; }
     void setCustomProfileOnAll (const dsp::ZydaProcessor::CustomProfile& c) noexcept;

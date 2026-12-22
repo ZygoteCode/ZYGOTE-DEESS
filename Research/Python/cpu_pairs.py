@@ -31,8 +31,10 @@ PLAN = [("mono", 48000, "di serie (Balanced)", []), ("mono", 48000, "Zero Latenc
         ("mono", 48000, "High Quality, Intelligent Hybrid", ["performance=3", "mode=5"]),
         ("stereo", 48000, "di serie (Balanced)", []), ("stereo", 48000, "Zero Latency", ["performance=0"]), ("stereo", 48000, "S Leveler + De-Whistle", EASY),
         ("stereo", 48000, "High Quality, Intelligent Hybrid", ["performance=3", "mode=5"]),
-        ("worst", 48000, "Zero Latency", WORST + ["performance=0"]), ("worst", 48000, "Balanced", WORST), ("worst", 48000, "High Quality", WORST + ["performance=3"]),
-        ("worst", 48000, "Ultra", WORST + ["performance=4"]), ("worst", 96000, "Balanced", WORST), ("worst", 192000, "Balanced", WORST)]
+        ("mono", 48000, "S Leveler + De-Whistle, Listen Ahead", EASY + ["levelerLookahead=1"])]
+PLAN += [("worst", fs, name, WORST + [f"performance={k}"]) for fs in (48000, 96000, 192000)
+         for name, k in (("Zero Latency", 0), ("Balanced", 2), ("High Quality", 3), ("Ultra", 4))]
+NEW = {"levelerLookahead"}  # controls the reference does not have: it renders without them
 TITLES = {"mono": "Voce mono su traccia stereo (i due canali uguali)", "stereo": "Voce in stereo vero (canale destro diverso)",
           "worst": "Caso peggiore: Intelligent Hybrid, Stage 2, Adaptive Link, lookahead 10 ms, toni e rumore sibilante alternati, stereo"}
 
@@ -77,7 +79,8 @@ def main():
                 write_wav(d / "i.wav", material(kind, fs, seconds).astype(np.float32), float(fs))
                 made = (kind, fs)
             args = [str(d / "i.wav"), str(d / "o.wav")] + sum((["--set", s] for s in sets), [])
-            run = lambda e: 100 * cpu_seconds([str(e)] + args) / seconds
+            plain = [str(d / "i.wav"), str(d / "o.wav")] + sum((["--set", s] for s in sets if s.split("=")[0] not in NEW), [])
+            run = lambda e: 100 * cpu_seconds([str(e)] + (plain if e == old else args)) / seconds
             t = [(run(old), run(new)) if k % 2 else (run(new), run(old))[::-1] for k in range(a.pairs)]
             o, n = np.min(t, 0)
             rows.append((kind, fs, name, o, n))

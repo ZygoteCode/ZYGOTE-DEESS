@@ -244,6 +244,42 @@ TEST_CASE ("Silence: engines rest on it, and a render does not depend on the sil
     REQUIRE (std::abs (10.0 * std::log10 (e1 / e2)) < 0.1);
 }
 
+TEST_CASE ("Blocks: a host that exceeds the size it announced gets the same sound, and its own bypass leaves nothing old", "[plugin][blocks]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto in = voice (2, 2.5);
+    zygote::ZygoteDeessProcessor a, b;
+    for (auto* p : { &a, &b })
+    {
+        setParam (*p, "leveler", 1.0f);
+        setParam (*p, "levelerLookahead", 1.0f); // the longest memory there is: 300 ms
+        prepare (*p, juce::AudioChannelSet::stereo(), 48000.0, 128);
+    }
+    const auto announced = play (a, in, 128);
+    REQUIRE (same (announced, 0, play (b, in, 1000), 0)); // 1000 = seven parts of 128 and one of 104
+    REQUIRE (announced.getMagnitude (0, announced.getNumSamples()) > 0.0f);
+
+    // One second with the host's own bypass: the dry input, late by the latency. After it the output is
+    // that of a plug-in that was never bypassed, from the end of the 10 ms fade on.
+    prepare (a, juce::AudioChannelSet::stereo(), 48000.0, 480);
+    prepare (b, juce::AudioChannelSet::stereo(), 48000.0, 480);
+    const auto never = play (a, in, 480);
+    juce::AudioBuffer<float> out (in);
+    juce::MidiBuffer midi;
+    const int from = 24000, to = 72000;
+    for (int start = 0; start < out.getNumSamples(); start += 480)
+    {
+        juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, start, 480);
+        start >= from && start < to ? b.processBlockBypassed (view, midi) : b.processBlock (view, midi);
+    }
+    const int latency = b.getLatencySamples();
+    REQUIRE (latency == 14400);
+    for (int i = from + 960; i < to; ++i)
+        REQUIRE (out.getSample (0, i) == in.getSample (0, i - latency));
+    for (int i = to + 960; i < out.getNumSamples(); ++i)
+        REQUIRE (out.getSample (0, i) == never.getSample (0, i));
+}
+
 TEST_CASE ("Undo and redo: one step per edit, a preset is one step, listening is not an edit", "[plugin][history]")
 {
     juce::ScopedJuceInitialiser_GUI juce;

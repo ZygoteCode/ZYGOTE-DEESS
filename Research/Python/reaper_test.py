@@ -49,7 +49,7 @@ JOBS = {
     "di serie": {},
     "S Leveler + De-Whistle": {"S Leveler": (1.0, ("leveler", 1)), "De-Whistle": (1.0, ("whistle", 1))},
     "High Quality, Intelligent Hybrid": {"Performance": (0.75, ("performance", 3)), "Mode": (5 / 9, ("mode", 5))},
-    "Listen Ahead": {"S Leveler": (1.0, ("leveler", 1)), "Leveler Lookahead": (1.0, ("levelerLookahead", 1))},
+    "Listen Ahead": {"S Leveler": (1.0, ("leveler", 1)), "Listen Ahead": (1.0, ("levelerLookahead", 1))},
     "automazione": {"automate": "S Leveler"},
 }
 

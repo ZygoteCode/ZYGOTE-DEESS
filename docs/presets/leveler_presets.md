@@ -1,6 +1,6 @@
 # Preset S Leveler e De-Whistle
 
-12 preset (201–212), generati e misurati da `Presets/Authoring/leveler_presets.py`. Si aggiungono ai 200 di [`preset_library.md`](preset_library.md), rimasti identici (entrambi gli stadi spenti). Non c'è una soglia da tarare: il livello voluto è l'impostazione stessa, uguale per ogni voce.
+15 preset (201–215), generati e misurati da `Presets/Authoring/leveler_presets.py`. Si aggiungono ai 200 di [`preset_library.md`](preset_library.md), rimasti identici (entrambi gli stadi spenti). Non c'è una soglia da tarare: il livello voluto è l'impostazione stessa, uguale per ogni voce.
 
 Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore né per progettare i due stadi (F03, M03, F06, M06, F09, M09), come registrate; livelli sopra 2 kHz rispetto alle vocali vicine. *Dentro una voce*: distanza tra il 10° e il 90° percentile. **Nessun preset è stato verificato all'ascolto.**
 
@@ -15,9 +15,12 @@ Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore n
 | 207 | S Leveler Lead Vocal | -12 dB | 80 % | 2 dB | 60 % | Singing, Balanced, 10 ms | 10.5 → 6.3 | -13.5 … -11.5 | 41 % → 18 % | -3.8 | -0.12 | -0.26 | -0.09 |
 | 208 | S Leveler Live | -12 dB | 100 % | 2 dB | — | Natural Vocal, Zero Latency, Off | 10.5 → 6.2 | -12.9 … -10.5 | 41 % → 41 % | -3.0 | -0.14 | -0.11 | -0.07 |
 | 209 | De-Whistle Only | — | — | — | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 10.0 | -13.0 … -5.1 | 41 % → 15 % | -1.4 | -0.01 | -0.11 | -0.01 |
-| 210 | De-Whistle and De-Ess | — | — | — | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 7.7 | -14.6 … -8.2 | 41 % → 13 % | -3.7 | -0.05 | -0.21 | -0.03 |
+| 210 | De-Whistle and De-Ess | — | — | — | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 7.6 | -14.7 … -8.5 | 41 % → 13 % | -4.1 | -0.05 | -0.23 | -0.03 |
 | 211 | De-Whistle Gentle | — | — | — | 50 % | Natural Vocal, Balanced, 10 ms | 10.5 → 10.0 | -12.9 … -5.0 | 41 % → 20 % | -1.0 | -0.01 | -0.07 | -0.00 |
 | 212 | De-Whistle Live | — | — | — | 100 % | Natural Vocal, Zero Latency, Off | 10.5 → 9.9 | -12.8 … -5.0 | 41 % → 30 % | -0.7 | -0.02 | -0.03 | -0.01 |
+| 213 | S Leveler Post Production | -12 dB | 100 % | 3 dB | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 5.8 | -13.4 … -11.7 | 41 % → 15 % | -3.7 | -0.10 | -0.19 | -0.05 |
+| 214 | S Leveler Dialogue Post | -13 dB | 100 % | 3 dB | 100 % | Broadcast, Balanced, 10 ms | 10.5 → 5.4 | -14.1 … -12.5 | 41 % → 16 % | -4.4 | -0.11 | -0.22 | -0.06 |
+| 215 | S Leveler Vocal Post | -12 dB | 85 % | 2 dB | 70 % | Singing, Balanced, 10 ms | 10.5 → 6.1 | -13.3 … -11.5 | 41 % → 17 % | -3.7 | -0.10 | -0.20 | -0.05 |
 
 ## Per chi sono e limiti
 
@@ -33,3 +36,6 @@ Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore n
 - **De-Whistle and De-Ess** — A voice whose S are both too loud and whistling. The threshold is the default one: a much softer or harsher voice needs its own, or the S Leveler.
 - **De-Whistle Gentle** — A voice with a slight whistle that belongs to its character. A strong whistle stays audible.
 - **De-Whistle Live** — Live voice and monitoring while recording. Without lookahead the first milliseconds of a whistle pass before the cut opens: about half as effective as De-Whistle Only.
+- **S Leveler Post Production** — Mixing and post-production of any voice, when 300 ms of latency do not matter. 300 ms of latency: not for live use or monitoring while recording.
+- **S Leveler Dialogue Post** — Dialogue editing and mixing, one instance per character or per microphone. 300 ms of latency; a mix of several voices is levelled as one voice.
+- **S Leveler Vocal Post** — Lead vocal at mixdown, after the compressor. 300 ms of latency; the real singing available for the measurements contains vowels only.

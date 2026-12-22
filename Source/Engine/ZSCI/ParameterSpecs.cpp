@@ -113,7 +113,7 @@ const std::array kSpecs {
     ZD_FLOAT ("whistleAmount", "Whistle Amount", "Whistle", 0.0, 100.0, 100.0, 0.0, "%", whistleAmount),
 
     // Added in 0.5.0, after everything that existed before.
-    ZD_CHOICE ("levelerLookahead", "Leveler Lookahead", "Leveler", kLevelerLookahead, 0.0, LevelerLookahead, levelerLookahead),
+    ZD_CHOICE ("levelerLookahead", "Listen Ahead", "Leveler", kLevelerLookahead, 0.0, LevelerLookahead, levelerLookahead),
 };
 
 #undef ZD_FLOAT

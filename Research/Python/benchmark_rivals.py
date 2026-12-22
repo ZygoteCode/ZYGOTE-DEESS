@@ -55,7 +55,8 @@ HP3K = signal.butter(4, 3000.0, "high", fs=FS, output="sos")
 SIB = {"S", "Z", "SH"}
 GROUPS = [("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}), ("/ch j/", {"CH", "JH"})]
 CURRENT = ROOT / "build" / "release" / "Source" / "ZygoteDeess_artefacts" / "Release" / "VST3" / "ZYGOTE DEESS.vst3"
-BASELINE = ROOT / "build" / "baseline_v0.3.0" / "pkg" / "ZYGOTE DEESS.vst3"
+BASELINE = ROOT / "build" / "baseline_v0.4.0" / "pkg" / "ZYGOTE DEESS.vst3"
+EASY = {"S Leveler": 1.0, "De-Whistle": 1.0}
 
 
 def airwindows(intense):
@@ -67,9 +68,14 @@ def airwindows(intense):
 
 # name: plug-in, the control searched for equal work (normalised 0..1), fixed settings, notes
 RIVALS = {
-    "ZYGOTE DEESS 0.3.0": dict(path=BASELINE, knob="Threshold", note="defaults: Natural Vocal, Balanced, lookahead 5 ms"),
-    "ZYGOTE DEESS 0.3.0, S Leveler + De-Whistle": dict(path=BASELINE, knob="S Level", sets={"S Leveler": 1.0, "De-Whistle": 1.0},
-                                                       note="EASY page, everything else at its default"),
+    "ZYGOTE DEESS 0.5.0": dict(path=CURRENT, knob="Threshold", note="defaults: Natural Vocal, Balanced, lookahead 5 ms"),
+    "ZYGOTE DEESS 0.5.0, lookahead 15 ms": dict(path=CURRENT, knob="Threshold", sets={"Lookahead": 5 / 9},
+                                                note="as above, with the latency of FabFilter Pro-DS and iZotope RX"),
+    "ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=EASY, note="EASY page, everything else at its default"),
+    "ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle, Listen Ahead": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **{"Listen Ahead": 1.0}),
+                                                                      note="EASY page with Listen Ahead (300 ms), for mixing and post-production"),
+    "ZYGOTE DEESS 0.4.0": dict(path=BASELINE, knob="Threshold", note="previous release, defaults"),
+    "ZYGOTE DEESS 0.4.0, S Leveler + De-Whistle": dict(path=BASELINE, knob="S Level", sets=EASY, note="previous release, EASY page"),
     "FabFilter Pro-DS": dict(path=VST3 / "FabFilter/FabFilter Pro-DS.vst3", knob="Threshold", note="defaults: Single Vocal, Wide Band, lookahead 12 ms"),
     "iZotope RX 12 De-ess": dict(path=VST3 / "iZotope/RX 12 De-ess.vst3", knob="Threshold", note="defaults: Classic, cutoff 2.5 kHz, Fast"),
     "iZotope RX 12 De-ess, Spectral": dict(path=VST3 / "iZotope/RX 12 De-ess.vst3", knob="Threshold", sets={"Algorithm": 1.0},
@@ -185,11 +191,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", action="store_true", help="measure on 6 other training speakers (development)")
     ap.add_argument("--only", nargs="*")
-    ap.add_argument("--current", action="store_true", help="also the plug-in being built (build/release)")
     a = ap.parse_args()
-    if a.current:
-        RIVALS["ZYGOTE DEESS (this build)"] = dict(RIVALS["ZYGOTE DEESS 0.3.0"], path=CURRENT)
-        RIVALS["ZYGOTE DEESS (this build), S Leveler + De-Whistle"] = dict(RIVALS["ZYGOTE DEESS 0.3.0, S Leveler + De-Whistle"], path=CURRENT)
     names = [n for n in RIVALS if not a.only or any(o.lower() in n.lower() for o in a.only)]
     t0 = time.time()
     with ThreadPoolExecutor(5) as pool:

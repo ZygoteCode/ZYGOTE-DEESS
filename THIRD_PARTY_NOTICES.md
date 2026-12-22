@@ -8,7 +8,7 @@ The distributed plug-in binary is built with the following third-party software.
 JUCE (https://github.com/juce-framework/JUCE, tag `9.0.7`) is used under the **AGPLv3** option of its dual licence
 (AGPLv3 or the commercial JUCE 9 licence). JUCE vendors further components; the table below is generated from
 `JUCE.spdx.json` of JUCE 9.0.7 (the software bill of materials maintained by the JUCE team). Not every component is
-compiled into ZYGOTE DEESS (for example video, OpenGL or LV2 code is unused); the full licence texts are in the JUCE
+compiled into ZYGOTE DEESS (for example video and OpenGL code is unused); the full licence texts are in the JUCE
 source tree at the paths listed in that file.
 
 | Component | Version | Licence (SPDX) |
@@ -77,6 +77,33 @@ source tree at the paths listed in that file.
 | VST3 SDK | 3.8.0 | MIT |
 | zlib | 1.3.2 | Zlib |
 
+## CLAP
+
+The CLAP plug-in is built with the following libraries, all under the **MIT** licence:
+
+| Component | Copyright | Source |
+|---|---|---|
+| clap-juce-extensions (commit `cacbc07`) | 2019-2020, Paul Walker | https://github.com/free-audio/clap-juce-extensions |
+| CLAP, the CLever Audio Plug-in API | 2021, Alexandre Bique | https://github.com/free-audio/clap |
+| clap-helpers | 2021, Alexandre Bique | https://github.com/free-audio/clap-helpers |
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+> files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+> modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+> is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+> WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+> HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## LV2
+
+The LV2 plug-in uses the LV2 headers and the lilv, serd, sord and sratom libraries included in JUCE (ISC licence, see the
+table above).
+
 ## VST
 
 VST is a registered trademark of Steinberg Media Technologies GmbH. The VST 3 SDK interfaces (3.8.0, MIT licence) are
@@ -99,7 +126,7 @@ included in this repository or in the binaries.
 - **CMUdict**, the CMU Pronouncing Dictionary (Copyright (C) 1993-2015 Carnegie Mellon University, BSD-style licence),
   https://github.com/cmusphinx/cmudict: used offline to find the phones of the PTDB-TUG sentences.
 
-### Material used only for measurements (0.4.0; no recording or excerpt is included)
+### Material used only for measurements (since 0.4.0; no recording or excerpt is included)
 
 - **MUSDB18 7-second excerpts** (SiSEC 2018, Zenodo record 3270814, CC BY 4.0): real songs with their stems,
   used to measure the plug-in on buses and masters.

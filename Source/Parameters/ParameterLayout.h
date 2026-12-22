@@ -23,7 +23,7 @@ namespace id
 } // namespace id
 
 /** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
-    2 (0.5.0): adds the Leveler Lookahead parameter and the A/B compare slots. */
+    2 (0.5.0): adds the Listen Ahead parameter and the A/B compare slots. */
 inline constexpr int kStateVersion = 2;
 
 /** Parameters that presets neither store nor apply: bypass and the listening tool. A/B compare leaves

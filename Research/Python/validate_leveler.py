@@ -56,6 +56,8 @@ SETTINGS = {
     "S Leveler + De-Whistle, Zero Latency": {"leveler": 1, "whistle": 1, "performance": 0},
     "S Leveler + De-Whistle, High Quality 10 ms": {"leveler": 1, "whistle": 1, "performance": 3, "mode": 5, "lookahead": 4},
     "S Leveler, Evenness 50 %": {"leveler": 1, "levelerEvenness": 50},
+    "S Leveler, Listen Ahead": {"leveler": 1, "levelerLookahead": 1},
+    "S Leveler + De-Whistle, Listen Ahead": {"leveler": 1, "whistle": 1, "levelerLookahead": 1},
 }
 
 

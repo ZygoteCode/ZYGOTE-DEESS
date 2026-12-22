@@ -94,17 +94,11 @@ modello ML esterno ed è fuori dal perimetro v0.x.
 
 ## 5. Confronto con i prodotti commerciali
 
-Non è stato possibile nel progetto: servono licenze e un host, e i plugin commerciali non sono
-utilizzabili dal motore di misura. Il protocollo resta pronto per chi ha le licenze:
+Dalla 0.4.0 si fa con un host VST3 offline (§9): stessi file, stessa riduzione media sulle sibilanti, metriche
+del §2 sulle altre voci. Resta da fare l'ascolto cieco del §6.
 
-- stessi file, livelli allineati, stessa riduzione media sulle sibilanti (misurata con gli script
-  di questo repository sulle uscite renderizzate dal DAW);
-- le tre categorie A, B e C;
-- metriche del §2;
-- ascolto cieco del §6.
-
-Finché questo non è fatto, **nessun documento afferma che ZYGOTE DEESS sia migliore di un prodotto
-commerciale.**
+Finché non c'è, i documenti riportano solo le misure: **nessuno afferma che ZYGOTE DEESS suoni meglio di un
+prodotto commerciale.**
 
 ## 6. Test d'ascolto (protocollo, non eseguito)
 
@@ -124,7 +118,7 @@ di allocazioni, robustezza, comportamento sui segnali di prova, preset e caricam
 host. I report di misura si rigenerano con gli script indicati in testa a ciascun report.
 
 **Confronto con la versione precedente.** Quando una versione promette di non cambiare il suono, la
-promessa si prova: `regression_check.py` elabora 903 casi con il renderer pubblicato e con quello nuovo e
+promessa si prova: `regression_check.py` elabora centinaia di casi (939 nella 0.5.0) con il renderer pubblicato e con quello nuovo e
 pretende campioni, latenza e telemetria identici, bit per bit. La prova è sensibile: spostare l'uscita di
 0,0001 dB la fa fallire. Il renderer di riferimento si compila dal tag della versione.
 
@@ -161,3 +155,20 @@ righe peggiori. Si lavora sulle voci di addestramento; `--test` produce il repor
 - `validate_ensembles.py`: voci reali attorno a un compressore e a un riverbero commerciali; voci doppie, sezioni e
   cori del Choral Singing Dataset, con le sibilanti di ogni cantante prese dalla sua traccia.
 
+## 12. Dentro un DAW vero (dalla 0.5.0)
+
+`reaper_test.py`: REAPER carica il plug-in vero in ogni formato (VST3, CLAP, LV2), rende una voce reale e il risultato si
+confronta campione per campione con il renderer offline: latenza compensata, stesso suono, automazione, progetto salvato e
+riaperto. REAPER gira su un desktop di Windows che non si vede mai, con un profilo suo: le impostazioni e i progetti
+dell'utente non si toccano.
+
+## 13. CPU tra due versioni (dalla 0.5.0)
+
+`cpu_pairs.py`: i due renderer in coppie alternate, tempo CPU del processo (kernel + utente) per secondo di audio, minimo
+delle coppie. Tre materiali: voce mono su traccia stereo, voce in stereo vero, caso peggiore. Il tempo a orologio non si usa:
+su una macchina condivisa oscilla di 2–5 volte.
+
+## 14. Aliasing del guadagno (dalla 0.5.0)
+
+`measure_aliasing.py`: il guadagno letto dal motore, applicato a 48 kHz e a 384 kHz; la differenza riportata a 48 kHz è
+l'aliasing ([decisione 0015](../decisions/0015-no-oversampling.md)).

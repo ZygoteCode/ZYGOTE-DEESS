@@ -128,8 +128,8 @@ void EditHistory::commitOpenActions()
 
 void EditHistory::parameterGestureChanged (int parameterIndex, bool gestureIsStarting)
 {
-    // Gestures come from the editor's controls on the message thread; those of the AUTO
-    // adaptation and of undo / redo / A/B themselves are not recorded.
+    // Gestures come from the editor's controls on the message thread; those of undo, redo and A/B
+    // themselves are not recorded.
     if (applying || ignoreDepth > 0 || ! juce::MessageManager::existsAndIsCurrentThread())
         return;
     if (parameterIndex < 0 || parameterIndex >= parameters.size())

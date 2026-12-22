@@ -66,7 +66,8 @@ def render(x, fs, settings=None, sidechain=None, telemetry=True, decimation=48, 
             cmd += ["--learn", str(learn)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
-            raise RuntimeError(r.stderr)
+            raise RuntimeError(f"{Path(cmd[0]).name} ended with {r.returncode & 0xFFFFFFFF:#x}: {(r.stderr or r.stdout).strip() or 'no message'} "
+                               f"| {x.shape[0]} channels, {x.shape[1]} samples, {fs:.0f} Hz | {settings}")
         info = json.loads((d / "info.json").read_text())
         _, y = read_wav(d / "out.wav")
         y = np.atleast_2d(y)

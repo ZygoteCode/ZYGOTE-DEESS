@@ -128,11 +128,36 @@ dsp::ZydaMeters atRest (dsp::ZydaMeters m, int samples) noexcept
 
 void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    process (buffer, reader.bypassed());
+}
+
+void ZygoteDeessProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    // A host with a bypass of its own: the same path as the plug-in's Bypass. The engines go on
+    // hearing the input, so nothing old comes out when the host switches back.
+    process (buffer, true);
+}
+
+void ZygoteDeessProcessor::process (juce::AudioBuffer<float>& buffer, bool bypassed)
+{
     juce::ScopedNoDenormals noDenormals;
-    if (voices.empty())
-        return; // not prepared
-    const int numSamples = buffer.getNumSamples();
+    const int numSamples = buffer.getNumSamples(), most = (int) preProcess.size();
+    if (voices.empty() || numSamples == 0)
+        return; // not prepared, or nothing to do
     juce::AudioProcessLoadMeasurer::ScopedTimer loadTimer (loadMeasurer, numSamples);
+    if (numSamples <= most)
+        return processPart (buffer, bypassed);
+    // The host exceeds the block size it announced: parts of that size, and still no allocation.
+    for (int start = 0; start < numSamples; start += most)
+    {
+        juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, juce::jmin (most, numSamples - start));
+        processPart (part, bypassed);
+    }
+}
+
+void ZygoteDeessProcessor::processPart (juce::AudioBuffer<float>& buffer, bool bypassed)
+{
+    const int numSamples = buffer.getNumSamples();
     auto mainBus = getBusBuffer (buffer, true, 0);
     const int channels = juce::jmin (mainBus.getNumChannels(), (int) bypassDelay.size());
 
@@ -150,9 +175,6 @@ void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
     if (customRestorePending.exchange (false))
         setCustomProfileOnAll ({ customS.load(), customSh.load(), customRel.load(), customRise.load(), customDuration.load() });
-
-    if ((int) preProcess.size() < numSamples || numSamples == 0)
-        return; // host exceeded the announced block size: refuse to allocate on the audio thread
 
     // Mono view of a block for the editor's spectrum: each pair as its mid, the pairs summed.
     const auto monoSample = [&] (int i)
@@ -183,7 +205,6 @@ void ZygoteDeessProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // Keep the input for the bypass path before the engines overwrite it. The delay lines always
     // run, so a bypass switch is instant and click-free (10 ms crossfade).
-    const bool bypassed = reader.bypassed();
     const bool needDry = bypassed || bypassMix > 0.0;
     for (int ch = 0; ch < channels; ++ch)
     {
@@ -304,23 +325,6 @@ void ZygoteDeessProcessor::publishCustomProfile() noexcept
     customRise.store (c.riseMs);
     customDuration.store (c.durationMs);
     customAvailable.store (true);
-}
-
-void ZygoteDeessProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
-{
-    // Host bypass: the input delayed by the reported latency, so the timing does not jump.
-    auto mainBus = getBusBuffer (buffer, true, 0);
-    const int channels = juce::jmin (mainBus.getNumChannels(), (int) bypassDelay.size());
-    const int latency = getLatencySamples();
-    for (int ch = 0; ch < channels; ++ch)
-    {
-        auto* data = mainBus.getWritePointer (ch);
-        for (int i = 0; i < mainBus.getNumSamples(); ++i)
-        {
-            bypassDelay[(std::size_t) ch].push ((double) data[i]);
-            data[i] = (float) bypassDelay[(std::size_t) ch].read (latency);
-        }
-    }
 }
 
 void ZygoteDeessProcessor::timerCallback()
