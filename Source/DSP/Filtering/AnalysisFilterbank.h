@@ -6,6 +6,11 @@
 
 #include <array>
 
+#if defined(_M_X64) || defined(__SSE2__)
+    #include <emmintrin.h>
+    #define ZYGOTE_FILTERBANK_SSE2 1
+#endif
+
 namespace zygote::dsp
 {
 /** Causal, zero-latency analysis filterbank used by every ZYDA detector (docs/mathematics/
@@ -23,8 +28,9 @@ namespace zygote::dsp
     the low bands. Because band power is approximately PSD(f_b) * bandwidth_b, power-weighted
     sums over the band centres approximate the linear-frequency spectral moments of the PSD.
 
-    Per sample: two SVFs, one square and one one-pole per band (22 bands at 44.1 kHz and above).
-    No allocation, no latency. */
+    Per sample: two SVFs, one square and one one-pole per band (22 bands at 44.1 kHz and above),
+    two bands per SSE2 instruction: the same operations in the same order as Svf::process, so
+    the results are identical to the last bit. No allocation, no latency. */
 class AnalysisFilterbank
 {
 public:
@@ -46,8 +52,12 @@ public:
             const auto b = (std::size_t) bands;
             centre[b] = f;
             bandwidth[b] = f / q;
-            filters[b].setParameters (f, q * 0.6436, fs);
-            second[b].setParameters (f, q * 0.6436, fs);
+            Svf first, second;
+            first.setParameters (f, q * 0.6436, fs);
+            second.setParameters (f, q * 0.6436, fs);
+            const auto c1 = first.coefficients(), c2 = second.coefficients();
+            stage[0].a1[b] = c1.a1, stage[0].a2[b] = c1.a2, stage[0].a3[b] = c1.a3, stage[0].k[b] = c1.k;
+            stage[1].a1[b] = c2.a1, stage[1].a2[b] = c2.a2, stage[1].a3[b] = c2.a3, stage[1].k[b] = c2.k;
             smoothing[b] = onePoleCoefficient (std::max (minSmoothingSeconds, 1.5 / f), fs);
             ++bands;
         }
@@ -56,10 +66,11 @@ public:
 
     void reset() noexcept
     {
-        for (auto& f : filters)
-            f.reset();
-        for (auto& f : second)
-            f.reset();
+        for (auto& st : stage)
+        {
+            st.ic1.fill (0.0);
+            st.ic2.fill (0.0);
+        }
         power.fill (0.0);
         last.fill (0.0);
     }
@@ -67,13 +78,26 @@ public:
     /** Runs every band on one input sample. */
     void process (double x) noexcept
     {
-        for (int i = 0; i < bands; ++i)
+        int b = 0;
+#if ZYGOTE_FILTERBANK_SSE2
+        const __m128d v0 = _mm_set1_pd (x), two = _mm_set1_pd (2.0);
+        for (; b + 1 < bands; b += 2)
         {
-            const auto b = (std::size_t) i;
-            const double y = second[b].process (filters[b].process (x).bpNormalised).bpNormalised;
-            last[b] = y;
+            const __m128d u = svf (stage[0], b, v0, two);
+            const __m128d y = svf (stage[1], b, u, two);
+            _mm_store_pd (&last[(std::size_t) b], y);
+            const __m128d p = _mm_mul_pd (y, y);
+            const __m128d previous = _mm_load_pd (&power[(std::size_t) b]);
+            _mm_store_pd (&power[(std::size_t) b], _mm_add_pd (p, _mm_mul_pd (_mm_load_pd (&smoothing[(std::size_t) b]), _mm_sub_pd (previous, p))));
+        }
+#endif
+        for (; b < bands; ++b)
+        {
+            const auto i = (std::size_t) b;
+            const double y = svf (stage[1], i, svf (stage[0], i, x));
+            last[i] = y;
             const double p = y * y;
-            power[b] = p + smoothing[b] * (power[b] - p);
+            power[i] = p + smoothing[i] * (power[i] - p);
         }
     }
 
@@ -96,10 +120,42 @@ public:
     }
 
 private:
+    /** One SVF per band, the bands side by side (Svf::process, normalised band-pass output). */
+    struct Stage
+    {
+        alignas (16) std::array<double, kMaxBands> a1 {}, a2 {}, a3 {}, k {}, ic1 {}, ic2 {};
+    };
+
+    static double svf (Stage& s, std::size_t b, double v0) noexcept
+    {
+        const double v3 = v0 - s.ic2[b];
+        const double v1 = s.a1[b] * s.ic1[b] + s.a2[b] * v3;
+        const double v2 = s.ic2[b] + s.a2[b] * s.ic1[b] + s.a3[b] * v3;
+        s.ic1[b] = 2.0 * v1 - s.ic1[b];
+        s.ic2[b] = 2.0 * v2 - s.ic2[b];
+        return s.k[b] * v1;
+    }
+
+#if ZYGOTE_FILTERBANK_SSE2
+    static __m128d svf (Stage& s, int b, __m128d v0, __m128d two) noexcept
+    {
+        const auto i = (std::size_t) b;
+        const __m128d ic1 = _mm_load_pd (&s.ic1[i]), ic2 = _mm_load_pd (&s.ic2[i]);
+        const __m128d a1 = _mm_load_pd (&s.a1[i]), a2 = _mm_load_pd (&s.a2[i]), a3 = _mm_load_pd (&s.a3[i]);
+        const __m128d v3 = _mm_sub_pd (v0, ic2);
+        const __m128d v1 = _mm_add_pd (_mm_mul_pd (a1, ic1), _mm_mul_pd (a2, v3));
+        const __m128d v2 = _mm_add_pd (_mm_add_pd (ic2, _mm_mul_pd (a2, ic1)), _mm_mul_pd (a3, v3));
+        _mm_store_pd (&s.ic1[i], _mm_sub_pd (_mm_mul_pd (two, v1), ic1));
+        _mm_store_pd (&s.ic2[i], _mm_sub_pd (_mm_mul_pd (two, v2), ic2));
+        return _mm_mul_pd (_mm_load_pd (&s.k[i]), v1);
+    }
+#endif
+
     double fs = 48000.0;
     int bands = 0;
-    std::array<Svf, kMaxBands> filters {}, second {};
-    std::array<double, kMaxBands> centre {}, bandwidth {}, smoothing {}, power {}, last {};
+    std::array<Stage, 2> stage {};
+    alignas (16) std::array<double, kMaxBands> smoothing {}, power {}, last {};
+    std::array<double, kMaxBands> centre {}, bandwidth {};
 };
 
 } // namespace zygote::dsp

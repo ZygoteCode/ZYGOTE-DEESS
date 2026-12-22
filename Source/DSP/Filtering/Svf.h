@@ -51,6 +51,13 @@ public:
 
     [[nodiscard]] double getK() const noexcept { return k; }
 
+    /** For code that runs several of these filters side by side with the same arithmetic. */
+    struct Coefficients
+    {
+        double a1, a2, a3, k;
+    };
+    [[nodiscard]] Coefficients coefficients() const noexcept { return { a1, a2, a3, k }; }
+
 private:
     double g = 0.0, k = 1.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
     double ic1 = 0.0, ic2 = 0.0;

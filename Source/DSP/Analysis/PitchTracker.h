@@ -4,6 +4,11 @@
 
 #include <algorithm>
 #include <array>
+
+#if defined(_M_X64) || defined(__SSE2__)
+    #include <emmintrin.h>
+    #define ZYGOTE_PITCH_SSE2 1
+#endif
 #include <cmath>
 #include <cstdint>
 
@@ -93,17 +98,58 @@ private:
 
         std::array<double, kMaxLag> dPrime {};
         dPrime[0] = 1.0;
-        double running = 0.0;
-        for (int tau = 1; tau <= lagMax; ++tau)
+        // Difference function, four lags at a time: four independent sums, each in the order j = 0,
+        // 1, 2... as before, so every value is the same to the last bit, about three times sooner.
+        std::array<double, kMaxLag> diff {};
+        int lag = 1;
+        for (; lag + 3 <= lagMax; lag += 4)
+        {
+            const double* a = frame.data();
+            const double* b = frame.data() + lag;
+#if ZYGOTE_PITCH_SSE2
+            __m128d d01 = _mm_setzero_pd(), d23 = _mm_setzero_pd(); // lanes: lags lag, lag + 1 | lag + 2, lag + 3
+            for (int j = 0; j < window; ++j)
+            {
+                const __m128d x = _mm_set1_pd (a[j]);
+                const __m128d e01 = _mm_sub_pd (x, _mm_loadu_pd (b + j)), e23 = _mm_sub_pd (x, _mm_loadu_pd (b + j + 2));
+                d01 = _mm_add_pd (d01, _mm_mul_pd (e01, e01));
+                d23 = _mm_add_pd (d23, _mm_mul_pd (e23, e23));
+            }
+            _mm_storeu_pd (&diff[(std::size_t) lag], d01);
+            _mm_storeu_pd (&diff[(std::size_t) lag + 2], d23);
+#else
+            double d0 = 0.0, d1 = 0.0, d2 = 0.0, d3 = 0.0;
+            for (int j = 0; j < window; ++j)
+            {
+                const double x = a[j];
+                const double e0 = x - b[j], e1 = x - b[j + 1], e2 = x - b[j + 2], e3 = x - b[j + 3];
+                d0 += e0 * e0;
+                d1 += e1 * e1;
+                d2 += e2 * e2;
+                d3 += e3 * e3;
+            }
+            diff[(std::size_t) lag] = d0;
+            diff[(std::size_t) lag + 1] = d1;
+            diff[(std::size_t) lag + 2] = d2;
+            diff[(std::size_t) lag + 3] = d3;
+#endif
+        }
+        for (; lag <= lagMax; ++lag)
         {
             double d = 0.0;
             for (int j = 0; j < window; ++j)
             {
-                const double e = frame[(std::size_t) j] - frame[(std::size_t) (j + tau)];
+                const double e = frame[(std::size_t) j] - frame[(std::size_t) (j + lag)];
                 d += e * e;
             }
+            diff[(std::size_t) lag] = d;
+        }
+        double running = 0.0;
+        for (lag = 1; lag <= lagMax; ++lag)
+        {
+            const double d = diff[(std::size_t) lag];
             running += d;
-            dPrime[(std::size_t) tau] = (running > 0.0) ? d * tau / running : 1.0;
+            dPrime[(std::size_t) lag] = (running > 0.0) ? d * lag / running : 1.0;
         }
 
         int best = -1;

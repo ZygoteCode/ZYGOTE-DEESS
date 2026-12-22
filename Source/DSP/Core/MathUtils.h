@@ -28,9 +28,18 @@ inline constexpr double kDbToNeper    = 0.11512925464970228420; // ln(10) / 20
     return 20.0 * std::log10 (std::max (std::abs (amplitude), kMinAmplitude));
 }
 
+/** Linear gain of a reduction in dB (>= 0). Most of the time there is none: exp(-0) is exactly 1,
+    so skipping it changes no bit and saves the most frequent exp() of the engine. */
+[[nodiscard]] inline double reductionToGain (double reductionDb) noexcept;
+
 [[nodiscard]] inline double dbToAmplitude (double db) noexcept
 {
     return std::exp (db * kDbToNeper);
+}
+
+[[nodiscard]] inline double reductionToGain (double reductionDb) noexcept
+{
+    return reductionDb == 0.0 ? 1.0 : dbToAmplitude (-reductionDb);
 }
 
 [[nodiscard]] inline double dbToPower (double db) noexcept

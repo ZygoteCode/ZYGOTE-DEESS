@@ -855,25 +855,25 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         double xd = l.audioDelay.read (c.lookahead);
         if (whistling)
             for (std::size_t k = 0; k < l.notch.size(); ++k)
-                xd = l.notch[k].process (xd, dbToAmplitude (-l.notchNow[k].depthDb));
+                xd = l.notch[k].process (xd, reductionToGain (l.notchNow[k].depthDb));
         switch (c.processing)
         {
             case Processing::WideBand:
-                y = xd * dbToAmplitude (-std::min (grBb + gr2, c.dynamics.maxReductionDb));
+                y = xd * reductionToGain (std::min (grBb + gr2, c.dynamics.maxReductionDb));
                 break;
             case Processing::SplitBand:
-                y = l.split.process (xd, dbToAmplitude (-std::min (std::max (grS, grSh) + gr2, c.dynamics.maxReductionDb)));
+                y = l.split.process (xd, reductionToGain (std::min (std::max (grS, grSh) + gr2, c.dynamics.maxReductionDb)));
                 break;
             default:
             {
                 double assist = 0.0;
                 if (c.processing == Processing::Hybrid)
                     assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
-                y = l.cutS.process (xd, dbToAmplitude (-std::max (0.0, grS - assist)));
-                y = l.cutSh.process (y, dbToAmplitude (-std::max (0.0, grSh - assist)));
-                y = l.cutStage2.process (y, dbToAmplitude (-gr2));
+                y = l.cutS.process (xd, reductionToGain (std::max (0.0, grS - assist)));
+                y = l.cutSh.process (y, reductionToGain (std::max (0.0, grSh - assist)));
+                y = l.cutStage2.process (y, reductionToGain (gr2));
                 if (assist > 0.0)
-                    y *= dbToAmplitude (-assist);
+                    y *= reductionToGain (assist);
                 break;
             }
         }
@@ -887,8 +887,8 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     {
         const double bandIn = l.probeIn.process (dryAligned).bpNormalised;
         const double bandOut = l.probeOut.process (y).bpNormalised;
-        const double gGuard = dbToAmplitude (-std::max (grS, grSh));
-        const double gReq = dbToAmplitude (-std::max (reqS * gate, reqSh * gate));
+        const double gGuard = reductionToGain (std::max (grS, grSh));
+        const double gReq = reductionToGain (std::max (reqS * gate, reqSh * gate));
         switch (lm)
         {
             case ListenMode::Preserved:

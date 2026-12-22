@@ -35,7 +35,7 @@ public:
     {
         const std::size_t size = buffer.size();
         const std::size_t d = (std::size_t) std::clamp (delay, 0, (int) size - 1);
-        return buffer[(write + size - d) % size];
+        return buffer[write >= d ? write - d : write + size - d]; // = (write + size - d) % size
     }
 
     [[nodiscard]] int capacity() const noexcept { return (int) buffer.size() - 1; }
@@ -74,23 +74,24 @@ public:
         ++time;
         while (count > 0 && values[back()] <= v)
         {
-            tail = (tail + capacity - 1) % capacity;
+            tail = back();
             --count;
         }
         values[tail] = v;
         stamps[tail] = time;
-        tail = (tail + 1) % capacity;
+        tail = tail + 1 == capacity ? 0 : tail + 1;
         ++count;
         while (stamps[head] < time - window)
         {
-            head = (head + 1) % capacity;
+            head = head + 1 == capacity ? 0 : head + 1;
             --count;
         }
         return values[head];
     }
 
 private:
-    [[nodiscard]] std::size_t back() const noexcept { return (tail + capacity - 1) % capacity; }
+    // Index arithmetic by comparison: these run dozens of times per sample, an integer division costs more than the rest.
+    [[nodiscard]] std::size_t back() const noexcept { return tail == 0 ? capacity - 1 : tail - 1; }
 
     std::vector<double> values;
     std::vector<long long> stamps;
@@ -140,7 +141,8 @@ public:
     {
         const double m = max.process (v);
         write = (write + 1 == capacity) ? 0 : write + 1;
-        const double leaving = ring[(write + capacity - (std::size_t) (window + 1)) % capacity];
+        const std::size_t span = (std::size_t) (window + 1);
+        const double leaving = ring[write >= span ? write - span : write + capacity - span];
         ring[write] = m;
         if (window == 0)
         {

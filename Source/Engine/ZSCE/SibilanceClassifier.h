@@ -87,13 +87,31 @@ public:
         for (int i = 0; i < model::kNumFeatures; ++i)
             z[(std::size_t) i] = (x[(std::size_t) i] - model::kMean[i]) / model::kScale[i];
 
+        // Four units at a time: independent sums, each in the order i = 0, 1, 2... as before.
         std::array<double, model::kNumHidden> hidden {};
-        for (int h = 0; h < model::kNumHidden; ++h)
+        int unit = 0;
+        for (; unit + 3 < model::kNumHidden; unit += 4)
         {
-            double s = model::kHiddenBias[h];
+            double s0 = model::kHiddenBias[unit], s1 = model::kHiddenBias[unit + 1], s2 = model::kHiddenBias[unit + 2], s3 = model::kHiddenBias[unit + 3];
             for (int i = 0; i < model::kNumFeatures; ++i)
-                s += model::kHiddenWeights[h][i] * z[(std::size_t) i];
-            hidden[(std::size_t) h] = std::tanh (s);
+            {
+                const double v = z[(std::size_t) i];
+                s0 += model::kHiddenWeights[unit][i] * v;
+                s1 += model::kHiddenWeights[unit + 1][i] * v;
+                s2 += model::kHiddenWeights[unit + 2][i] * v;
+                s3 += model::kHiddenWeights[unit + 3][i] * v;
+            }
+            hidden[(std::size_t) unit] = std::tanh (s0);
+            hidden[(std::size_t) unit + 1] = std::tanh (s1);
+            hidden[(std::size_t) unit + 2] = std::tanh (s2);
+            hidden[(std::size_t) unit + 3] = std::tanh (s3);
+        }
+        for (; unit < model::kNumHidden; ++unit)
+        {
+            double s = model::kHiddenBias[unit];
+            for (int i = 0; i < model::kNumFeatures; ++i)
+                s += model::kHiddenWeights[unit][i] * z[(std::size_t) i];
+            hidden[(std::size_t) unit] = std::tanh (s);
         }
 
         ClassProbabilities logit {};
