@@ -122,7 +122,12 @@ public:
         }
 
         const double c0 = std::clamp (0.6 - 0.5 * cfg.transientSensitivity, 0.05, 0.6);
-        const double durationConfidence = active ? c0 + (1.0 - c0) * smoothstep (ageMs, 0.0, cfg.minDurationMs) : c0;
+        double durationConfidence = active ? c0 + (1.0 - c0) * smoothstep (ageMs, 0.0, cfg.minDurationMs) : c0;
+        // Clear evidence does not wait for the duration ramp: a sibilant is told from a stop burst
+        // in its first milliseconds (real voices: P(sibilant) 0.87 and P(plosive) 0.05 against 0.69
+        // and 0.24 for /t/). The ramp stays for what is ambiguous.
+        if (active)
+            durationConfidence = std::max (durationConfidence, smoothstep (smoothed, 0.55, 0.75) * (1.0 - smoothstep (p[kClassPlosive], 0.05, 0.15)));
         conf = clamp01 (smoothed * durationConfidence);
     }
 

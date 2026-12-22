@@ -87,8 +87,9 @@ public:
     [[nodiscard]] double voicePowerMean() const noexcept { return voicePower; }
 
     /** One control step. voiceMeanPower: this channel's voicePowerMean(), or one shared by linked
-        channels. Before any voice has been heard there is nothing to compare with: no gain. */
-    void update (const SibilanceFeatures& f, const EventTracker& t, double voiceMeanPower, const Config& c) noexcept
+        channels; plosive: probability that the frame is a stop burst. Before any voice has been
+        heard there is nothing to compare with: no gain. */
+    void update (const SibilanceFeatures& f, const EventTracker& t, double voiceMeanPower, const Config& c, double plosive = 0.0) noexcept
     {
         if (! t.isActive() || ! voiceValid)
         {
@@ -120,7 +121,8 @@ public:
         const double wanted = c.targetDb + (1.0 - clamp01 (c.evenness)) * (level - typical);
         excess = level - wanted;
         gain = limited (excess, c);
-        gateValue = latch * smoothstep (p, 0.15, 0.4); // full for the whole sound, closed as soon as it ends
+        // full for the whole sound, closed as soon as it ends, or while a stop burst sounds (/st/, /ts/)
+        gateValue = latch * smoothstep (p, 0.15, 0.4) * (1.0 - smoothstep (plosive, 0.15, 0.35));
     }
 
     /** Gain for the current sibilant (dB): > 0 reduces, < 0 raises. Holds after the event. */

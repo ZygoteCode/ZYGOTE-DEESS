@@ -666,7 +666,7 @@ void ZydaProcessor::levelerControl() noexcept
     {
         Analysis& a = analyses[(std::size_t) ai];
         const bool own = c.p.stereo == StereoMode::DualMono || numAnalyses == 1;
-        a.leveler.update (a.features.current(), a.tracker, own ? a.leveler.voicePowerMean() : shared, c.level);
+        a.leveler.update (a.features.current(), a.tracker, own ? a.leveler.voicePowerMean() : shared, c.level, a.probs[kClassPlosive]);
         if (a.probs[kClassSibilant] > 0.4)
         {
             // The shelf starts below the energy of the sibilant: below the /sh/ region when that one
