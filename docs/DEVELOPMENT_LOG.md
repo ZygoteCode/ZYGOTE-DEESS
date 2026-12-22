@@ -164,3 +164,49 @@ dedotto, e un test lo tiene vero. L'editor li attenua e il suggerimento spiega p
 (8,1 con la soglia), mediane delle voci entro 1,8 dB invece di 7,8, S che fischiano dal 42 al 15 %.
 
 **Non fatto.** Nessun ascolto. Le S cantate restano sintetiche: il canto reale disponibile è di sole vocali.
+
+## 2026-12-22 · v0.4.0 · Contro i rivali, misura per misura
+
+**Richiesta del proprietario:** migliorare tutto senza peggiorare nulla: affricate, uniformità dello S Leveler,
+fischi, attacchi senza lookahead, bus e master, compressore, riverbero, voci doppie e cori, CPU, e un confronto
+vero con i de-esser in commercio.
+
+**Prima gli strumenti.**
+- Un host VST3 offline (`zygote_host`) fa girare qualunque plugin su un file: FabFilter Pro-DS, iZotope RX 12
+  De-ess e Nectar 4, oeksound soothe2, Accusonus ERA 6, IK De Esser, TDR Nova e Airwindows DeEss (questi due
+  scaricati con il permesso del proprietario). sonible smart:deess non elabora fuori dal suo host (licenza),
+  le shell Waves cercano WMIC.exe e non si caricano.
+- Un profilatore a campionamento (`zygote_profile`) dice riga per riga dove va il tempo.
+- Un controllo per misure (`quality_gate.py`): da quando il suono cambia di proposito, i bit non bastano più.
+
+**CPU, identica bit per bit.** Le finestre scorrevoli facevano tre o quattro divisioni intere a campione, 36
+volte per campione stereo; il banco di filtri e lo YIN lavoravano una banda e un ritardo alla volta. Con indici
+per confronto, SSE2 e somme indipendenti (ognuna nello stesso ordine) il motore è 1,2 volte più veloce e i 935
+casi del confronto con v0.3.0 sono identici. Poi un rilascio che arriva a zero esatto (sotto 1e-6 dB) toglie gli
+`exp` inutili: 1,3–1,4 volte in tutto.
+
+**Cosa ha insegnato il confronto con i rivali.** Su voci di sviluppo, a parità di lavoro, ZYGOTE DEESS era già il
+migliore sulle /t/ e sulle sibilanti spinte verso la lisca, ma il più lento nei primi 10 ms e il più caro sulle
+vocali. Due correzioni, misurate e accettate dal controllo:
+- il rilascio diventa fino a trenta volte più rapido quando l'audio in uscita è già nella vocale
+  ([0011](decisions/0011-release-into-vowels.md)): vocali −0,23 → −0,09 dB, /t/ −0,35 → −0,19;
+- le prove nette non aspettano la rampa di durata ([0012](decisions/0012-clear-evidence.md)): primi 10 ms
+  −0,54 → −0,64 dB, −1,04 → −1,27 con lo S Leveler.
+
+**Cosa non è entrato, e perché.**
+- *Affricate:* la frizione di /ch j/ è già presa all'88 % e al 77 %; manca lo scoppio iniziale, che è
+  acusticamente una /t/. Ogni regola che lo recupera colpisce le /t/ il doppio delle volte.
+- *Uniformità dello S Leveler:* il riferimento di voce è già al limite di ciò che si sa senza vedere il futuro
+  (2,55 dB contro 2,52 del migliore trovato). Togliere lo sbilanciamento di +0,7 dB ha peggiorato l'uniformità
+  (le S deboli toccano il tetto di Lift). Scendere davvero richiede 0,3–0,5 s di latenza.
+- *Fischi:* memoria per voce, gamma più ampia, media più corta, tre tagli, /z/ sonore: ognuna non guadagnava o
+  costava qualcosa altrove (/h/, uniformità, fischi senza lookahead). La leva vera resta il lookahead a 10 ms.
+- *Musica nell'addestramento:* con la batteria il rilevatore scambia per sibilanza la batteria da sola il 2 %
+  del tempo invece del 10 %, ma nel mix lavora la metà sulle S del cantante e peggiora sulle /t/. Con i mix
+  etichettati dalle tracce trova il 72 % delle S cantate invece del 41 %, ma i falsi su piatti e strumenti
+  quadruplicano. Rimasto in sviluppo.
+
+**Verifiche su materiale vero.** Su 94 canzoni le riduzioni sbagliate nel mix sono rare (0,05 % del tempo di
+serie). Un compressore vero alza le S di 5,5 dB rispetto alle vocali: il de-esser va messo dopo. Sui cori il
+rilevamento è prudente, perché la S di un cantante cade sulla vocale di un altro.
+

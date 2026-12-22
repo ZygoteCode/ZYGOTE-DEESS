@@ -5,10 +5,10 @@
   "category": "Harsh Recordings",
   "description": "Firm control for prominent sibilance for harsh-sounding recordings with piercing sibilance. Mode Aggressive Repair, Balanced engine, lookahead 5 ms, range 12 dB.",
   "intendedSource": "Harsh-sounding recordings with piercing sibilance",
-  "intendedResult": "Firm control for prominent sibilance: 7.0 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Firm control for prominent sibilance: 7.1 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "The deepest settings can lisp; listen to the Preserved signal. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -6.5 dB re voice. Measured on real voices not used for calibration: sibilants -7.7 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -6.6 dB re voice. Measured on real voices not used for calibration: sibilants -7.8 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -23,6 +23,6 @@
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
     "stage2": true,
-    "threshold": -6.5
+    "threshold": -6.6
   }
 }

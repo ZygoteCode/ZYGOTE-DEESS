@@ -138,3 +138,26 @@ di addestramento); le 6 voci e i 6 cantanti di prova si usano una volta, a proge
 - **Fischi:** quota di sibilanti con un picco stretto che supera di 3 dB quello che il rumore semplice della
   stessa durata raggiunge nel 99 % dei casi.
 - **Costo:** variazione sugli altri suoni; sul canto senza consonanti ogni intervento è un falso allarme.
+
+## 9. Confronto con i de-esser in commercio (dalla 0.4.0)
+
+`benchmark_rivals.py`: ogni processore gira come VST3 nello stesso host offline (`Tools/HostTool`, stereo, 48 kHz,
+blocchi da 512), con il suo controllo principale cercato per bisezione finché toglie in media **3 dB alle
+sibilanti** di 4 voci di taratura; poi tutto il resto è misurato su altre voci (`--dev` durante lo sviluppo, le
+voci di prova solo per il report). La latenza è misurata sull'audio (correlazione sotto 1 kHz), non presa da
+quella dichiarata; la CPU con un processore alla volta.
+
+## 10. Controllo anti-regressione per misure (dalla 0.4.0)
+
+Quando una versione cambia il suono di proposito, il confronto bit per bit non vale più. `quality_gate.py`
+confronta la versione pubblicata e la build per ogni misura (rilevamento per fono, costo su ogni suono,
+attacchi, uniformità, fischi, canto) con una direzione e un margine di rumore: una modifica entra solo senza
+righe peggiori. Si lavora sulle voci di addestramento; `--test` produce il report finale sulle voci di prova.
+
+## 11. Bus, master, voci doppie, cori, compressore, riverbero (dalla 0.4.0)
+
+- `validate_music.py`: canzoni vere con le tracce separate (MUSDB18, estratti di 7 s): riduzione sulle sibilanti
+  del cantante e riduzione senza sibilanti cantate (piatti, hi-hat, strumenti).
+- `validate_ensembles.py`: voci reali attorno a un compressore e a un riverbero commerciali; voci doppie, sezioni e
+  cori del Choral Singing Dataset, con le sibilanti di ogni cantante prese dalla sua traccia.
+

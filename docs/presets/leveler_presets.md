@@ -6,16 +6,16 @@ Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore n
 
 | # | Preset | S Level | Evenness | Lift | De-Whistle | Motore | Dentro una voce (dB) | Mediane delle voci (dB) | S che fischiano | S | /f th/ | /t/ | vocali |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 201 | S Leveler Natural | -11 dB | 65 % | 2 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 7.0 | -12.6 … -10.4 | 41 % → 41 % | -2.7 | -0.11 | -0.21 | -0.07 |
-| 202 | S Leveler Even | -12 dB | 100 % | 3 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 5.6 | -13.4 … -11.6 | 41 % → 40 % | -3.5 | -0.14 | -0.26 | -0.08 |
-| 203 | S Leveler Soft | -15 dB | 100 % | 2 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 5.6 | -15.3 … -14.2 | 41 % → 39 % | -5.7 | -0.18 | -0.41 | -0.12 |
-| 204 | S Leveler Present | -7 dB | 100 % | 6 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 6.7 | -10.0 … -7.2 | 41 % → 40 % | +0.3 | -0.03 | +0.00 | +0.01 |
-| 205 | S Leveler and De-Whistle | -12 dB | 100 % | 3 dB | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 5.7 | -13.6 … -11.6 | 41 % → 15 % | -3.9 | -0.10 | -0.29 | -0.07 |
-| 206 | S Leveler Podcast | -13 dB | 100 % | 4 dB | 100 % | Broadcast, Balanced, 10 ms | 10.5 → 5.2 | -14.3 … -12.5 | 41 % → 15 % | -4.5 | -0.11 | -0.35 | -0.08 |
-| 207 | S Leveler Lead Vocal | -12 dB | 80 % | 2 dB | 60 % | Singing, Balanced, 10 ms | 10.5 → 6.3 | -13.3 … -11.3 | 41 % → 18 % | -3.8 | -0.12 | -0.27 | -0.08 |
-| 208 | S Leveler Live | -12 dB | 100 % | 2 dB | — | Natural Vocal, Zero Latency, Off | 10.5 → 6.2 | -13.0 … -10.4 | 41 % → 41 % | -3.0 | -0.14 | -0.14 | -0.08 |
+| 201 | S Leveler Natural | -11 dB | 65 % | 2 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 7.0 | -12.6 … -10.5 | 41 % → 41 % | -2.7 | -0.11 | -0.19 | -0.07 |
+| 202 | S Leveler Even | -12 dB | 100 % | 3 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 5.8 | -13.4 … -11.7 | 41 % → 40 % | -3.6 | -0.14 | -0.23 | -0.08 |
+| 203 | S Leveler Soft | -15 dB | 100 % | 2 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 5.6 | -15.3 … -14.2 | 41 % → 40 % | -5.7 | -0.18 | -0.37 | -0.12 |
+| 204 | S Leveler Present | -7 dB | 100 % | 6 dB | — | Natural Vocal, Balanced, 10 ms | 10.5 → 6.8 | -9.7 … -7.2 | 41 % → 40 % | +0.3 | -0.03 | +0.01 | +0.01 |
+| 205 | S Leveler and De-Whistle | -12 dB | 100 % | 3 dB | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 5.7 | -13.6 … -11.7 | 41 % → 15 % | -3.9 | -0.10 | -0.27 | -0.07 |
+| 206 | S Leveler Podcast | -13 dB | 100 % | 4 dB | 100 % | Broadcast, Balanced, 10 ms | 10.5 → 5.3 | -14.4 … -12.5 | 41 % → 14 % | -4.6 | -0.11 | -0.31 | -0.08 |
+| 207 | S Leveler Lead Vocal | -12 dB | 80 % | 2 dB | 60 % | Singing, Balanced, 10 ms | 10.5 → 6.3 | -13.5 … -11.5 | 41 % → 18 % | -3.8 | -0.12 | -0.26 | -0.09 |
+| 208 | S Leveler Live | -12 dB | 100 % | 2 dB | — | Natural Vocal, Zero Latency, Off | 10.5 → 6.2 | -12.9 … -10.5 | 41 % → 41 % | -3.0 | -0.14 | -0.11 | -0.07 |
 | 209 | De-Whistle Only | — | — | — | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 10.0 | -13.0 … -5.1 | 41 % → 15 % | -1.4 | -0.01 | -0.11 | -0.01 |
-| 210 | De-Whistle and De-Ess | — | — | — | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 7.8 | -14.6 … -8.2 | 41 % → 13 % | -3.8 | -0.16 | -0.26 | -0.10 |
+| 210 | De-Whistle and De-Ess | — | — | — | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 7.7 | -14.6 … -8.2 | 41 % → 13 % | -3.7 | -0.05 | -0.21 | -0.03 |
 | 211 | De-Whistle Gentle | — | — | — | 50 % | Natural Vocal, Balanced, 10 ms | 10.5 → 10.0 | -12.9 … -5.0 | 41 % → 20 % | -1.0 | -0.01 | -0.07 | -0.00 |
 | 212 | De-Whistle Live | — | — | — | 100 % | Natural Vocal, Zero Latency, Off | 10.5 → 9.9 | -12.8 … -5.0 | 41 % → 30 % | -0.7 | -0.02 | -0.03 | -0.01 |
 

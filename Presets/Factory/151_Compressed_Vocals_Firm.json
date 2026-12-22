@@ -8,7 +8,7 @@
   "intendedResult": "Firm control for prominent sibilance: 6.6 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 7.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "It does not undo the compressor; place it after the compressor. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -30.1 dB re voice. Measured on real voices not used for calibration: sibilants -6.4 dB, non-sibilant fricatives -0.3 dB, stop bursts -0.3 dB, vowel high band -0.5 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -29.5 dB re voice. Measured on real voices not used for calibration: sibilants -6.5 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.4 dB, vowel high band -0.3 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -22,6 +22,6 @@
     "naturalSibilance": -20.0,
     "adaptiveReduction": 20.0,
     "characterPreservation": 55.0,
-    "threshold": -30.1
+    "threshold": -29.5
   }
 }

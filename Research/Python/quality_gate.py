@@ -110,6 +110,7 @@ def main():
     ap.add_argument("--reference", default="0.3.0")
     ap.add_argument("--quick", action="store_true", help="fewer sentences, for a first look")
     ap.add_argument("--only", nargs="*", help="only these settings (development); the full gate decides")
+    ap.add_argument("--test", action="store_true", help="final report: the test speakers and singers, once, after the design is frozen")
     a = ap.parse_args()
     for name in list(SETTINGS):
         if a.only and name not in a.only:
@@ -118,8 +119,9 @@ def main():
     ref = ROOT / "build" / f"baseline_v{a.reference}" / "zygote_render.exe"
     progs = [str(ref), str(exe())]
     count = 3 if a.quick else 6
-    singers = [s for s in SG.SINGERS if s not in TEST_SINGERS]
-    jobs = [(s, count, p, n, st) for s in R.TRAIN_SPEAKERS for p in progs for n, st in SETTINGS.items()]
+    singers = sorted(TEST_SINGERS) if a.test else [s for s in SG.SINGERS if s not in TEST_SINGERS]
+    speakers = R.TEST_SPEAKERS if a.test else R.TRAIN_SPEAKERS
+    jobs = [(s, count, p, n, st) for s in speakers for p in progs for n, st in SETTINGS.items()]
     sjobs = [(s, 2 if a.quick else 4, p, n, st) for s in singers for p in progs for n, st in SETTINGS.items() if n in ("default", "easy")]
     with ProcessPoolExecutor(6) as pool:
         res = list(pool.map(voice_job, jobs, chunksize=2)) + list(pool.map(singer_job, sjobs))
@@ -165,7 +167,9 @@ def main():
         add(f"{name}: singing, time treated as sibilant (%)", (name, "singing", "active"), lambda d: 100 * pooled(d), -1, 0.02, "{:.3f}")
         add(f"{name}: singing, time changed by more than 1 dB (%)", (name, "singing", "changed"), lambda d: 100 * pooled(d), -1, 0.02, "{:.3f}")
     L = [f"# Controllo anti-regressione: v{a.reference} contro questa build\n",
-         f"{len(R.TRAIN_SPEAKERS)} voci di addestramento × {count} frasi, {len(singers)} cantanti di addestramento. Solo materiale di progetto.\n",
+         (f"{len(speakers)} voci di prova ({', '.join(speakers)}) × {count} frasi e {len(singers)} cantanti di prova, mai usati per progettare né "
+          "per tarare. Ogni misura ha una direzione e un margine di rumore." if a.test else
+          f"{len(speakers)} voci di addestramento × {count} frasi, {len(singers)} cantanti di addestramento. Solo materiale di progetto.") + "\n",
          "| Misura | v" + a.reference + " | ora | Δ | esito |", "|---|---|---|---|---|"]
     L += [f"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {'**WORSE**' if r[4] == 'WORSE' else r[4]} |" for r in rows]
     worse = [r for r in rows if r[4] == "WORSE"]
@@ -173,6 +177,8 @@ def main():
              f"{len(worse)} peggiori, {sum(r[4] == 'info' for r in rows)} solo informative. {time.time() - t0:.0f} s")
     (ROOT / "Research" / "Generated").mkdir(parents=True, exist_ok=True)
     (ROOT / "Research" / "Generated" / "quality_gate.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    if a.test and not a.only and not a.quick:
+        (ROOT / "Research" / "Reports" / "no_regression.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
     sys.exit(1 if worse else 0)
 

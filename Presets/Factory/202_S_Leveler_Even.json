@@ -5,10 +5,10 @@
   "category": "S Leveler",
   "description": "Every S at the same level against the voice, loud ones down and soft ones up. S Level -12 dB, Evenness 100 %, Lift Soft S 3 dB. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
   "intendedSource": "Any voice whose S jump out at random, or several voices that must match",
-  "intendedResult": "Every S at the same level against the voice, loud ones down and soft ones up. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 5.6 dB, the median S of the voices lies between -13.4 and -11.6 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "intendedResult": "Every S at the same level against the voice, loud ones down and soft ones up. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 5.8 dB, the median S of the voices lies between -13.4 and -11.7 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
   "limitations": "Very soft S are raised by 3 dB at most, together with the noise under them. Verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -3.5 dB, /f th/ -0.1 dB, /t/ -0.3 dB, vowels above 2 kHz -0.1 dB.",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -3.6 dB, /f th/ -0.1 dB, /t/ -0.2 dB, vowels above 2 kHz -0.1 dB.",
   "author": "ZygoteCode",
   "version": "1.0.0",
   "parameters": {

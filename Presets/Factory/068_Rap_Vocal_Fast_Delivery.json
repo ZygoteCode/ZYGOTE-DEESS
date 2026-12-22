@@ -5,10 +5,10 @@
   "category": "Rap Vocal",
   "description": "Keeps up with fast syllables without eating consonants for a fast, dense rap vocal. Mode Broadcast, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "A fast, dense rap vocal",
-  "intendedResult": "Keeps up with fast syllables without eating consonants: 5.0 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 5.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Keeps up with fast syllables without eating consonants: 4.9 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 5.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Very slow, melodic rap may prefer the R&B presets. Calibrated and verified by measurement, not by listening.",
   "intensity": "Strong",
-  "notes": "Threshold calibrated to -19.3 dB re voice. Measured on real voices not used for calibration: sibilants -3.5 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -19.5 dB re voice. Measured on real voices not used for calibration: sibilants -3.5 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.2 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -26,6 +26,6 @@
     "characterPreservation": 50.0,
     "release": 18.0,
     "hold": 1.0,
-    "threshold": -19.3
+    "threshold": -19.5
   }
 }

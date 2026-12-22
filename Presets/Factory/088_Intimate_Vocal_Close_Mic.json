@@ -5,10 +5,10 @@
   "category": "Intimate Vocal",
   "description": "Close-miked, soft delivery with strong mouth sounds for a close, soft, intimate vocal. Mode Natural Vocal, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "A close, soft, intimate vocal",
-  "intendedResult": "Close-miked, soft delivery with strong mouth sounds: 4.0 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Close-miked, soft delivery with strong mouth sounds: 3.9 dB of reduction on the sibilants of the reference sources (real voices through the category's recording chain; design target 4.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "Loud deliveries are better served by Natural presets. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -25.8 dB re voice. Measured on real voices not used for calibration: sibilants -4.9 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.1 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -23.6 dB re voice. Measured on real voices not used for calibration: sibilants -4.8 dB, non-sibilant fricatives -0.0 dB, stop bursts -0.0 dB, vowel high band -0.0 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -25,6 +25,6 @@
     "characterPreservation": 50.0,
     "focus": 20.0,
     "transientProtection": 80.0,
-    "threshold": -25.8
+    "threshold": -23.6
   }
 }

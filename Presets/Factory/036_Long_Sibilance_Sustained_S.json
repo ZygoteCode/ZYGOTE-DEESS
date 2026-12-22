@@ -5,10 +5,10 @@
   "category": "Long Sibilance",
   "description": "Holds a smooth reduction through long, held sibilants for sustained, long sibilants (held S at phrase ends, slow singing). Mode Singing, Balanced engine, lookahead 5 ms, range 8 dB.",
   "intendedSource": "Sustained, long sibilants (held S at phrase ends, slow singing)",
-  "intendedResult": "Holds a smooth reduction through long, held sibilants: 4.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 5.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
+  "intendedResult": "Holds a smooth reduction through long, held sibilants: 4.5 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 5.0 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "On fast speech the release can feel slow. Calibrated and verified by measurement, not by listening.",
-  "intensity": "Moderate",
-  "notes": "Threshold calibrated to -30.3 dB re voice. Measured on real voices not used for calibration: sibilants -4.8 dB, non-sibilant fricatives -0.3 dB, stop bursts -0.1 dB, vowel high band -0.7 dB; latency 240 samples at 48 kHz.",
+  "intensity": "Strong",
+  "notes": "Threshold calibrated to -28.6 dB re voice. Measured on real voices not used for calibration: sibilants -5.0 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -25,6 +25,6 @@
     "release": 90.0,
     "persistence": 40.0,
     "adaptiveRelease": 70.0,
-    "threshold": -30.3
+    "threshold": -28.6
   }
 }

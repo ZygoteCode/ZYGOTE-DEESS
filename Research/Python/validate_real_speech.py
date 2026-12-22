@@ -1,4 +1,4 @@
-"""What the de-esser does to real voices it has never seen, phone by phone, against v0.1.0.
+"""What the de-esser does to real voices it has never seen, phone by phone, against the previous release.
 
 Material: PTDB-TUG, the 6 held-out speakers (zd/ptdb.py), 30 sentences each, as recorded, with the
 automatic phone labels; and VocalSet, 6 held-out singers on single vowels, where nothing should
@@ -10,7 +10,7 @@ measure is the change of energy above 2 kHz inside every labelled phone, input a
 
     .venv\\Scripts\\python.exe Research\\Python\\validate_real_speech.py
 
-Needs build/baseline_v0.1.0/zygote_render.exe, built from the tag. Report: Research/Reports/real_speech_ptdb.md
+Needs build/baseline_v0.3.0/zygote_render.exe, built from the tag. Report: Research/Reports/real_speech_ptdb.md
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from zd.audio import read_wav  # noqa: E402
 from zd.render import BASELINE_EXE, ROOT, exe, render  # noqa: E402
 
 BASE = {"mode": 0, "performance": 2}
-VERSIONS = {"v0.1.0": BASELINE_EXE, "v0.2.0": None}
+VERSIONS = {"v0.3.0": ROOT / "build" / "baseline_v0.3.0" / "zygote_render.exe", "v0.4.0": None}
 TARGET = 3.0
 GROUPS = [("/s/", {"S"}), ("/z/", {"Z"}), ("/sh zh/", {"SH", "ZH"}), ("/ch jh/", {"CH", "JH"}), ("/f th/", {"F", "TH"}), ("/v dh/", {"V", "DH"}),
           ("/h/", {"HH"}), ("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/b d g/", {"B", "D", "G"}), ("vocali", LX.VOWELS), ("sonoranti", LX.SONORANTS)]

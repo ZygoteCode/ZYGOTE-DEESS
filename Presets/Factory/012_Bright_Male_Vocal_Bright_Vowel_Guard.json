@@ -8,7 +8,7 @@
   "intendedResult": "Protects bright vowels whose harmonics reach the sibilant band: 4.4 dB of reduction on the sibilants of the reference sources (real voices and synthetic singing through the category's recording chain; design target 4.5 dB), with non-sibilant fricatives, stop bursts and the vowel high band changed as little as possible.",
   "limitations": "On dark voices it reacts late. Calibrated and verified by measurement, not by listening.",
   "intensity": "Moderate",
-  "notes": "Threshold calibrated to -23.2 dB re voice. Measured on real voices not used for calibration: sibilants -4.6 dB, non-sibilant fricatives -0.2 dB, stop bursts -0.0 dB, vowel high band -0.2 dB; latency 240 samples at 48 kHz.",
+  "notes": "Threshold calibrated to -22.7 dB re voice. Measured on real voices not used for calibration: sibilants -4.7 dB, non-sibilant fricatives -0.1 dB, stop bursts -0.0 dB, vowel high band -0.1 dB; latency 240 samples at 48 kHz.",
   "author": "ZygoteCode",
   "version": "1.1.0",
   "parameters": {
@@ -26,6 +26,6 @@
     "characterPreservation": 50.0,
     "harmonicPreservation": 85.0,
     "vocalBrightness": 85.0,
-    "threshold": -23.2
+    "threshold": -22.7
   }
 }
