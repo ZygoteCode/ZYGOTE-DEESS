@@ -130,6 +130,7 @@ private:
         double hfDrop = 0.0;
         GainShaper shapeS, shapeSh, shapeStage2, shapeBroadband, shapeReqS, shapeReqSh;
         ShaperAnticipation anticipation; // shared by the six shapers
+        int thresholdQuiet = 0;    // samples with the S Leveler on and nothing left in the threshold stages
         DynamicBandCut cutS, cutSh, cutStage2;
         DynamicSplit split;
         Svf probeIn, probeOut;
@@ -186,7 +187,7 @@ private:
         double attackS = 0.001, releaseS = 0.04;
         double sensitivityBias = 0.0, selectivity = 0.5;
         double transientGate = 0.6;
-        double characterQScale = 1.0, splitShelfOct = 1.0;
+        double characterQScale = 1.0, splitShelfOct = 1.0, splitShelfRatio = 0.5;
         double broadbandAssist = 0.0;
         double floorGain = 0.03;
         double harmonicProtection = 0.6;
@@ -198,6 +199,7 @@ private:
         bool levelerLong = false;  // 0.5.0 Leveler Lookahead: the leveler gain is applied after the lanes, D later
         int levelerDelay = 0;      // D (samples); the reported latency is latency + D
         int levelerRampOut = 0;
+        int thresholdMemory = 0;   // how far back the shapers remember (samples)
         SibilanceLeveler::Config level;
         double whistleAmount = 1.0;
         int whistleDelay = 0;     // how much older than the newest analysis the audio at the cuts is, beyond 10 ms
@@ -223,7 +225,15 @@ private:
 
     double fs = 48000.0;
     int channels = 2, maxBlock = 512;
-    int numAnalyses = 1, numLanes = 1;
+    int numAnalyses = 1, numLanes = 1; // running now
+    // Twin channels (0.5.0): while both inputs have been the same, bit by bit, since the start (a mono voice
+    // on a stereo track), one analysis and one lane do for both, half the work; the first sample that
+    // differs copies their state to the second channel. The output is the same to the last bit.
+    bool twins = false;
+    int fullChannels = 1; // analyses and lanes the settings ask for
+    void applyTwins() noexcept { numAnalyses = numLanes = twins ? 1 : fullChannels; }
+    void splitTwins() noexcept;
+    void restartThresholdStages() noexcept;
     std::array<Analysis, kMaxChannels> analyses;
     std::array<Lane, kMaxChannels> lanes;
     std::array<DelayLine, kMaxChannels> dryDelay;

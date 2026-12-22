@@ -441,6 +441,53 @@ TEST_CASE ("Optional stages: switching them on and off is silent, and off means 
         REQUIRE (std::abs (out[i] - in[i - (std::size_t) latency]) < 1.0e-6f);
 }
 
+TEST_CASE ("Twin channels: one analysis for two equal inputs, the same output to the last bit, also after they part", "[processor][rt]")
+{
+    const int which = GENERATE (0, 1, 2, 3, 4, 5, 6, 7);
+    ZydaParameters p = base (which == 3 ? 3 : which == 4 ? 0 : 2);
+    if (which == 1 || which == 6)
+        p.leveler = p.whistle = true;
+    if (which == 2 || which == 7)
+    {
+        p.leveler = p.whistle = true;
+        p.levelerLookahead = LevelerLookahead::Ms300;
+    }
+    if (which == 3 || which == 5)
+        p.stage2 = p.autoGain = true;
+    if (which == 3)
+        p.mode = DeessMode::IntelligentHybrid;
+    p.stereo = which >= 5 ? StereoMode::AdaptiveLink : which == 4 ? StereoMode::DualMono : StereoMode::Linked;
+    p.stereoLink = which == 6 ? 63.0 : 100.0;
+    auto left = phrase (4.0, kUneven, [] (double) { return 6100.0; }), right = left;
+    left[0] = right[0] = 0.0f;
+    for (std::size_t i = 100001; i < right.size(); ++i) // the same for two seconds, then another take
+        right[i] = 0.7f * left[i - 700];
+
+    const auto play = [&] (float firstOfRight)
+    {
+        std::pair<Signal, Signal> out { left, right };
+        out.second[0] = firstOfRight;
+        ZydaProcessor proc;
+        proc.setParameters (p);
+        proc.prepare (kRate, 512, 2);
+        zygote::test::ScopedAllocationCounter counter;
+        for (int i = 0; i < (int) left.size(); i += 512)
+        {
+            float* io[] = { out.first.data() + i, out.second.data() + i };
+            proc.process (io, 2, std::min (512, (int) left.size() - i));
+        }
+        REQUIRE (counter.allocations() == 0);
+        return out;
+    };
+    // -0 is another number bit by bit and the same one to the ear: it makes the engine work twice from the start.
+    const auto once = play (0.0f), twice = play (-0.0f);
+    double worst = 0.0;
+    for (std::size_t i = 0; i < left.size(); ++i)
+        worst = std::max ({ worst, (double) std::abs (once.first[i] - twice.first[i]), (double) std::abs (once.second[i] - twice.second[i]) });
+    INFO ("case " << which << ": largest difference " << worst);
+    REQUIRE (worst == 0.0);
+}
+
 TEST_CASE ("prepare() leaves nothing of what came before: a used engine sounds exactly like a new one", "[processor][rt]")
 {
     // Hosts activate a plug-in with its default settings, change them, and activate it again before they render.

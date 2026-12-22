@@ -4,7 +4,7 @@ Stato per milestone (spec §15). Ogni milestone ha obiettivi, deliverable, test,
 accettazione, problemi noti e decisioni. Le decisioni architetturali motivate sono in
 `docs/decisions/`, il diario in `docs/DEVELOPMENT_LOG.md`.
 
-| Milestone | Stato v0.4.0 | Deliverable | Test e criteri di accettazione | Problemi noti |
+| Milestone | Stato v0.5.0 | Deliverable | Test e criteri di accettazione | Problemi noti |
 |---|---|---|---|---|
 | M0 Audit | fatto | ambiente (MSVC, CMake, Ninja, JUCE 9.0.7, Catch2, Python 3.11 + NumPy/SciPy), repository | build pulita, test verdi | — |
 | M1 Concorrenza | fatto | `docs/research/competitive_analysis.md` | 11 prodotti, tabella a 9 dimensioni, fonti | nessun dato CPU pubblico dei concorrenti |
@@ -19,22 +19,20 @@ accettazione, problemi noti e decisioni. Le decisioni architetturali motivate so
 | M10 Lookahead | fatto | ZLPE, Auto | latenza misurata = dichiarata, 6 frequenze × 5 modi | — |
 | M11 Preservazione | fatto (v1) | ZCFM, ZIG | confronto con minimizzazione a forza bruta | i pesi sono scelte di progetto da validare all'ascolto |
 | M12 Ricostruzione | fatto (v1) | wide, split, multiband, spettrale, ibrido | test di trasparenza, maschere | fase lineare solo nei modi STFT |
-| M13 Stereo e sidechain | fatto | linked, independent, adaptive, mid, side, dual mono; sidechain esterno con EQ e blend | test d'integrazione | — |
-| M14 GUI | fatto (v2) | timeline, display di frequenza, pannello di analisi, pagina EASY e 6 pagine complete | snapshot offline, apertura di ogni pagina a tre misure | nessun test di usabilità |
+| M13 Stereo e sidechain | fatto | linked, independent, adaptive, mid, side, dual mono; surround fino a 9.1.6 a coppie; sidechain esterno con EQ e blend | test d'integrazione | — |
+| M14 GUI | fatto (v3) | timeline, display di frequenza con la banda trascinabile, pannello di analisi, pagina EASY e 6 pagine complete, undo/redo, A/B | snapshot offline, apertura di ogni pagina a tre misure, test di undo, A/B e maniglie | nessun test di usabilità |
 | M15 Preset | fatto | 200 preset in 50 categorie, tarati su voci reali e misurati su altre voci; 12 per S Leveler e De-Whistle | `preset_verification.md`, `leveler_presets.md`, test di caricamento | verificati per misura, non all'ascolto |
 | M16 Validazione | parziale | report del classificatore, delle etichette, del processore, dei preset, CPU; confronto con 8 processori in commercio (9 impostazioni) a parità di lavoro; canzoni, cori, compressore e riverbero veri; controllo per misure contro la versione precedente | metriche di `benchmark_strategy.md` | mancano gli ascolti |
-| M17 Ottimizzazione | parziale | SSE2 nel banco di filtri e nello YIN, buffer senza divisioni, rilascio che arriva a zero; profilatore | `zygote_perf`, `zygote_profile`, confronto bit per bit | 1,4 volte più veloce di 0.3.0, ancora 6 % di un core contro meno dell'1 % dei de-esser classici |
-| M18 Compatibilità | parziale | test di hosting VST3 con l'host JUCE | caricamento, latenza, stato | prove nei DAW (Ableton, Reaper, Cubase, Studio One, FL) da fare |
+| M17 Ottimizzazione | fatto (v2) | SSE2, buffer senza divisioni, canali gemelli, riposo sul silenzio, STFT senza lavoro inutile; profilatore | `cpu_pairs.py`, `zygote_profile`, confronto bit per bit | i de-esser classici restano sotto l'1 % di un core |
+| M18 Compatibilità | parziale | VST3, CLAP, LV2, Standalone; REAPER in automatico (`reaper.md`), host VST3 di JUCE | caricamento, latenza compensata, suono, automazione, progetto riaperto | altri DAW (Ableton, Cubase, Studio One, FL) da provare |
 | M19 Release candidate | — | — | — | dipende da M16–M18 |
-| Oltre la specifica: S Leveler | fatto (v1), facoltativo | ZSLE, [`sibilance_leveler.md`](sibilance_leveler.md) | livello chiesto, un guadagno per sibilante, identico a v0.2.0 da spento (903 casi); voci mai viste: `leveler_whistle.md` | errore residuo circa 2 dB, dal riferimento di voce |
+| Oltre la specifica: S Leveler | fatto (v2), facoltativo | ZSLE con Listen Ahead, [`sibilance_leveler.md`](sibilance_leveler.md) | livello chiesto, un guadagno per sibilante; voci mai viste: `leveler_whistle.md` | errore residuo quasi tutto dal riferimento di voce |
 | Oltre la specifica: De-Whistle | fatto (v1), facoltativo | ZWSE, [`whistle_suppressor.md`](whistle_suppressor.md) | fischio che scivola, vocali identiche bit per bit; voci mai viste: `leveler_whistle.md` | con 10 ms di lookahead resta un 15 % di S che fischiano |
 
 ## Prossimi passi
 
-1. Registrazioni di canto reale con consonanti (originali o con licenza adatta), per etichettarle con
-   lo stesso allineatore e verificare ZSCE sul canto, non solo sul parlato.
-2. Test d'ascolto ciechi a loudness allineata (`benchmark_strategy.md` §6) e taratura dei pesi di
-   ZIG.
-3. Prove nei DAW, pluginval e validator Steinberg (download da approvare).
-4. Rilevamento nelle voci doppie e nei cori (oggi prudente) e attacchi più rapidi a parità di latenza.
-5. Ottimizzazione (filterbank vettorizzato, FFT reale).
+1. Test d'ascolto ciechi a loudness allineata (`benchmark_strategy.md` §6) e taratura dei pesi di ZIG.
+2. Registrazioni di canto reale con consonanti (originali o con licenza adatta), per etichettarle con lo stesso
+   allineatore e verificare ZSCE sul canto, non solo sul parlato.
+3. Prove in altri DAW.
+4. Rilevamento nelle voci doppie e nei cori (oggi prudente).

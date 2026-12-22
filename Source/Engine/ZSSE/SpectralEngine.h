@@ -91,15 +91,18 @@ public:
         sample, delayed by exactly N samples. */
     double process (double x, const Mask& mask) noexcept
     {
-        input[(std::size_t) (time % n)] = x;
-        if ((time + 1) % hop == 0)
+        input[(std::size_t) (time & (n - 1))] = x;
+        if (frameDue())
             computeFrame (mask);
-        const auto readPos = (std::size_t) ((time + 2 * (long long) n - n) % (2 * n));
+        const auto readPos = (std::size_t) ((time + n) & (2 * n - 1));
         const double y = accumulator[readPos];
         accumulator[readPos] = 0.0;
         ++time;
         return y;
     }
+
+    /** True when the next process() call works on a frame, the only one that reads the mask. */
+    [[nodiscard]] bool frameDue() const noexcept { return ((time + 1) & (hop - 1)) == 0; }
 
     /** Mean bin gain over the last frame, weighted by bin energy (display / telemetry). */
     [[nodiscard]] double lastFrameEnergyGain() const noexcept { return lastEnergyGain; }
@@ -112,6 +115,8 @@ private:
         for (int b = from; b < to; ++b)
         {
             const Band& band = mask.bands[b];
+            if (band.gain == 1.0)
+                continue; // no logarithm for a band that does nothing (most of the time)
             double w = 1.0;
             if (band.shape == Shape::Bell)
             {
@@ -133,7 +138,7 @@ private:
         // Frame = the latest N input samples, oldest first.
         for (int i = 0; i < n; ++i)
         {
-            const double v = input[(std::size_t) ((time + 1 + i) % n)];
+            const double v = input[(std::size_t) ((time + 1 + i) & (n - 1))];
             frame[(std::size_t) i] = { v * window[(std::size_t) i], 0.0 };
         }
         fft.forward (frame.data());
@@ -194,7 +199,7 @@ private:
         const long long start = time - n + 1;
         for (int i = 0; i < n; ++i)
         {
-            const auto pos = (std::size_t) (((start + i) % (2 * n) + 2 * n) % (2 * n));
+            const auto pos = (std::size_t) ((start + i) & (2 * n - 1)); // also for the first frames, where start < 0
             accumulator[pos] += 0.5 * frame[(std::size_t) i].real() * window[(std::size_t) i];
         }
     }

@@ -225,3 +225,38 @@ oscillavano di 2–5 volte tra una corsa e l'altra, con la macchina condivisa. M
 scendono sotto il 10 % e 0.4.0 risulta più veloce in ogni modo e frequenza: 1,08–1,41 volte nel caso peggiore,
 1,37 sul parlato con le impostazioni predefinite. Da ora il confronto CPU tra versioni si fa così (`perf.md`).
 
+## 2026-12-22 · v0.5.0 · Sentire la S fino in fondo
+
+**Richiesta del proprietario:** che dopo questa versione non manchi più nulla: ogni funzione, latenza minima, tutta la
+concorrenza battuta.
+
+**Attacchi.** Una traccia della confidenza e della richiesta sui primi 40 ms di 190 sibilanti (`diagnose_onsets.py`) ha
+mostrato il motivo del ritardo contro i rivali: una S cresce di 10 dB nei primi 40 ms e il lookahead anticipava la
+confidenza ma non il livello. Ora, dentro l'evento, anche il livello ([0013](decisions/0013-level-anticipation.md)).
+
+**Listen Ahead.** Lo S Leveler con 300 ms di latenza sente ogni S fino alla fine e la voce dopo, e dà un guadagno
+esatto per S ([0014](decisions/0014-listen-ahead.md)). La prima versione non era meglio di quella normale: il
+riferimento "dopo", 100 ms di vocali, pesava quanto un secondo intero prima. Con il peso giusto migliora tutto, ma solo
+da 300 ms: a 50, 100 e 200 ms le voci si allontanavano tra loro.
+
+**Cosa ha trovato REAPER.** Il plug-in vero in un DAW vero (`reaper_test.py`), confrontato campione per campione con il
+renderer, ha scoperto tre difetti che nessun test vedeva:
+- dopo ogni S lo shelf di Listen Ahead teneva fino a 0,01 dB sulla vocale per 0,7 s: il guadagno lisciato non arrivava mai
+  a zero;
+- riaprendo un progetto con il CLAP il suono cambiava un poco: REAPER manda blocchi vuoti prima del render, e la fase dei
+  passi di controllo dipendeva da quanti; ora il motore aspetta il primo suono;
+- rileggendo il codice per il multicanale: il ritardo del bypass aveva posto per 80 ms, Listen Ahead ne chiede 300.
+
+Il primo harness apriva finestre sullo schermo del proprietario, una delle quali chiedeva di salvare: ora REAPER gira su un
+desktop di Windows separato che non si vede mai, e lo script risponde alle sue domande.
+
+**CPU.** Una voce mono su traccia stereo si analizzava due volte: ora una ([0017](decisions/0017-twin-channels.md)). Tutte le
+ottimizzazioni sono identiche al bit.
+
+**Cosa non è entrato, e perché.**
+- *Oversampling:* l'aliasing del guadagno sta a −90 dB ([0015](decisions/0015-no-oversampling.md)).
+- *Prove nette più permissive all'attacco:* /t/ peggiori per un guadagno minimo.
+- *Listen Ahead a 50–200 ms:* sopra.
+
+**Formati e uso.** CLAP e LV2 oltre a VST3; surround fino a 9.1.6 ([0016](decisions/0016-surround-and-silence.md)); undo, redo e A/B;
+bordi della banda trascinabili nel display di frequenza.

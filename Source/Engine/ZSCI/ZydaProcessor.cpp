@@ -3,6 +3,7 @@
 #include "Engine/ZSCI/ParameterSpecs.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace zygote::dsp
 {
@@ -185,6 +186,7 @@ void ZydaProcessor::reset() noexcept
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
             s->reset();
         l.anticipation.reset();
+        l.thresholdQuiet = 0;
         l.cutS.reset();
         l.cutSh.reset();
         l.cutStage2.reset();
@@ -210,6 +212,8 @@ void ZydaProcessor::reset() noexcept
         l.burstGate = 1.0;
     }
     sampleIndex = 0;
+    twins = channels == 2;
+    applyTwins();
     restartOptionalStages (true, true);
     for (auto& d : dryDelay)
         d.reset();
@@ -380,6 +384,7 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     const double character = clamp01 (p.characterPreservation / 100.0);
     c.characterQScale = std::pow (2.0, 1.0 - 2.0 * character);
     c.splitShelfOct = 0.6 + 0.8 * character;
+    c.splitShelfRatio = std::pow (2.0, -c.splitShelfOct);
     c.broadbandAssist = s.broadbandAssist;
     c.floorGain = dbToAmplitude (std::clamp (p.gainFloorDb, -60.0, -3.0));
     c.harmonicProtection = clamp01 (p.harmonicPreservation / 100.0);
@@ -403,12 +408,15 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     for (auto& a : analyses)
         a.leveler.setTimeline (c.levelerLong, (std::int64_t) c.latency + c.levelerDelay, (int) std::lround (0.003 * fs),
                                (int) std::lround (0.003 * fs), (int) std::lround (kLevelerRampInMs * 1.0e-3 * fs));
+    c.thresholdMemory = c.lookahead + c.rampSamples + c.holdSamples + 8;
+    if (levelerWas && ! c.leveler)
+        restartThresholdStages();
     restartOptionalStages (c.leveler && ! levelerWas, c.whistle && ! whistleWas);
 
     const bool stereo = channels == 2;
     const bool midSide = stereo && (p.stereo == StereoMode::MidOnly || p.stereo == StereoMode::SideOnly);
-    numAnalyses = stereo && ! midSide ? 2 : 1;
-    numLanes = numAnalyses;
+    fullChannels = stereo && ! midSide ? 2 : 1;
+    applyTwins();
 
     for (auto& a : analyses)
     {
@@ -592,13 +600,16 @@ void ZydaProcessor::controlStep() noexcept
         l.hfDrop = std::max (0.0, t.peakLevel() - lead.features.current().hfDb);
         r *= 1.0 - 0.97 * smoothstep (l.dropDelay.read (c.lookahead), 4.0, 10.0);
         l.releaseScale = r;
-        for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
-            s->setReleaseScale (r);
+        // One exponential for the six shapers, and only when the scale moves.
+        if (l.shapeS.setReleaseScale (r))
+            for (auto* s : { &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+                s->copyRelease (l.shapeS);
 
         // Adaptive attack (no-lookahead path): sharper onsets are met faster.
         const double attackScale = 1.0 - 0.7 * aa * smoothstep (lead.features.current().onsetDb, 4.0, 12.0);
-        for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
-            s->setAttackScale (attackScale);
+        if (c.lookahead == 0 && l.shapeS.setAttackScale (attackScale))
+            for (auto* s : { &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+                s->copyAttack (l.shapeS);
 
         // Filter geometry follows the event, aligned with the output. A wide cut sits on the energy
         // centroid of its region; a narrow one (high Q) on the event peak when that is in its region.
@@ -617,7 +628,7 @@ void ZydaProcessor::controlStep() noexcept
         l.cutS.setBand (l.cutHzS, qS);
         l.cutSh.setBand (l.cutHzSh, 0.8 * qS);
         l.cutStage2.setBand (std::clamp (peakAligned, lo, hi), 4.0);
-        l.split.setFrequency (std::max (lo, std::min (peakAligned, typicalS) * std::pow (2.0, -c.splitShelfOct)));
+        l.split.setFrequency (std::max (lo, std::min (peakAligned, typicalS) * c.splitShelfRatio));
         // Monitor probes listen to the output, which the STFT modes delay by N/2 more than the gains.
         const double peakOut = std::clamp (l.peakDelay.read (c.latency), lo, hi);
         l.probeIn.setParameters (peakOut, 1.4, fs);
@@ -654,6 +665,25 @@ void ZydaProcessor::controlStep() noexcept
             learning = false;
             updateProfileDerived();
         }
+    }
+}
+
+/** The S Leveler has gone off: threshold stages that were at rest start from nothing, not from what they
+    heard before the leveler came. */
+void ZydaProcessor::restartThresholdStages() noexcept
+{
+    for (auto& l : lanes)
+    {
+        if (l.thresholdQuiet > 0)
+        {
+            for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
+                s->reset();
+            l.anticipation.reset();
+            for (auto* cut : { &l.cutS, &l.cutSh, &l.cutStage2 })
+                cut->reset();
+            l.split.reset();
+        }
+        l.thresholdQuiet = 0;
     }
 }
 
@@ -846,15 +876,25 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     const Config& c = config;
     // Only the shapers the current settings need run (stage 2, broadband and the Preserved monitor
     // are optional); the others hold their state.
-    l.anticipation.process (l.confidence, l.eventActive);
-    const ShaperAnticipation& ahead = l.anticipation;
-    double grS = l.shapeS.process (l.demandS, ahead);
-    double grSh = l.shapeSh.process (l.demandSh, ahead);
-    double gr2 = c.dynamics.stage2 ? l.shapeStage2.process (l.demandStage2, ahead) : 0.0;
-    double grBb = c.processing == Processing::WideBand ? l.shapeBroadband.process (l.demandBroadband, ahead) : 0.0;
-    const bool preserved = c.p.listen == ListenMode::Preserved;
-    const double reqS = preserved ? l.shapeReqS.process (l.requestS, ahead) : 0.0;
-    const double reqSh = preserved ? l.shapeReqSh.process (l.requestSh, ahead) : 0.0;
+    // While the S Leveler takes the place of the threshold every demand is zero: once the shapers and
+    // what they remember are zero too, they rest (restartThresholdStages() when the leveler goes off).
+    double grS = 0.0, grSh = 0.0, gr2 = 0.0, grBb = 0.0, reqS = 0.0, reqSh = 0.0;
+    const bool thresholdRests = c.leveler && l.thresholdQuiet > c.thresholdMemory;
+    if (! thresholdRests)
+    {
+        l.anticipation.process (l.confidence, l.eventActive);
+        const ShaperAnticipation& ahead = l.anticipation;
+        grS = l.shapeS.process (l.demandS, ahead);
+        grSh = l.shapeSh.process (l.demandSh, ahead);
+        gr2 = c.dynamics.stage2 ? l.shapeStage2.process (l.demandStage2, ahead) : 0.0;
+        grBb = c.processing == Processing::WideBand ? l.shapeBroadband.process (l.demandBroadband, ahead) : 0.0;
+        if (c.p.listen == ListenMode::Preserved)
+        {
+            reqS = l.shapeReqS.process (l.requestS, ahead);
+            reqSh = l.shapeReqSh.process (l.requestSh, ahead);
+        }
+        l.thresholdQuiet = c.leveler && std::max ({ grS, grSh, gr2, grBb, reqS, reqSh }) == 0.0 ? l.thresholdQuiet + 1 : 0;
+    }
 
     l.peakDelay.push (l.peakHz);
     l.centreSDelay.push (l.centreS);
@@ -865,8 +905,8 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     l.severityDelay.push (l.severity);
     l.voicingDelay.push (l.voicing);
     const double transA = l.transDelay.read (c.lookahead);
-    const double presA = l.presenceDelay.read (c.latency); // monitors: aligned with the output
-    const double sevA = l.severityDelay.read (c.lookahead);
+    // Read where they are used: severity by the Hybrid assist, presence by the monitors (aligned with the output).
+    const auto severityNow = [&] { return l.severityDelay.read (c.lookahead); };
 
     // Transient protection: a burst aligned with the output passes even under a lookahead ramp.
     const double gate = 1.0 - c.transientGate * clamp01 (transA);
@@ -893,59 +933,62 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     {
         l.preDelay.push (x);
         const double xin = l.preDelay.read (c.extra);
-        SpectralEngine::Mask mask;
-        // Harmonics exist only while the voice is voiced: in an unvoiced /s/ the stable peaks are its
-        // own whistles and resonances, exactly what must be reduced.
-        mask.harmonicProtection = c.harmonicProtection * l.voicingDelay.read (c.lookahead);
-        mask.floorGain = c.floorGain;
-        const double peakA = l.peakDelay.read (c.lookahead);
-        const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
-        const double widthS = 2.0 * bandwidthOctaves (qS), widthSh = 2.0 * bandwidthOctaves (0.8 * qS);
-        const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz;
-        double assist = 0.0;
-        switch (c.processing)
-        {
-            case Processing::WideBand:
-                mask.bands[0] = { dbToAmplitude (-std::min (grBb + gr2, c.dynamics.maxReductionDb)), 1000.0, 1.0,
-                                  SpectralEngine::Shape::Flat };
-                mask.numBands = 1;
-                mask.harmonicProtection = 0.0;
-                break;
-            case Processing::SplitBand:
-            {
-                const double edge = std::max (lo, std::min (peakA, typicalS) * std::pow (2.0, -c.splitShelfOct));
-                mask.bands[0] = { dbToAmplitude (-std::min (std::max (grS, grSh) + gr2, c.dynamics.maxReductionDb)), edge, 0.5,
-                                  SpectralEngine::Shape::HighShelf };
-                mask.numBands = 1;
-                break;
-            }
-            default:
-            {
-                if (c.processing == Processing::Hybrid)
-                    assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
-                mask.bands[0] = { dbToAmplitude (-std::max (0.0, grS - assist)), l.cutHzS, widthS };
-                mask.bands[1] = { dbToAmplitude (-std::max (0.0, grSh - assist)), l.cutHzSh, widthSh };
-                mask.bands[2] = { dbToAmplitude (-gr2), std::clamp (peakA, lo, hi), 0.6 };
-                mask.numBands = 3;
-                if (assist > 0.0) // broadband part inside the frame, so it stays time-aligned
-                    mask.bands[mask.numBands++] = { dbToAmplitude (-assist), 1000.0, 1.0, SpectralEngine::Shape::Flat };
-                break;
-            }
-        }
-        if (levelling || whistling)
-            mask.harmonicProtection *= l.bodyDelay.read (c.lookahead);
-        if (l.grLevel != 0.0)
-        {
-            const bool flat = c.processing == Processing::WideBand;
-            mask.bands[mask.numBands++] = { dbToAmplitude (-l.grLevel), 1.2 * l.levelHz, 0.5,
-                                            flat ? SpectralEngine::Shape::Flat : SpectralEngine::Shape::HighShelf };
-        }
-        if (whistling)
-            for (const auto& w : l.notchNow)
-                if (w.depthDb > 0.0) // as wide as the IIR cut: twice its -3 dB bandwidth
-                    mask.bands[mask.numBands + mask.numOverProtection++] = { dbToAmplitude (-w.depthDb), w.hz,
-                                                                             2.0 * bandwidthOctaves (WhistleTracker::kNotchQ) };
         SpectralEngine& engine = c.ultra ? l.stftUltra : l.stftHq;
+        SpectralEngine::Mask mask;
+        if (engine.frameDue()) // the mask is read once per frame
+        {
+            // Harmonics exist only while the voice is voiced: in an unvoiced /s/ the stable peaks are its
+            // own whistles and resonances, exactly what must be reduced.
+            mask.harmonicProtection = c.harmonicProtection * l.voicingDelay.read (c.lookahead);
+            mask.floorGain = c.floorGain;
+            const double peakA = l.peakDelay.read (c.lookahead);
+            const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
+            const double widthS = 2.0 * bandwidthOctaves (qS), widthSh = 2.0 * bandwidthOctaves (0.8 * qS);
+            const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz;
+            double assist = 0.0;
+            switch (c.processing)
+            {
+                case Processing::WideBand:
+                    mask.bands[0] = { dbToAmplitude (-std::min (grBb + gr2, c.dynamics.maxReductionDb)), 1000.0, 1.0,
+                                      SpectralEngine::Shape::Flat };
+                    mask.numBands = 1;
+                    mask.harmonicProtection = 0.0;
+                    break;
+                case Processing::SplitBand:
+                {
+                    const double edge = std::max (lo, std::min (peakA, typicalS) * c.splitShelfRatio);
+                    mask.bands[0] = { dbToAmplitude (-std::min (std::max (grS, grSh) + gr2, c.dynamics.maxReductionDb)), edge, 0.5,
+                                      SpectralEngine::Shape::HighShelf };
+                    mask.numBands = 1;
+                    break;
+                }
+                default:
+                {
+                    if (c.processing == Processing::Hybrid)
+                        assist = c.broadbandAssist * smoothstep (severityNow(), 0.6, 1.0) * std::max (grS, grSh);
+                    mask.bands[0] = { dbToAmplitude (-std::max (0.0, grS - assist)), l.cutHzS, widthS };
+                    mask.bands[1] = { dbToAmplitude (-std::max (0.0, grSh - assist)), l.cutHzSh, widthSh };
+                    mask.bands[2] = { dbToAmplitude (-gr2), std::clamp (peakA, lo, hi), 0.6 };
+                    mask.numBands = 3;
+                    if (assist > 0.0) // broadband part inside the frame, so it stays time-aligned
+                        mask.bands[mask.numBands++] = { dbToAmplitude (-assist), 1000.0, 1.0, SpectralEngine::Shape::Flat };
+                    break;
+                }
+            }
+            if (levelling || whistling)
+                mask.harmonicProtection *= l.bodyDelay.read (c.lookahead);
+            if (l.grLevel != 0.0)
+            {
+                const bool flat = c.processing == Processing::WideBand;
+                mask.bands[mask.numBands++] = { dbToAmplitude (-l.grLevel), 1.2 * l.levelHz, 0.5,
+                                                flat ? SpectralEngine::Shape::Flat : SpectralEngine::Shape::HighShelf };
+            }
+            if (whistling)
+                for (const auto& w : l.notchNow)
+                    if (w.depthDb > 0.0) // as wide as the IIR cut: twice its -3 dB bandwidth
+                        mask.bands[mask.numBands + mask.numOverProtection++] = { dbToAmplitude (-w.depthDb), w.hz,
+                                                                                 2.0 * bandwidthOctaves (WhistleTracker::kNotchQ) };
+        }
         y = engine.process (xin, mask);
     }
     else
@@ -955,7 +998,9 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         if (whistling)
             for (std::size_t k = 0; k < l.notch.size(); ++k)
                 xd = l.notch[k].process (xd, reductionToGain (l.notchNow[k].depthDb));
-        switch (c.processing)
+        if (thresholdRests)
+            y = xd;
+        else switch (c.processing)
         {
             case Processing::WideBand:
                 y = xd * reductionToGain (std::min (grBb + gr2, c.dynamics.maxReductionDb));
@@ -967,7 +1012,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
             {
                 double assist = 0.0;
                 if (c.processing == Processing::Hybrid)
-                    assist = c.broadbandAssist * smoothstep (sevA, 0.6, 1.0) * std::max (grS, grSh);
+                    assist = c.broadbandAssist * smoothstep (severityNow(), 0.6, 1.0) * std::max (grS, grSh);
                 y = l.cutS.process (xd, reductionToGain (std::max (0.0, grS - assist)));
                 y = l.cutSh.process (y, reductionToGain (std::max (0.0, grSh - assist)));
                 y = l.cutStage2.process (y, reductionToGain (gr2));
@@ -988,6 +1033,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         const double bandOut = l.probeOut.process (y).bpNormalised;
         const double gGuard = reductionToGain (std::max (grS, grSh));
         const double gReq = reductionToGain (std::max (reqS * gate, reqSh * gate));
+        const double presA = l.presenceDelay.read (c.latency);
         switch (lm)
         {
             case ListenMode::Preserved:
@@ -1044,6 +1090,14 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
     ++telRows;
 }
 
+void ZydaProcessor::splitTwins() noexcept
+{
+    twins = false;
+    analyses[1] = analyses[0]; // same sizes since prepare(): copies, no allocation
+    lanes[1] = lanes[0];
+    applyTwins();
+}
+
 void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, const float* const* sidechain,
                              int numSidechainChannels) noexcept
 {
@@ -1080,18 +1134,25 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         pendingValid = false;
     }
 
+    if (twins)
+    {
+        const auto differ = [numSamples] (const float* const* x) { return std::memcmp (x[0], x[1], (std::size_t) numSamples * sizeof (float)) != 0; };
+        if (nc < 2 || differ (io) || (sidechain != nullptr && numSidechainChannels > 1 && differ (sidechain)))
+            splitTwins();
+    }
+
     const Config& c = config;
     bool midSide = false, haveSc = false, lowCut = false, highCut = false, needCoherence = false;
     double scAmount = 1.0;
     // Block-level switches; refreshed if a topology change is applied in the middle of the block.
     auto refreshLocals = [&]
     {
-        midSide = numLanes == 1 && nc == 2;
+        midSide = fullChannels == 1 && nc == 2;
         haveSc = sidechain != nullptr && numSidechainChannels > 0 && c.p.sidechain != SidechainSource::Internal;
         scAmount = clamp01 (c.p.sidechainAmount / 100.0);
         lowCut = c.p.scLowCutHz > 20.5;
         highCut = c.p.scHighCutHz < 19999.0;
-        needCoherence = c.p.stereo == StereoMode::AdaptiveLink && numAnalyses == 2;
+        needCoherence = c.p.stereo == StereoMode::AdaptiveLink && fullChannels == 2;
     };
     refreshLocals();
 
@@ -1162,7 +1223,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         }
         if (needCoherence)
         {
-            const double l0 = analyses[0].hfSignal, r0 = analyses[1].hfSignal;
+            const double l0 = analyses[0].hfSignal, r0 = analyses[twins ? 0 : 1].hfSignal;
             coLR = l0 * r0 + aCoherence * (coLR - l0 * r0);
             coLL = l0 * l0 + aCoherence * (coLL - l0 * l0);
             coRR = r0 * r0 + aCoherence * (coRR - r0 * r0);
@@ -1190,11 +1251,17 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         }
         else
         {
-            for (int ch = 0; ch < nc; ++ch)
+            for (int ch = 0; ch < (twins ? 1 : nc); ++ch)
             {
                 wet[ch] = processLane (lanes[(std::size_t) ch], laneInput[ch], dryLane[ch], probeA[ch], probeB[ch]);
                 if (c.levelerLong)
                     wet[ch] = longLevelSample (lanes[(std::size_t) ch], ch, wet[ch], probeA[ch]);
+            }
+            if (twins)
+            {
+                wet[1] = wet[0];
+                probeA[1] = probeA[0];
+                probeB[1] = probeB[0];
             }
         }
 

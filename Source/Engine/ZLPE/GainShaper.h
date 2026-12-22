@@ -122,18 +122,39 @@ public:
         aRelease = std::exp (-1.0 / (baseRelease * releaseScale * fs));
     }
 
-    /** Adaptive release: scales the release time; call at control rate (one exp per call). */
-    void setReleaseScale (double scale) noexcept
+    /** Adaptive release: scales the release time; call at control rate. True if it changed (one exp). */
+    bool setReleaseScale (double scale) noexcept
     {
-        releaseScale = std::clamp (scale, 0.05, 8.0);
+        const double s = std::clamp (scale, 0.05, 8.0);
+        if (s == releaseScale)
+            return false;
+        releaseScale = s;
         aRelease = std::exp (-1.0 / (baseRelease * releaseScale * fs));
+        return true;
     }
 
-    /** Adaptive attack (no-lookahead path only): scales the attack time; call at control rate. */
-    void setAttackScale (double scale) noexcept
+    /** Adaptive attack (no-lookahead path only): scales the attack time; call at control rate. True if it changed. */
+    bool setAttackScale (double scale) noexcept
     {
-        attackScale = std::clamp (scale, 0.05, 4.0);
+        const double s = std::clamp (scale, 0.05, 4.0);
+        if (s == attackScale)
+            return false;
+        attackScale = s;
         aAttack = onePoleCoefficient (baseAttack * attackScale, fs);
+        return true;
+    }
+
+    /** The shapers of a lane are configured alike: one computes, the others copy. */
+    void copyRelease (const GainShaper& other) noexcept
+    {
+        releaseScale = other.releaseScale;
+        aRelease = other.aRelease;
+    }
+
+    void copyAttack (const GainShaper& other) noexcept
+    {
+        attackScale = other.attackScale;
+        aAttack = other.aAttack;
     }
 
     [[nodiscard]] int lookaheadSamples() const noexcept { return lookahead; }

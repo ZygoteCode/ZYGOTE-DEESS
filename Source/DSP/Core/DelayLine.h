@@ -72,21 +72,24 @@ public:
     double process (double v) noexcept
     {
         ++time;
-        if (count > 0 && values[back()] == v)
+        // The two arrays by pointer: through the vectors the compiler reloads their address after every write.
+        double* const value = values.data();
+        long long* const stamp = stamps.data();
+        if (const std::size_t newest = back(); count > 0 && value[newest] == v)
         {
             // The same value again (control-rate inputs repeat for many samples): popping and pushing it
-            // would only move its time, and the elements before it are larger. 0.5.0: about 5 % of the CPU.
-            stamps[back()] = time;
+            // would only move its time, and the elements before it are larger.
+            stamp[newest] = time;
         }
         else
         {
-            while (count > 0 && values[back()] <= v)
+            while (count > 0 && value[back()] <= v)
             {
                 tail = back();
                 --count;
             }
-            values[tail] = v;
-            stamps[tail] = time;
+            value[tail] = v;
+            stamp[tail] = time;
             tail = tail + 1 == capacity ? 0 : tail + 1;
             ++count;
         }
