@@ -435,6 +435,10 @@ void ZygoteDeessProcessor::setStateInformation (const void* data, int sizeInByte
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! present.contains (ranged->getParameterID()))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
+    // Sessions saved before the Neural engine existed (state version 1 and 2) go on with the engine they were made with.
+    if (! present.contains (params::id::engine))
+        if (auto* e = state.getParameter (params::id::engine))
+            e->setValueNotifyingHost (e->convertTo0to1 ((float) (int) dsp::DetectorEngine::Classic));
     // A/B compare and the undo steps belong to the state just loaded.
     history.restoreCompareState (compare);
 

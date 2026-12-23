@@ -1,13 +1,14 @@
 """What a network is trained for: the smallest audible error of the de-esser that will use it, whatever its settings.
 
 The network does not say how much to reduce. It says how likely it is that a sibilant sounds (p) and how loud that sibilant
-is as a whole, as a logistic distribution (mu, s). For a threshold T the best answer the plug-in can give is then
+is as a whole, as a logistic distribution (mu, s). For a threshold T the plug-in then takes
 
-    R(T) = p s ln(1 + exp((mu - T) / s))            the expected excess of an uncertain level over T
+    R(T) = share(p) s ln(1 + exp((mu - T) / s)),    share(p) = 1 / (1 + ((1 - p) / p)^(1 / (Q - 1)))
 
-and with the truth in hand it would have been  R*(T) = max(0, level - T)  inside a sibilant and 0 outside. The loss is the
-squared difference in dB, summed over thresholds: a network that is right for every threshold knows the whole distribution
-(the second derivative of R in T is its density), so the score cannot be won by guessing one setting."""
+the expected excess of an uncertain level over T times the best share for a doubtful sibilant when an error of e dB costs
+|e|^Q (SibilanceEstimate::presence). With the truth in hand it would have been  R*(T) = max(0, level - T)  inside a sibilant
+and 0 outside. The loss is |R - R*|^Q summed over thresholds: a network that is right for every threshold knows the whole
+distribution (the second derivative of the excess in T is its density), so the score cannot be won by guessing one setting."""
 from __future__ import annotations
 
 import torch
@@ -17,6 +18,7 @@ from . import nets
 from .data import BREATH, NONSIB, PLOSIVE, SILENCE, VOWEL, shifted
 
 THRESHOLDS = torch.arange(-28.0, 5.0, 2.0)
+Q = 1.5
 TOP = 12.0  # dB: reductions flatten towards this value (Range, and the guard that keeps a sibilant natural)
 
 
@@ -38,12 +40,12 @@ def audibility(target):
     return torch.where(soon & ~on, 1.6 * w, w)
 
 
-def decision(p, mu, s, on, level, weight, thresholds):
-    """Mean squared error of the reduction in dB over the thresholds."""
+def decision(logit, mu, s, on, level, weight, thresholds):
+    """Mean cost of the error of the reduction (dB) over the thresholds."""
     t = thresholds.to(mu.device)
     want = flat(torch.relu(level[..., None] - t)) * on[..., None]
-    have = p[..., None] * flat(nets.expected_excess(mu[..., None], s[..., None], t))
-    return ((have - want) ** 2).mean(-1) * weight
+    have = torch.sigmoid(logit / (Q - 1.0))[..., None] * flat(nets.expected_excess(mu[..., None], s[..., None], t))
+    return (((have - want) ** 2 + 1e-4) ** (0.5 * Q)).mean(-1) * weight
 
 
 def losses(out, target, lags):
@@ -61,12 +63,11 @@ def losses(out, target, lags):
         norm = w.sum().clamp(min=1.0)
         on = g("on")
         logit = o[..., 0]
-        p = torch.sigmoid(logit)
         mu, s = nets.level(o)
         level = g("level")
         # The level of a sibilant cut by the window is not known: only its presence is judged.
         sure = (~on | g("complete"))
-        total["decision"] = total["decision"] + (decision(p, mu, s, on.float(), level, w * sure, THRESHOLDS)).sum() / norm
+        total["decision"] = total["decision"] + (decision(logit, mu, s, on.float(), level, w * sure, THRESHOLDS)).sum() / norm
         presence = g("soft") if "soft" in target else on.float()
         total["presence"] = total["presence"] + (F.binary_cross_entropy_with_logits(logit, presence, reduction="none") * w).sum() / norm
         ws = w * (on & g("complete"))
@@ -87,7 +88,7 @@ def losses(out, target, lags):
     return {n: v / len(lags) for n, v in total.items()}
 
 
-WEIGHTS = {"decision": 1.0, "presence": 1.5, "level": 0.25, "spectrum": 0.5, "kind": 0.15, "share": 0.4}
+WEIGHTS = {"decision": 1.5, "presence": 1.5, "level": 0.25, "spectrum": 0.5, "kind": 0.15, "share": 0.4}
 
 
 def combine(parts):

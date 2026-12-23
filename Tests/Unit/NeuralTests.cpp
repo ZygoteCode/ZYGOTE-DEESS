@@ -1,4 +1,5 @@
 // ZNSE: the networks compute in the plug-in what they computed in training, and the mathematics around them holds.
+#include "Engine/ZDCE/DynamicControl.h"
 #include "Engine/ZNSE/Models/NeuralModels.h"
 #include "Engine/ZNSE/NeuralEstimator.h"
 #include "Support/AllocationCounter.h"
@@ -65,6 +66,17 @@ TEST_CASE ("ZNSE: the live network gives the numbers it gave in training", "[neu
     CHECK (largestError (w, golden::kLiveLag, golden::kLive) < 2.0e-3);
 }
 
+TEST_CASE ("ZNSE: the studio network gives the numbers it gave in training", "[neural]")
+{
+    const auto& w = models::studioWeights();
+    REQUIRE (w.valid);
+    REQUIRE (w.inputs == NeuralFrontEnd::kInputs);
+    TemporalNet net;
+    net.prepare (w);
+    CHECK (net.delay() == 158);
+    CHECK (largestError (w, golden::kStudioLag, golden::kStudio) < 2.0e-3);
+}
+
 TEST_CASE ("ZNSE: damaged weights are refused", "[neural]")
 {
     TemporalWeights w;
@@ -103,6 +115,39 @@ TEST_CASE ("ZNSE: expected excess of a logistic level equals its integral, and a
     // More doubt never asks for less, a higher level never either.
     CHECK (expectedExcess (0.0, 3.0, 0.0) > expectedExcess (0.0, 1.0, 0.0));
     CHECK (expectedExcess (2.0, 1.0, 6.0) > expectedExcess (1.0, 1.0, 6.0));
+}
+
+TEST_CASE ("ZNSE: the share of the reduction is the cheapest answer to a doubtful sibilant", "[neural]")
+{
+    for (const double p : { 0.03, 0.2, 0.5, 0.8, 0.97 })
+        for (const double ratio : { 0.4, 1.0, 3.0 }) // cost of leaving a sibilant against the cost of dulling something else
+        {
+            SibilanceEstimate e;
+            e.logit = std::log (p / (1.0 - p));
+            const double g = 6.0;
+            double best = 1.0e30, at = 0.0;
+            for (double x = 0.0; x <= g; x += 0.001)
+            {
+                const double cost = p * ratio * std::pow (g - x, SibilanceEstimate::kCostExponent) + (1.0 - p) * std::pow (x, SibilanceEstimate::kCostExponent);
+                if (cost < best)
+                {
+                    best = cost;
+                    at = x;
+                }
+            }
+            CHECK (g * e.presence (std::log (ratio)) == Catch::Approx (at).margin (0.003));
+        }
+}
+
+TEST_CASE ("ZNSE: a sibilant over other sounds takes with it only its own share", "[neural]")
+{
+    CHECK (sharedReduction (6.0, 1.0) == 6.0);
+    CHECK (sharedReduction (6.0, 0.0) == Catch::Approx (0.0).margin (1.0e-9));
+    CHECK (sharedReduction (0.0, 0.5) == 0.0);
+    // Half the power is the sibilant's and has to lose 6 dB: the sum must end at 0.5 * 0.2512 + 0.5.
+    CHECK (std::pow (10.0, -0.1 * sharedReduction (6.0, 0.5)) == Catch::Approx (0.5 * std::pow (10.0, -0.6) + 0.5));
+    for (double share = 0.0; share < 0.95; share += 0.1)
+        CHECK (sharedReduction (8.0, share + 0.05) > sharedReduction (8.0, share));
 }
 
 TEST_CASE ("ZNSE: the front end does not hear the input gain, and nothing allocates while it runs", "[neural]")

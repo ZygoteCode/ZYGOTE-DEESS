@@ -120,8 +120,9 @@ def main():
         with torch.no_grad():
             y = run(x, lag)
             exact = net(torch.nn.functional.pad(x, (0, 0, 0, net.future))[None], [lag])[0, :, 0]
-        d = net.future
-        print(f"{n} -> {role}: {size / 1024:.0f} kB; 16-bit weights against the trained ones: largest difference {float((y[d:] - exact[: 640]).abs().max() if d == 0 else (y[d:] - exact[: 640 - d]).abs().max()):.4f}")
+        d = net.future      # row t of the exported network speaks about t - d; the first rows differ while the memory fills
+        gap = float((y[2 * d:] - exact[d: 640 - d]).abs().max())
+        print(f"{n} -> {role}: {size / 1024:.0f} kB; 16-bit weights against the trained ones: largest difference {gap:.4f}")
         rows = [y[t].tolist() for t in (300, 511, 639)]
         golden += [f"inline constexpr int k{role.capitalize()}Lag = {lag};", f"inline constexpr double k{role.capitalize()}[3][{nets.OUTPUTS}] {{"]
         golden += ["    { " + ", ".join(f"{v:.7g}" for v in r) + " }," for r in rows] + ["};"]

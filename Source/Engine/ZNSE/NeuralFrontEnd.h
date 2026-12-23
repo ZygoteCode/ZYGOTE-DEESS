@@ -125,8 +125,8 @@ private:
                 high += e;
             levels[(std::size_t) b] = powerToDb (e);
         }
-        for (int b = available; b < kBands; ++b) // rates below 38 kHz: the bands that do not exist are silent
-            levels[(std::size_t) b] = kFloorDb;
+        for (int b = available; b < kBands; ++b) // rates below 38 kHz: bands that do not exist follow the last one, softer and softer
+            levels[(std::size_t) b] = std::max (kFloorDb, levels[(std::size_t) (b - 1)] - 8.0);
         sum.fill (0.0);
         count = 0;
 

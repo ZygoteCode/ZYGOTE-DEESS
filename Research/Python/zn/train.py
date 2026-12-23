@@ -250,7 +250,7 @@ def parser():
     p.add_argument("--steps", type=int, default=0, help="a fixed number of steps instead of a time (dry runs)")
     p.add_argument("--batch", type=int, default=0, help="0: 96 live, 48 studio")
     p.add_argument("--frames", type=int, default=0, help="milliseconds of a scene; 0: 1536 live, 1280 studio")
-    p.add_argument("--memory", type=float, default=0.78, help="share of the card's memory it may use")
+    p.add_argument("--memory", type=float, default=0.74, help="share of the card's memory it may use")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--width", type=int, default=0)
     p.add_argument("--lags", type=int, default=3, help="lags trained in a step, besides the 3 ms of the default")

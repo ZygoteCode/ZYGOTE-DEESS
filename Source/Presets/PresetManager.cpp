@@ -158,6 +158,9 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
             continue;
         const auto pid = ranged->getParameterID();
         float normalised = ranged->getDefaultValue();
+        // Presets written before the Neural engine existed sound as they did.
+        if (pid == params::id::engine)
+            normalised = ranged->convertTo0to1 ((float) (int) dsp::DetectorEngine::Classic);
         const auto value = params[juce::Identifier (pid)];
         if (! value.isVoid())
         {

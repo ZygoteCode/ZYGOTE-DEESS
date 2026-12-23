@@ -20,11 +20,13 @@ namespace id
     inline constexpr const char* lookahead = "lookahead";
     inline constexpr const char* listen = "listen";
     inline constexpr const char* profile = "profile";
+    inline constexpr const char* engine = "engine";
 } // namespace id
 
 /** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
-    2 (0.5.0): adds the Listen Ahead parameter and the A/B compare slots. */
-inline constexpr int kStateVersion = 2;
+    2 (0.5.0): adds the Listen Ahead parameter and the A/B compare slots.
+    3 (0.6.0): adds the Engine parameter; a session without it was made with the Classic engine. */
+inline constexpr int kStateVersion = 3;
 
 /** Parameters that presets neither store nor apply: bypass and the listening tool. A/B compare leaves
     the same parameters alone. */

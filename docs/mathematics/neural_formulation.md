@@ -55,6 +55,8 @@ medio quando $\Lambda$ e la presenza sono incerte è il valore atteso:
 
 $$G^*(T)=p\left(1-\tfrac1R\right)\mathbb E\big[\max(0,\Lambda-T)\big]$$
 
+(la proposizione 3 dice con che cosa conviene sostituire il fattore $p$).
+
 **Proposizione 1 (forma chiusa).** Se $\Lambda\sim\text{Logistica}(\mu,s)$,
 
 $$\boxed{\;\mathbb E\big[\max(0,\Lambda-T)\big]=s\,\ln\!\Big(1+e^{(\mu-T)/s}\Big)\;}$$
@@ -77,14 +79,19 @@ Il ginocchio scelto dall'utente e l'incertezza della rete diventano una sola sca
 dell'utente; quando non lo è, la curva si ammorbidisce da sola. La differenza massima tra le due forme a pari varianza è
 sotto il 4 % di $K$ (test `expected excess of a logistic level…`).
 
-**Proposizione 3 (Sensitivity è un rapporto di costi).** Se togliere brillantezza a ciò che non è una sibilante costa
-$c_0$ e lasciare una sibilante costa $c_1$ per dB², il minimo del costo atteso è
-$G^*=\sigma\!\big(\text{logit}\,p+\ln\tfrac{c_1}{c_0}\big)\cdot\left(1-\tfrac1R\right)\mathbb E[\max(0,\Lambda-T)]$.
+**Proposizione 3 (quanto ridurre se la sibilante è solo probabile).** Una sibilante che andrebbe ridotta di $g$ dB suona con
+probabilità $p$. Se un errore di $e$ dB costa $c_1|e|^q$ quando si lascia una sibilante e $c_0|e|^q$ quando si toglie brillantezza ad
+altro, con $q>1$, la riduzione che costa meno è
 
-*Dimostrazione.* Derivando $p\,c_1\,\mathbb E[(g-G)^2]+(1-p)\,c_0\,G^2$ si ottiene
-$G=\frac{p\,c_1}{p\,c_1+(1-p)\,c_0}\mathbb E[g]$, e la frazione è $\sigma(\text{logit}\,p+\ln c_1/c_0)$. ∎
+$$G^*=g\cdot\sigma\!\left(\frac{\text{logit}\,p+\ln(c_1/c_0)}{q-1}\right)$$
 
-Sensitivity e Confidence Threshold sommano proprio quel logaritmo al logit: hanno un significato esatto.
+*Dimostrazione.* Il costo atteso $p\,c_1(g-G)^q+(1-p)\,c_0G^q$ è convesso; la derivata si annulla dove
+$\big(\tfrac{G}{g-G}\big)^{q-1}=\tfrac{p\,c_1}{(1-p)\,c_0}$, cioè $\ln\tfrac{G/g}{1-G/g}=\tfrac{1}{q-1}\big(\text{logit}\,p+\ln\tfrac{c_1}{c_0}\big)$. ∎
+
+- **Sensitivity e Confidence Threshold** sommano al logit proprio $\ln(c_1/c_0)$: hanno un significato esatto.
+- **$q=1{,}5$**, cioè un errore doppio pesa 2,8 volte e non 4. Con $q=2$ la quota è $p$ stesso: un dubbio del 10 % toglie già il 10 %
+  della riduzione a una vocale o a una /t/. Provato su voci mai usate per addestrare, a pari lavoro: con $q=1{,}5$ le vocali perdono
+  il 25–40 % in meno, scoppi e fricative il 10–30 % in meno, e i primi 10 ms delle sibilanti guadagnano. Nessuna misura peggiora.
 
 Tutto il resto della catena è quella di sempre: adattività, guardia dell'intelligibilità in forma chiusa (ZIG), limiti.
 
@@ -92,15 +99,14 @@ Tutto il resto della catena è quella di sempre: adattività, guardia dell'intel
 
 La rete non sa quale soglia sceglierà l'utente. Il costo è l'errore della riduzione in dB, sommato su tutte le soglie:
 
-$$\mathcal L_\text{dec}=\sum_\tau\omega_\tau\int w(T)\Big(\underbrace{p_\tau\,\varphi\big(s_\tau\ln(1+e^{(\mu_\tau-T)/s_\tau})\big)}_{\text{ciò che farebbe il plugin}}
--\underbrace{z_\tau\,\varphi\big(\max(0,\lambda_\tau-T)\big)}_{\text{ciò che avrebbe dovuto fare}}\Big)^2dT$$
+$$\mathcal L_\text{dec}=\sum_\tau\omega_\tau\int w(T)\,\Big|\underbrace{\sigma(2\,\text{logit}\,p_\tau)\,\varphi\big(s_\tau\ln(1+e^{(\mu_\tau-T)/s_\tau})\big)}_{\text{ciò che farebbe il plugin}}
+-\underbrace{z_\tau\,\varphi\big(\max(0,\lambda_\tau-T)\big)}_{\text{ciò che avrebbe dovuto fare}}\Big|^{q}dT,\qquad q=1{,}5$$
 
 con $z_\tau\in\{0,1\}$ e $\lambda_\tau$ la verità, $\varphi(x)=12(1-e^{-x/12})$ (oltre una certa riduzione intervengono Range e
 guardia).
 
-**Proposizione 4 (non si può vincere barando).** Per ogni $T$ l'errore quadratico è minimo solo nella media vera, e la
-funzione $T\mapsto\mathbb E[\max(0,\Lambda-T)]$ determina tutta la distribuzione: la sua derivata seconda in $T$ è la densità di
-$\Lambda$. Una rete che azzera il costo per tutte le soglie conosce quindi l'intera distribuzione, non una risposta comoda.
+**Proposizione 4 (non si può vincere barando).** La funzione $T\mapsto\mathbb E[\max(0,\Lambda-T)]$ determina tutta la distribuzione: la sua derivata seconda in $T$ è la densità di
+$\Lambda$. Una rete che sbaglia il meno possibile per tutte le soglie deve quindi conoscere l'intera distribuzione, non una risposta comoda.
 
 È la stessa identità con cui dai prezzi delle opzioni si ricava la densità di un titolo (Breeden e Litzenberger 1978): qui la
 "scadenza" è la fine della S e lo "strike" è la soglia.

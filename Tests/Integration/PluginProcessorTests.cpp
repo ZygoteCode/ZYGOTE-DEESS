@@ -478,6 +478,33 @@ TEST_CASE ("A session saved before 0.3.0 opens with S Leveler and De-Whistle off
     REQUIRE (std::abs (value ("threshold") + 20.0f) < 0.01f);
 }
 
+TEST_CASE ("Sessions and presets from before the Neural engine keep the Classic one", "[plugin][state][engine]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    zygote::ZygoteDeessProcessor a;
+    setParam (a, "engine", 1.0f);
+    juce::MemoryBlock blob;
+    a.getStateInformation (blob);
+    auto value = [] (zygote::ZygoteDeessProcessor& p) { return p.getState().getRawParameterValue ("engine")->load(); };
+
+    zygote::ZygoteDeessProcessor b; // a session of this version comes back as it was
+    setParam (b, "engine", 0.0f);
+    b.setStateInformation (blob.getData(), (int) blob.getSize());
+    REQUIRE (value (b) > 0.5f);
+
+    auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+    REQUIRE (xml != nullptr);
+    auto* child = xml->getChildByAttribute ("id", "engine");
+    REQUIRE (child != nullptr);
+    xml->removeChildElement (child, true); // as 0.5.0 wrote it
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    zygote::ZygoteDeessProcessor c;
+    setParam (c, "engine", 1.0f);
+    c.setStateInformation (old.getData(), (int) old.getSize());
+    REQUIRE (value (c) < 0.5f);
+}
+
 TEST_CASE ("The editor opens, shows every page and survives every size", "[plugin][editor]")
 {
     juce::ScopedJuceInitialiser_GUI juce;

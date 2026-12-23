@@ -102,6 +102,7 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
       processor (p),
       presetBar (p.getPresetManager(), p.getState()),
       mode (p.getState(), params::id::mode, "Mode", "De-essing strategy: each mode changes the engine logic (processing topology, guard, timing), not only the defaults."),
+      engine (p.getState(), params::id::engine, "Engine", "Who finds the sibilants. Neural: a small network trained on real voices, which also expects how loud each S will be and treats it evenly from its first millisecond, at the same latency. Classic: the engine of version 0.5, unchanged; sessions and presets made with it open with it."),
       performance (p.getState(), params::id::performance, "Performance", "Zero Latency (0 samples, no lookahead), Low Latency (up to 5 ms), Balanced (up to 15 ms), High Quality (STFT 512) and Ultra (STFT 1024)."),
       lookahead (p.getState(), params::id::lookahead, "Lookahead", "Analysis ahead of the audio (reported to the host as latency). Auto keeps 10 ms and adapts the ramp to the voice."),
       profile (p.getState(), params::id::profile, "Profile", "Sibilance profile priors; Custom uses the profile learned with LEARN PROFILE."),
@@ -112,7 +113,7 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
     setLookAndFeel (&lookAndFeel);
     auto& s = p.getState();
 
-    for (auto* comp : std::initializer_list<juce::Component*> { &presetBar, &mode, &performance, &lookahead, &profile, &listen,
+    for (auto* comp : std::initializer_list<juce::Component*> { &presetBar, &mode, &engine, &performance, &lookahead, &profile, &listen,
                                                                  &bypass, &autoGain, &learnButton, &timeline, &spectrum, &features,
                                                                  &inputMeter, &outputMeter, &grMeter })
         addAndMakeVisible (comp);
@@ -438,11 +439,12 @@ void ZygoteDeessEditor::resized()
 
     auto selectors = r.removeFromTop (px (56.0f)).reduced (px (10.0f), px (4.0f));
     const int unit = selectors.getWidth() / 24;
-    mode.setBounds (selectors.removeFromLeft (unit * 4));
+    mode.setBounds (selectors.removeFromLeft (unit * 3 + unit / 2));
+    engine.setBounds (selectors.removeFromLeft (unit * 2 + unit / 4));
     performance.setBounds (selectors.removeFromLeft (unit * 3));
-    lookahead.setBounds (selectors.removeFromLeft (unit * 2 + unit / 2));
-    profile.setBounds (selectors.removeFromLeft (unit * 3));
-    listen.setBounds (selectors.removeFromLeft (unit * 3 + unit / 2));
+    lookahead.setBounds (selectors.removeFromLeft (unit * 2 + unit / 4));
+    profile.setBounds (selectors.removeFromLeft (unit * 2 + unit / 2));
+    listen.setBounds (selectors.removeFromLeft (unit * 3));
     auto buttons = selectors.reduced (px (4.0f), px (12.0f));
     learnButton.setBounds (buttons.removeFromLeft (juce::roundToInt (buttons.getWidth() * 0.4f)).reduced (px (3.0f), 0));
     autoGain.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (px (4.0f), 0));

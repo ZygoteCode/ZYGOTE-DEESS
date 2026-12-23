@@ -57,7 +57,7 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     ui::PresetBar presetBar;
-    ui::ChoiceBox mode, performance, lookahead, profile, listen;
+    ui::ChoiceBox mode, engine, performance, lookahead, profile, listen;
     ui::Toggle bypass, autoGain;
     juce::TextButton learnButton { "LEARN PROFILE" };
     // Undo / redo and A/B compare (0.5.0).

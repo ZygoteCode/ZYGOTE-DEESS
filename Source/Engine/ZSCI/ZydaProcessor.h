@@ -109,6 +109,8 @@ private:
         FeatureExtractor features;
         SibilanceClassifier classifier;
         NeuralEstimator neural;    // runs only with the Neural engine
+        StudioEstimator studio;    // Neural engine with Listen Ahead
+        bool studioDue = false;    // a new millisecond has been heard
         ClassProbabilities alignedProbs {}; // Neural: about the instant whose audio meets the gains computed now
         ConsonantVector alignedVector;
         EventTracker tracker;
@@ -190,6 +192,7 @@ private:
         int rampSamples = 0;
         bool autoLookahead = false;
         bool neural = false;      // 0.6.0: the ZNSE network finds the sibilants
+        bool studio = false;      // and the studio network places those of Listen Ahead
         int aligned = 0;          // Neural: how many samples after an instant the network speaks about it (0 with Classic)
         int neuralLag = 0;        // index of the output it does that with
         double neuralShift = 0.0; // logit added by Sensitivity and Confidence Threshold

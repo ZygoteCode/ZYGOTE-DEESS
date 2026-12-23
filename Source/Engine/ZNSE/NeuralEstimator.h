@@ -24,6 +24,13 @@ struct SibilanceEstimate
     std::array<double, kBands> share {};     // how much of the power of each band is the sibilant's
 
     [[nodiscard]] double probability (double shift = 0.0) const noexcept { return 1.0 / (1.0 + std::exp (-(logit + shift))); }
+
+    /** Share of the full reduction to apply when a sibilant is only probable. If an error of e dB costs |e|^q, the best
+        answer to "g dB with probability p, else 0" is g / (1 + ((1 - p) / p)^(1 / (q - 1))): the logit divided by q - 1.
+        q = 1.5 (an error twice as large counts 2.8 times) is better than the mean square on every measure: less taken from
+        what is not a sibilant, more from its first milliseconds. shift: the logarithm of the cost ratio (Sensitivity). */
+    static constexpr double kCostExponent = 1.5;
+    [[nodiscard]] double presence (double shift = 0.0) const noexcept { return 1.0 / (1.0 + std::exp (-(logit + shift) / (kCostExponent - 1.0))); }
 };
 
 /** E[max(0, L - T)] for a level L with a logistic distribution (centre, scale): the reduction that a threshold T asks for
@@ -42,6 +49,34 @@ struct SibilanceEstimate
         return std::max (0.0, overDb);
     const double z = overDb / s;
     return z > 30.0 ? overDb : s * std::log1p (std::exp (z));
+}
+
+/** Reads the head `lag` of a network; voiceDb: the level of the voice its input was compared with at that instant. */
+inline void interpret (TemporalNet& net, int lag, double voiceDb, SibilanceEstimate& e) noexcept
+{
+    std::array<float, 32> o {};
+    net.read (lag, o.data());
+    e.logit = std::clamp ((double) o[0], -16.0, 16.0);
+    e.levelDb = 10.0 * o[1] - 10.0 + voiceDb;
+    e.scaleDb = 0.35 + 3.0 * std::log1p (std::exp (std::min ((double) o[2], 30.0)));
+    double total = 0.0;
+    for (int b = 0; b < SibilanceEstimate::kBands; ++b)
+    {
+        e.bandDb[(std::size_t) b] = 20.0 * o[(std::size_t) (3 + b)] - 25.0 + voiceDb;
+        total += dbToPower (e.bandDb[(std::size_t) b]);
+        e.share[(std::size_t) b] = 1.0 / (1.0 + std::exp (-(double) o[(std::size_t) (18 + b)]));
+    }
+    // One level, one spectrum: the bands are moved so that together they have the level.
+    const double shift = e.levelDb - powerToDb (total);
+    for (auto& v : e.bandDb)
+        v += shift;
+    double top = -1.0e30, sum = 0.0;
+    for (int k = 0; k < SibilanceEstimate::kKinds; ++k)
+        top = std::max (top, (double) o[(std::size_t) (13 + k)]);
+    for (int k = 0; k < SibilanceEstimate::kKinds; ++k)
+        sum += e.kind[(std::size_t) k] = std::exp (o[(std::size_t) (13 + k)] - top);
+    for (auto& v : e.kind)
+        v /= sum;
 }
 
 /** ZNSE - Zygote Neural Sibilance Estimator: front end + network of one detector channel. Every millisecond it hears the
@@ -86,11 +121,11 @@ public:
         if (! front.process (bank))
             return false;
         net.advance (front.inputVector().data());
-        interpret (nowLag, current);
+        interpret (net, nowLag, front.voiceDb(), current);
         if (alignedLag == nowLag)
             ahead = current;
         else
-            interpret (alignedLag, ahead);
+            interpret (net, alignedLag, front.voiceDb(), ahead);
         return true;
     }
 
@@ -98,41 +133,55 @@ public:
     [[nodiscard]] const SibilanceEstimate& aligned() const noexcept { return ahead; }
     [[nodiscard]] const NeuralFrontEnd& frontEnd() const noexcept { return front; }
     [[nodiscard]] int frameSamples() const noexcept { return front.frameSamples(); }
-    [[nodiscard]] int delayMilliseconds() const noexcept { return net.delay(); }
 
 private:
-    void interpret (int lag, SibilanceEstimate& e) noexcept
-    {
-        std::array<float, 32> o {};
-        net.read (lag, o.data());
-        const double voice = front.voiceDb();
-        e.logit = std::clamp ((double) o[0], -16.0, 16.0);
-        e.levelDb = 10.0 * o[1] - 10.0 + voice;
-        e.scaleDb = 0.35 + 3.0 * std::log1p (std::exp (std::min ((double) o[2], 30.0)));
-        double total = 0.0;
-        for (int b = 0; b < SibilanceEstimate::kBands; ++b)
-        {
-            e.bandDb[(std::size_t) b] = 20.0 * o[(std::size_t) (3 + b)] - 25.0 + voice;
-            total += dbToPower (e.bandDb[(std::size_t) b]);
-            e.share[(std::size_t) b] = 1.0 / (1.0 + std::exp (-(double) o[(std::size_t) (18 + b)]));
-        }
-        // One level, one spectrum: the bands are moved so that together they have the level.
-        const double shift = e.levelDb - powerToDb (total);
-        for (auto& v : e.bandDb)
-            v += shift;
-        double top = -1.0e30, sum = 0.0;
-        for (int k = 0; k < SibilanceEstimate::kKinds; ++k)
-            top = std::max (top, (double) o[(std::size_t) (13 + k)]);
-        for (int k = 0; k < SibilanceEstimate::kKinds; ++k)
-            sum += e.kind[(std::size_t) k] = std::exp (o[(std::size_t) (13 + k)] - top);
-        for (auto& v : e.kind)
-            v /= sum;
-    }
-
     NeuralFrontEnd front;
     TemporalNet net;
     int nowLag = 0, alignedLag = 0;
     SibilanceEstimate current, ahead;
+};
+
+/** The studio network: the same input as the live one, heard delay() milliseconds on both sides of the instant it speaks
+    about. For Listen Ahead, whose audio waits long enough. */
+class StudioEstimator
+{
+public:
+    void prepare (const TemporalWeights& weights)
+    {
+        net.prepare (weights);
+        voice.assign ((std::size_t) net.delay() + 1, kFloorDb);
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        net.reset();
+        std::fill (voice.begin(), voice.end(), kFloorDb);
+        at = heard = 0;
+        current = {};
+    }
+
+    /** One millisecond, after NeuralEstimator::process() returned true. */
+    void process (const NeuralFrontEnd& front) noexcept
+    {
+        net.advance (front.inputVector().data());
+        voice[at] = front.voiceDb();
+        at = at + 1 == voice.size() ? 0 : at + 1; // now the oldest: delay() milliseconds ago
+        interpret (net, 0, voice[at], current);
+        if (heard <= voice.size())
+            ++heard;
+        if (heard < voice.size())
+            current.logit = -16.0; // about a time before the start
+    }
+
+    [[nodiscard]] const SibilanceEstimate& estimate() const noexcept { return current; }
+    [[nodiscard]] int delay() const noexcept { return net.delay(); }
+
+private:
+    TemporalNet net;
+    std::vector<double> voice;
+    std::size_t at = 0, heard = 0;
+    SibilanceEstimate current;
 };
 
 } // namespace zygote::dsp

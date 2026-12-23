@@ -55,7 +55,8 @@ HP3K = signal.butter(4, 3000.0, "high", fs=FS, output="sos")
 SIB = {"S", "Z", "SH"}
 GROUPS = [("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}), ("/ch j/", {"CH", "JH"})]
 CURRENT = ROOT / "build" / "release" / "Source" / "ZygoteDeess_artefacts" / "Release" / "VST3" / "ZYGOTE DEESS.vst3"
-BASELINE = ROOT / "build" / "baseline_v0.4.0" / "pkg" / "ZYGOTE DEESS.vst3"
+BASELINE = ROOT / "build" / "baseline_v0.5.0" / "pkg" / "ZYGOTE DEESS.vst3"
+NEURAL = {"Engine": 1.0}
 EASY = {"S Leveler": 1.0, "De-Whistle": 1.0}
 
 
@@ -68,14 +69,16 @@ def airwindows(intense):
 
 # name: plug-in, the control searched for equal work (normalised 0..1), fixed settings, notes
 RIVALS = {
-    "ZYGOTE DEESS 0.5.0": dict(path=CURRENT, knob="Threshold", note="defaults: Natural Vocal, Balanced, lookahead 5 ms"),
-    "ZYGOTE DEESS 0.5.0, lookahead 15 ms": dict(path=CURRENT, knob="Threshold", sets={"Lookahead": 5 / 9},
+    "ZYGOTE DEESS 0.6.0": dict(path=CURRENT, knob="Threshold", sets=NEURAL, note="defaults: Neural engine, Natural Vocal, Balanced, lookahead 5 ms"),
+    "ZYGOTE DEESS 0.6.0, Zero Latency": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Performance=0.0), note="as above, no latency at all"),
+    "ZYGOTE DEESS 0.6.0, lookahead 15 ms": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Lookahead=5 / 9),
                                                 note="as above, with the latency of FabFilter Pro-DS and iZotope RX"),
-    "ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=EASY, note="EASY page, everything else at its default"),
-    "ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle, Listen Ahead": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **{"Listen Ahead": 1.0}),
+    "ZYGOTE DEESS 0.6.0, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL), note="EASY page, everything else at its default"),
+    "ZYGOTE DEESS 0.6.0, S Leveler + De-Whistle, Listen Ahead": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL, **{"Listen Ahead": 1.0}),
                                                                       note="EASY page with Listen Ahead (300 ms), for mixing and post-production"),
-    "ZYGOTE DEESS 0.4.0": dict(path=BASELINE, knob="Threshold", note="previous release, defaults"),
-    "ZYGOTE DEESS 0.4.0, S Leveler + De-Whistle": dict(path=BASELINE, knob="S Level", sets=EASY, note="previous release, EASY page"),
+    "ZYGOTE DEESS 0.5.0": dict(path=BASELINE, knob="Threshold", note="previous release, defaults"),
+    "ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle, Listen Ahead": dict(path=BASELINE, knob="S Level", sets=dict(EASY, **{"Listen Ahead": 1.0}),
+                                                                      note="previous release, EASY page with Listen Ahead"),
     "FabFilter Pro-DS": dict(path=VST3 / "FabFilter/FabFilter Pro-DS.vst3", knob="Threshold", note="defaults: Single Vocal, Wide Band, lookahead 12 ms"),
     "iZotope RX 12 De-ess": dict(path=VST3 / "iZotope/RX 12 De-ess.vst3", knob="Threshold", note="defaults: Classic, cutoff 2.5 kHz, Fast"),
     "iZotope RX 12 De-ess, Spectral": dict(path=VST3 / "iZotope/RX 12 De-ess.vst3", knob="Threshold", sets={"Algorithm": 1.0},

@@ -11,6 +11,20 @@
 
 namespace zygote::dsp
 {
+/** A sibilant that carries only a share of the power of a band (another voice, a chord, a room sound under it) and has to
+    lose r dB: what the whole band may lose, so that together they end where the sibilant alone would have ended,
+
+        10^(-R / 10) = share 10^(-r / 10) + (1 - share).
+
+    r for a sibilant on its own, nothing where there is none of it. */
+[[nodiscard]] inline double sharedReduction (double reductionDb, double share) noexcept
+{
+    if (reductionDb <= 0.0 || share >= 1.0)
+        return std::max (0.0, reductionDb);
+    const double s = clamp01 (share);
+    return -powerToDb (s * dbToPower (-reductionDb) + 1.0 - s);
+}
+
 /** Soft-knee static curve in the form of Giannoulis, Massberg & Reiss (JAES 2012):
         GR(o) = 0                                   2o < -K
                 (1 - 1/R) (o + K/2)^2 / (2K)        |2o| <= K
@@ -172,23 +186,27 @@ public:
     {
         RegionDemands d;
         constexpr int kFirst = NeuralFrontEnd::kFirstHigh;
-        double s = 0.0, sh = 0.0, momentS = 0.0, momentSh = 0.0, whole = 0.0;
+        double s = 0.0, sh = 0.0, momentS = 0.0, momentSh = 0.0, whole = 0.0, allS = 0.0, allSh = 0.0;
         for (int b = 0; b < SibilanceEstimate::kBands; ++b)
         {
             const double p = dbToPower (e.bandDb[(std::size_t) b]);
+            const double all = p / std::max (0.02, e.share[(std::size_t) b]); // with what sounds under the sibilant
             const int band = kFirst + b;
             whole += p;
             if (band >= shFrom && band < sFrom)
             {
                 sh += p;
+                allSh += all;
                 momentSh += p * logCentre[(std::size_t) band];
             }
             else if (band >= sFrom && band < sTo)
             {
                 s += p;
+                allS += all;
                 momentS += p * logCentre[(std::size_t) band];
             }
         }
+        const double shareS = s / std::max (allS, 1.0e-30), shareSh = sh / std::max (allSh, 1.0e-30);
         d.centreSHz = std::exp2 (s > kMinPower ? momentS / s : logCentre[(std::size_t) sFrom]);
         d.centreShHz = std::exp2 (sh > kMinPower ? momentSh / sh : logCentre[(std::size_t) shFrom]);
 
@@ -212,8 +230,8 @@ public:
         d.guardS = IntelligibilityGuard::solve (d.requestS, d.sRelDb - cfg.naturalDb, c, cfg.weights);
         d.guardSh = IntelligibilityGuard::solve (d.requestSh, d.shRelDb - cfg.naturalDb, c, cfg.weights);
         const double vowelGuard = 1.0 - clamp01 (cfg.brightness) * pVoiced * (1.0 - pSibilant);
-        d.s = std::min (d.guardS.reductionDb * vowelGuard, cfg.rangeDb);
-        d.sh = std::min (d.guardSh.reductionDb * vowelGuard, cfg.rangeDb);
+        d.s = sharedReduction (std::min (d.guardS.reductionDb * vowelGuard, cfg.rangeDb), shareS);
+        d.sh = sharedReduction (std::min (d.guardSh.reductionDb * vowelGuard, cfg.rangeDb), shareSh);
         if (cfg.stage2)
         {
             const bool sDominant = eventPeakHz >= cfg.splitHz;

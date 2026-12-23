@@ -39,7 +39,7 @@ from zd.render import ROOT, exe, render  # noqa: E402
 FS = 48000.0
 HP2K = signal.butter(4, 2000.0, "high", fs=FS, output="sos")
 HP3K = signal.butter(4, 3000.0, "high", fs=FS, output="sos")
-SETTINGS = {
+SETTINGS = {  # every setting with the Neural engine (0.6.0), against the same setting of the reference; --engine 0: Classic
     "default": {},
     "zero latency": {"performance": 0},
     "high quality": {"performance": 3, "mode": 5},
@@ -48,7 +48,7 @@ SETTINGS = {
     # 0.5.0: the S Leveler hears each sibilant to its end (200 ms of latency), against the EASY setting of the reference
     "easy, listen ahead 300 ms": {"leveler": 1, "whistle": 1, "levelerLookahead": 1},
 }
-NEW_IN = {"levelerLookahead": "0.5.0"}  # controls the reference does not have: left out when it renders
+NEW_IN = {"levelerLookahead": "0.5.0", "engine": "0.6.0"}  # controls the reference does not have: left out when it renders
 GROUPS = [("/s z sh/", {"S", "Z", "SH", "ZH"}), ("/ch j/", {"CH", "JH"}), ("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}),
           ("/v dh/", {"V", "DH"}), ("/h/", {"HH"}), ("/tr dr/", {"TR", "DR"}), ("vowels", LX.VOWELS)]
 TEST_SINGERS = {"female7", "female8", "female9", "male9", "male10", "male11"}
@@ -120,13 +120,15 @@ def singer_job(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reference", default="0.4.0")
+    ap.add_argument("--reference", default="0.5.0")
+    ap.add_argument("--engine", type=int, default=1, help="1: Neural, 0: Classic")
     ap.add_argument("--quick", action="store_true", help="fewer sentences, for a first look")
     ap.add_argument("--only", nargs="*", help="only these settings (development); the full gate decides")
     ap.add_argument("--test", action="store_true", help="final report: the test speakers and singers, once, after the design is frozen")
     ap.add_argument("--count", type=int, help="sentences per voice (default 6; 3 with --quick)")
     a = ap.parse_args()
     for name in list(SETTINGS):
+        SETTINGS[name] = dict(SETTINGS[name], engine=a.engine)
         if a.only and name not in a.only:
             del SETTINGS[name]
     t0 = time.time()
@@ -134,7 +136,8 @@ def main():
     progs = [str(ref), str(exe())]
     count = a.count or (3 if a.quick else 6)
     singers = sorted(TEST_SINGERS) if a.test else [s for s in SG.SINGERS if s not in TEST_SINGERS]
-    speakers = R.TEST_SPEAKERS if a.test else R.TRAIN_SPEAKERS
+    # The networks were trained on the other training speakers: only these four have never been heard by them.
+    speakers = R.TEST_SPEAKERS if a.test else (["F05", "M05", "F08", "M08"] if a.engine else R.TRAIN_SPEAKERS)
     jobs = [(s, count, p, n, st) for s in speakers for p in progs for n, st in SETTINGS.items()]
     sjobs = [(s, 2 if a.quick else 4, p, n, st) for s in singers for p in progs for n, st in SETTINGS.items() if n in ("default", "easy")]
     with ProcessPoolExecutor(6) as pool:

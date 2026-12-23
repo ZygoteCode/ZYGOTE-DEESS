@@ -8,7 +8,7 @@ import torch
 
 from . import nets
 from .data import NONSIB, PLOSIVE, VOWEL, FLOOR, db, power
-from .loss import flat
+from .loss import Q, flat
 
 SLOPE = 0.75  # Ratio 4:1
 
@@ -55,9 +55,10 @@ def segments(mask):
     return e[::2], e[1::2]
 
 
-def report(net, m, lag, target=-3.0):
-    o = outputs(net, m["x"], lag)
-    p = torch.sigmoid(o[:, 0])
+def report(net, m, lag, target=-3.0, sharpness=1.0 / (Q - 1.0), shift=0.0, o=None):
+    """The plug-in takes the share sigmoid(sharpness * (logit + shift)) of the reduction."""
+    o = outputs(net, m["x"], lag) if o is None else o
+    p = torch.sigmoid(sharpness * (o[:, 0] + shift))
     mu, s = nets.level(o)
     high = m["P"][:, 12:].sum(1)      # from 2 kHz
     top = m["P"][:, 14:].sum(1)       # from 3.15 kHz

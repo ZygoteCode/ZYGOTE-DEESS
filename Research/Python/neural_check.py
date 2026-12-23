@@ -32,6 +32,8 @@ CASES = {
     "Neural, Zero Latency": {"engine": 1, "performance": 0},
     "Neural, 15 ms": {"engine": 1, "lookahead": 5},
     "Neural, High Quality": {"engine": 1, "performance": 3, "mode": 5},
+    "Classic, Listen Ahead": {"engine": 0, "levelerLookahead": 1},
+    "Neural, Listen Ahead": {"engine": 1, "levelerLookahead": 1},
     "Classic, Zero Latency": {"engine": 0, "performance": 0},
     "Classic, 15 ms": {"engine": 0, "lookahead": 5},
 }
@@ -63,6 +65,9 @@ def main():
     if a.leveler:
         extra.update(leveler=1, whistle=1)
     t0 = time.time()
+    if not a.leveler:
+        for n in [n for n in CASES if "Listen Ahead" in n]:
+            del CASES[n]
     names = [n for n in CASES if not a.only or any(o.lower() in n.lower() for o in a.only)]
     with ProcessPoolExecutor(5) as pool:
         res = list(pool.map(job, [(n, dict(CASES[n], **extra), "levelerTarget" if a.leveler else "threshold", a.count) for n in names]))
