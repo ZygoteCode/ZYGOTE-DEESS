@@ -25,7 +25,7 @@ from .loss import Q
 HIGH, LOW = slice(12, 22), slice(0, 11)
 KNEE = 6.0 / (2 * np.pi)
 CAUTION = -1.6              # SibilanceEstimate::kCaution
-DOUBT, FALL = 0.0, 30.0     # ZydaProcessor: 10 x Transient Protection (60 %); AttackDetector::kFallMs
+DOUBT, FALL = 3.0, 30.0     # kAttackDoubt of ZydaProcessor.cpp; AttackDetector::kFallMs
 
 
 def db(p):
@@ -64,10 +64,12 @@ class Voices:
         self.r = z["voice"][index].astype(np.float32) / 2 - 120
         self.cls = z["cls"][index]
         self.since, self.left = z["since"][index].astype(int), z["left"][index].astype(int)
-        # A network counts a sibilant from a few milliseconds before its labelled start (Store.windows).
-        self.on = self.since >= 0
-        for j in range(1, EARLY + 1):
-            self.on[:-j] |= self.since[j:] == 0
+        # A network counts a sibilant from a few milliseconds before its labelled start, unless a stop or an /f/ sounds there
+        # (Store.windows).
+        self.on, front, own = self.since >= 0, self.since == 0, (self.cls == 1) | (self.cls == 3)
+        for _ in range(EARLY):
+            front = np.append(front[1:], False) & ~self.on & ~own
+            self.on = self.on | front
         memory = z["memory"][index // 8].astype(np.float32) / 2.5 - 80
         self.x = torch.from_numpy(np.concatenate([np.clip((L - self.r[:, None] + 25) / 20, -3, 3), np.clip((memory + 25) / 20, -3, 3),
                                                   z["trust"][index // 8].astype(np.float32)[:, None] / 255], 1))

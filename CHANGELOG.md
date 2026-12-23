@@ -4,6 +4,21 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [Unreleased]
+
+Neural networks of its own find the sibilants. In development: the networks in the repository are still small trial ones.
+
+### Added
+- **Engine** (top row): *Classic* is the engine of 0.5.0, bit for bit. *Neural* uses a small network trained by this project,
+  which also expects how loud each S will be and treats it evenly from its first millisecond, at any latency, Zero Latency
+  included. *Studio* uses a larger one that hears every S to its end before it is treated, with about 170 ms of latency, for
+  mixing and mastering. Sessions and presets made with an earlier version open with Classic and sound as they did.
+- With Neural and Studio the threshold, ratio, knee, range, modes and protections keep their meaning: the network only says what
+  it hears, and the reduction follows from it in closed form.
+
+### Changed
+- With Neural and Studio, **De-Whistle** cuts only while a sibilant sounds: the peaks of an /f/ or of a breathy /t/ are left alone.
+
 ## [0.5.0] — 2026-12-22
 
 Every S heard to its end, cleaner first milliseconds, surround, undo and A/B.

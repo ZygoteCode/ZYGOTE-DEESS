@@ -21,15 +21,16 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
    Low Latency il motore Studio usa la rete dal vivo: quei modi mantengono la promessa.
 5. **Sotto altri suoni** la rete stima quale quota di ogni banda è della sibilante: la banda perde solo ciò che spetta alla sibilante
    (`sharedReduction`).
-6. **Il gate degli scoppi di Classic non si applica** in Neural: toglierebbe riduzione all'inizio di ogni S. La rete distingue da sola; Transient
-   Protection oltre il 60 % di serie aggiunge un dubbio dopo gli attacchi secchi dal silenzio (`AttackDetector`).
+6. **Il gate degli scoppi di Classic non si applica** in Neural: toglierebbe riduzione all'inizio di ogni S. La rete distingue da sola quasi
+   sempre; Transient Protection aggiunge un dubbio dopo gli attacchi secchi dal silenzio (`AttackDetector`), scelto sull'audio (`neural_tune.py`).
 7. **Riferimento di voce**: media di potenza di un secondo invece della media in dB; **livello allargato** attorno alla S solita di quella voce
    quanto la rete è incerta. Insieme rendono Neural più uniforme di Classic già con una rete di prova.
 8. **Il livello della voce resta dopo una pausa.** Prima, dopo tre secondi di silenzio, il riferimento tornava alla media in dB, più bassa di 1,5 dB: la prima
    S dopo la pausa perdeva quasi un dB di troppo.
 9. **La probabilità è tarata**: una retta per ritardo sul logit, adattata su voci ordinarie, entra nei pesi all'esportazione.
-10. **Il rilascio finisce con la S**: quando la rete dice che è finita resta solo la rampa; Hold conta solo oltre i 5 ms di serie.
-11. **S Leveler**: alza una S solo quanto è sicuro del suo livello; il dubbio pesa verso il basso, perché una S alzata per errore è
+10. **De-Whistle taglia solo dove la rete sente una sibilante**: prima apriva i tagli anche sui picchi di /f/ e /t/.
+11. **Il rilascio finisce con la S**: quando la rete dice che è finita resta solo la rampa; Hold conta solo oltre i 5 ms di serie.
+12. **S Leveler**: alza una S solo quanto è sicuro del suo livello; il dubbio pesa verso il basso, perché una S alzata per errore è
    peggio di una non alzata.
 
 **Realizzazione.** Tutto in C++ dentro il plugin, SSE2, nessuna libreria, nessuna rete, nessuna allocazione durante l'ascolto. I pesi

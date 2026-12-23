@@ -118,9 +118,16 @@ livello sentito per ultimo resta, con il peso di 30 ms, finché la voce non torn
 ### 4.3 Gli attacchi secchi
 
 Una /t/ lunga e soffiata assomiglia a una S per spettro e livello. Ciò che la tradisce è come comincia: silenzio prima (25–6 ms prima, oltre
-18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Con le prime reti di prova serviva un dubbio aggiunto a mano: il logit perdeva
-$D\,a\,e^{-t/30\,\text{ms}}$, con $a\in[0,1]$ la forza dell'attacco e $t$ il tempo trascorso. Con etichette rimesse sul suono e logit tarato la rete distingue da
-sola e il dubbio costa soltanto. Resta a disposizione dell'utente: Transient Protection oltre il 60 % di serie lo aggiunge, fino a $D=6$.
+18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Non è una prova, quindi vale un **dubbio**: il logit perde $D\,a\,e^{-t/30\,\text{ms}}$, con
+$a\in[0,1]$ la forza dell'attacco, $t$ il tempo trascorso e $D$ regolato da Transient Protection (3 al valore di serie, 60 %; 0 a zero). La rete distingue da sola
+quasi tutte le /t/; il danno che resta viene da poche /t/ lunghe e soffiate (6 su 58 fanno il 99 % del totale), che cominciano come una S più a lungo dei 5 ms che
+si possono aspettare. Con la rete Studio, che le sente finire, il problema non esiste. Prudenza e dubbio si scelgono **sull'audio** dopo ogni nuova rete
+([`neural_tune.py`](../../Research/Python/neural_tune.py)): i primi 10 ms più ridotti tra le coppie che non toccano nient'altro più di Classic.
+
+### 4.4 I fischi
+
+De-Whistle cerca picchi stretti, e ne trovano anche le /f/ e le /t/ soffiate. Con Neural i tagli si aprono solo quanto la rete sente una sibilante nell'istante che li
+incontra.
 
 **Verifica prima dell'addestramento vero**, con reti di prova da pochi minuti di processore: 4 voci mai usate per addestrarle, una per
 traccia, 12 frasi ciascuna, audio elaborato dal motore vero, soglia cercata perché le sibilanti perdano 3 dB in ogni caso.
@@ -177,7 +184,8 @@ sentire non insegna nulla.
 **Una S comincia 4 ms prima della sua etichetta.** L'etichetta segna la metà della salita, e nessuno sa dire al millisecondo dove una S comincia. Una rete a cui lo
 si chiede risponde con un dubbio, e quel dubbio costa i primi millisecondi di ogni sibilante: con 13 ms di suono già sentiti, all'inizio dava ancora
 $p=0{,}7$. Contando come sibilante anche gli ultimi 4 ms prima, dove il rumore sta già salendo e un guadagno che si muove non si sente, il dubbio sull'*istante* cade
-prima dell'inizio e resta solo quello che conta: *se* è una sibilante. Misurato su due reti di prova uguali in tutto il resto: primi 10 ms da −2,15 a −2,29 dB a
+prima dell'inizio e resta solo quello che conta: *se* è una sibilante. Non vale dopo una /t/, una /k/ o una /f/ ("cats", "books"): lì suona il loro rumore, forte, e va
+lasciato stare; in quel caso la S comincia dove comincia. Misurato su due reti di prova uguali in tutto il resto: primi 10 ms da −2,15 a −2,29 dB a
 5 ms di latenza, da −1,97 a −2,12 a latenza zero; scoppi e vocali uguali entro 0,01 dB.
 
 **Una S si sente o non si sente tutta intera.** Sotto un rumore di fondo i primi millisecondi, i più deboli, spariscono per primi: giudicati uno per uno

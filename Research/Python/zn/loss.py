@@ -33,6 +33,7 @@ from .data import EARLY, NONSIB, PLOSIVE, SILENCE
 LOW, SPAN, POINTS = -28.0, 32.0, 6   # thresholds from -28 to 4 dB re the voice
 Q = 4.0 / 3.0  # SibilanceEstimate::kCostExponent
 CAUTION = -1.5  # on the raw logit, where the calibrated one (judge.calibration) meets SibilanceEstimate::kCaution
+EQUAL = 1  # 1: every lag counts the same, 0: as often as it is read
 TOP = 12.0  # dB: reductions flatten towards this value (Range, and the guard that keeps a sibilant natural)
 WEIGHTS = {"decision": 1.5, "presence": 3.0, "excess": 0.03, "level": 0.25, "spectrum": 0.5, "kind": 0.15, "share": 0.4}
 
@@ -88,6 +89,8 @@ def losses(answers, target):
     logit, mu, s = logit[..., 0], 10.0 * a[..., 0] - 10.0, 0.35 + 3.0 * F.softplus(b[..., 0])
     judged = g("judged") & exists
     w = w_all[:, about] * judged
+    if EQUAL:
+        w = w * torch.cat([torch.full((out.shape[1],), float(every), device=o.device) for _, _, every, out in answers])
     norm = w.sum().clamp(min=1.0)
     on, level = g("on"), g("level")
     presence = g("soft") if "soft" in target else on.float()

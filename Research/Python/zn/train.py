@@ -26,11 +26,13 @@ LABELLED = ["ptdb.train", "vctk.train"]
 PLAIN = ["vctk.plain", "tsp.plain", "songs.plain", "books.plain"]
 NEVER = ["sung", "noise", "sounds"]
 VALID = ["ptdb.valid", "vctk.valid"]
+SIZE = {"live": {"width": 40, "slow": 64, "maps": 6}, "studio": {"width": 64, "slow": 112, "maps": 8}}      # of the real networks
 EVERY = {3: 2, -1: 3, 13: 3, 8: 4}       # every how many milliseconds a lag is read in training: the most used most often
 
 
 class Trainer:
     def __init__(self, a):
+        began = time.time()
         self.a = a
         for name, value in (v.split("=") for v in a.loss):      # trials of another loss
             if name in Z.WEIGHTS:
@@ -64,8 +66,7 @@ class Trainer:
         self.mean.load_state_dict(self.net.state_dict())
         self.mean.eval()
         self.store = Store(LABELLED + (PLAIN if a.teacher else []) + NEVER, self.dev, a.limit)
-        self.ballast = torch.empty(int(a.ballast * 2 ** 20), dtype=torch.uint8, device=self.dev)      # stands for the rest of the material
-        self.store.early = a.early
+        self.store.early, self.store.spare = a.early, bool(a.spare)
         if a.teacher:
             load_teacher(self.store, a.teacher)
         self.scenes = Scenes(self.store, a.seed)
@@ -78,7 +79,8 @@ class Trainer:
         self.opts = optimisers(self.net, a.lr, a.adam, fused=self.amp)
         self.base = [[g["lr"] for g in o.param_groups] for o in self.opts]
         self.scaler = torch.amp.GradScaler("cuda", init_scale=4096.0, enabled=self.amp)
-        self.say(f"{a.net}: {nets.count(self.net) / 1e3:.0f} k parameters, {nets.operations(self.net) / 1e3:.0f} k multiplications per ms, "
+        self.seconds = {"ready": time.time() - began}       # what each part of the run takes, beside the training itself
+        self.say(f"{a.net}: ready in {self.seconds['ready']:.0f} s, {nets.count(self.net) / 1e3:.0f} k parameters, {nets.operations(self.net) / 1e3:.0f} k multiplications per ms, "
                  f"{self.store.frames / 3.6e6:.1f} h of sound in {self.store.bytes() / 2 ** 20:.0f} MB, {self.anchor['onsets'].numel()} sibilants")
 
     def say(self, text):
@@ -199,6 +201,7 @@ class Trainer:
                 self.save("last.pt", best, step)
                 shown, count = {}, 0
                 due = due[1:]
+                self.seconds["check"] = time.time() - t1
                 paused += time.time() - t1
                 if done >= 1.0 or stop:
                     break
@@ -222,6 +225,7 @@ class Trainer:
                 self.say(f"   {100 * done:3.0f} %, step {step}, {1000 * (told - t0 - paused) / step:.0f} ms/step, presence {float(shown['presence']) / count:.3f}")
         top = f", {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB on the card" if self.amp else ""
         self.say(f"finished: {step} steps, {time.time() - t0:.0f} s in all, {step * a.batch * a.frames / 3.6e6:.0f} h of scenes, best score {best:.4f}{top}")
+        self.seconds["step"] = (time.time() - t0 - paused) / max(1, step)
         self.log.close()
 
     def save(self, name, best, step):
@@ -236,7 +240,8 @@ def joined(a, b):
 
 
 def build(a):
-    return nets.studio(a.width or 80, a.slow, a.maps) if a.net == "studio" else nets.live(a.width or 40, a.slow, a.maps)
+    size = [SIZE[a.net][n] if getattr(a, n) is None else getattr(a, n) for n in ("width", "slow", "maps")]
+    return (nets.studio if a.net == "studio" else nets.live)(*size)
 
 
 def load(name, device="cpu"):
@@ -248,6 +253,7 @@ def load(name, device="cpu"):
 
 def label(name, device, limit=None, block=600_000):
     """The studio network listens to every recording and writes down what it hears, millisecond by millisecond."""
+    began = time.time()
     net = load(name, device)
     out = {}
     for pool in LABELLED + PLAIN:
@@ -263,6 +269,7 @@ def label(name, device, limit=None, block=600_000):
         del s
         print(pool, out[pool].shape[0], "ms;", f"{100 * float((out[pool][:, 0] > 127).float().mean()):.1f} % sibilant", flush=True)
     torch.save(out, RUNS / name / "labels.pt")
+    print(f"labels: {time.time() - began:.0f} s", flush=True)
 
 
 def load_teacher(store, name):
@@ -304,18 +311,18 @@ def parser():
     p.add_argument("--frames", type=int, default=0, help="milliseconds of a scene; 0: 1536 live, 1280 studio")
     p.add_argument("--memory", type=float, default=0.74, help="share of the card's memory it may use")
     p.add_argument("--threads", type=int, default=2)
-    p.add_argument("--width", type=int, default=0)
+    p.add_argument("--width", type=int, help="of the fast layers; without these three: the real networks (SIZE)")
     p.add_argument("--lr", type=float, default=0.08)
     p.add_argument("--adam", type=float, default=3e-3)
     p.add_argument("--device", default="cuda")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--checks", type=int, default=4, help="how often the judge is asked, the end included")
-    p.add_argument("--slow", type=int, default=0, help="width of the slow stack (0: none)")
-    p.add_argument("--maps", type=int, default=0, help="maps of the band detector in front (0: none)")
+    p.add_argument("--slow", type=int, help="width of the slow stack (0: none)")
+    p.add_argument("--maps", type=int, help="maps of the band detector in front (0: none)")
     p.add_argument("--limit", type=int, default=None, help="milliseconds of every pool (dry runs)")
-    p.add_argument("--ballast", type=float, default=0.0, help="MB of memory to occupy (preflight)")
     p.add_argument("--valid-seconds", type=int, default=600)
     p.add_argument("--early", type=int, default=EARLY, help="a sibilant counts from this many ms before its label")
+    p.add_argument("--spare", type=int, default=1, help="0: also over a stop or an /f/ before it")
     p.add_argument("--loss", nargs="*", default=[], help="name=value: another weight, caution or q (trials)")
     p.add_argument("--teacher", default="")
     p.add_argument("--init", default="")

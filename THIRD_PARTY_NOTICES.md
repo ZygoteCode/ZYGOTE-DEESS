@@ -99,6 +99,51 @@ included in this repository or in the binaries.
 - **CMUdict**, the CMU Pronouncing Dictionary (Copyright (C) 1993-2015 Carnegie Mellon University, BSD-style licence),
   https://github.com/cmusphinx/cmudict: used offline to find the phones of the PTDB-TUG sentences.
 
+## Data behind the neural networks
+
+The weights in `Source/Engine/ZNSE/Models` were trained by this project from the band levels of the recordings below. No recording,
+transcription or label file is included in this repository or in the binaries.
+
+| Collection | Licence | Attribution |
+|---|---|---|
+| PTDB-TUG | ODbL 1.0, contents DbCL 1.0 | as above |
+| CSTR VCTK Corpus 0.92 | CC BY 4.0 | J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, https://doi.org/10.7488/ds/2645 |
+| TSP Speech Database | BSD style, below | P. Kabal, McGill University |
+| VocalSet 1.1 | CC BY 4.0 | as above |
+| LibriVox recordings, twelve seconds of each reader | public domain | the volunteers of LibriVox, https://librivox.org |
+| DNS Challenge 5, full-band noise, Freesound part | CC0 1.0 | Freesound contributors, collected by the Microsoft DNS Challenge |
+| FSD50K, only the clips under CC0 | CC0 1.0 | Freesound contributors, collected by E. Fonseca, X. Favory, J. Pons, F. Font, X. Serra, https://zenodo.org/records/4060432 |
+
+Changes: only the levels in 22 frequency bands were kept; they were equalised, compressed, mixed and given synthetic rooms. Licence of
+the TSP Speech Database:
+
+```
+Copyright (c) 2018 Peter Kabal
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+```
+
 ### Material used only for measurements (since 0.4.0; no recording or excerpt is included)
 
 - **MUSDB18 7-second excerpts** (SiSEC 2018, Zenodo record 3270814, CC BY 4.0): real songs with their stems,

@@ -73,7 +73,7 @@ class Store:
         self.names = list(pools)
         self.frames = at
         self.teacher = None
-        self.early = EARLY
+        self.early, self.spare = EARLY, True
 
     def bytes(self):
         return sum(getattr(self, k).numel() * getattr(self, k).element_size() for k in KEYS)
@@ -115,15 +115,21 @@ class Store:
             # Where exactly a sibilant starts nobody can say to the millisecond, and a network asked for it answers with a doubt
             # that costs the first milliseconds of every one. The label marks the middle of the rise: the last few milliseconds
             # before it are already its noise, and a gain that moves there is not heard. They are counted as part of it, so the
-            # doubt about the instant falls before the start and only the doubt about what it is remains.
+            # doubt about the instant falls before the start and only the doubt about what it is remains. Not so after a stop or
+            # an /f/ ("cats", "books"): what sounds there is their noise, loud and to be left alone.
             since, left, inside = out["since"], out["left"], out["since"] >= 0
-            new_since, new_left = torch.where(inside, since + self.early, since), left
+            own = ((out["cls"] == PLOSIVE) | (out["cls"] == NONSIB)) & self.spare
+            front, begins = since == 0, torch.zeros_like(inside)      # the first millisecond of every sibilant, moving back
+            since = torch.where(inside, since + self.early, since)
             for j in range(1, self.early + 1):
-                soon = (F.pad(since[:, j:], (0, j), value=-1) == 0) & ~inside & valid
-                new_since = torch.where(soon, torch.full_like(since, self.early - j), new_since)
-                new_left = torch.where(soon, F.pad(left[:, j:], (0, j), value=-1) + j, new_left)
-            out["cls"] = torch.where((new_since >= 0) & ~inside, torch.full_like(out["cls"], SIB), out["cls"])
-            out["since"], out["left"] = new_since, new_left
+                taken = F.pad(front[:, 1:], (0, 1)) & ~inside & ~own & valid
+                begins = begins | (front & ~F.pad(taken[:, :-1], (1, 0)))
+                left = torch.where(taken, F.pad(left[:, 1:], (0, 1)) + 1, left)
+                since = torch.where(taken, torch.full_like(since, self.early - j), since)
+                front = taken
+            out["since"] = torch.where(begins | front, torch.zeros_like(since), since)       # 0: here it begins, always
+            out["left"] = left
+            out["cls"] = torch.where((since >= 0) & ~inside, torch.full_like(out["cls"], SIB), out["cls"])
         if self.teacher is not None:
             out["teacher"] = self.teacher[index]
             out["pseudo"] = self.pseudo[s][:, None]     # this recording has no labels of its own

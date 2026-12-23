@@ -55,6 +55,10 @@ bool studioEngineFor (const ZydaParameters& p) noexcept
     depend on the attack: a host would have to realign the tracks at every move of the knob. */
 constexpr int kStudioRampMs = 8;
 
+/** Logit that an abrupt attack out of quiet costs at the default Transient Protection (60 %). The live network tells most /t/ from
+    an S by itself; a long, breathy one starts like an S for longer than 5 ms of lookahead can wait (neural_tune.py). */
+constexpr double kAttackDoubt = 3.0;
+
 int studioLookaheadSamples (double fs) noexcept
 {
     const int hop = std::max (1, (int) std::lround (NeuralFrontEnd::kFrameSeconds * fs));
@@ -259,6 +263,7 @@ void ZydaProcessor::reset() noexcept
         l.body = 1.0;
         l.whistleCandidate = l.whistleActive = false;
         l.whistleAgeMs = l.whistleStrength = 0.0;
+        l.whistleGate = 1.0;
         l.peakHz = typicalS;
         l.centreS = l.cutHzS = typicalS;
         l.centreSh = l.cutHzSh = typicalSh;
@@ -468,8 +473,7 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     // detection controls
     c.sensitivityBias = 4.0 * (clamp01 (p.sensitivity / 100.0) - 0.5);
     c.selectivity = clamp01 (p.selectivity / 100.0);
-    // The network tells a /t/ from an S by itself; above its default, Transient Protection adds a doubt after every abrupt attack.
-    c.attackDoubt = s.guardEnabled ? 15.0 * std::max (0.0, clamp01 (p.transientProtection / 100.0) - 0.6) : 0.0;
+    c.attackDoubt = s.guardEnabled ? ZD_KNOB ("ZD_ATTACK", kAttackDoubt) * clamp01 (p.transientProtection / 100.0) / 0.6 : 0.0;
     c.neuralShift = c.sensitivityBias - 4.0 * (clamp01 (p.confidenceThreshold / 100.0) - 0.5) - 4.0 / 0.6 * s.onThresholdOffset;
     c.transientGate = s.guardEnabled ? clamp01 (p.transientProtection / 100.0) : 0.0;
     const double character = clamp01 (p.characterPreservation / 100.0);
@@ -630,7 +634,7 @@ void ZydaProcessor::listenNeural (Analysis& a) noexcept
     };
     const AttackDetector& attack = a.neural.frontEnd().attack();
     a.probs = classes (a.neural.now(), c.sensitivityBias - c.attackDoubt * attack.doubt (0));
-    a.alignedProbs = classes (a.neural.aligned(), c.neuralShift + SibilanceEstimate::kCaution - c.attackDoubt * attack.doubt (a.neural.alignedMilliseconds()));
+    a.alignedProbs = classes (a.neural.aligned(), c.neuralShift + ZD_KNOB ("ZD_CAUTION", SibilanceEstimate::kCaution) - c.attackDoubt * attack.doubt (a.neural.alignedMilliseconds()));
     a.target = a.probs[kClassSibilant];
     a.tracker.update (a.probs, f, c.tracker);
     a.zcfm.update (a.probs, f);
@@ -1054,6 +1058,8 @@ void ZydaProcessor::laneWhistleControl (Lane& l, const Lane& otherLane, const An
     l.notchTarget = from.whistle.targets();
     l.whistleLoss = from.whistle.lossDb();
     l.whistleLossDelay.push (l.whistleLoss);
+    // The peaks of an /f/ or a long /t/ whistle too: whether a sibilant meets the cuts is for the network to say.
+    l.whistleGate = c.neural ? smoothstep (l.presence, 0.3, 0.7) : 1.0;
     if (! c.whistle)
         for (auto& w : l.notchTarget)
             w.depthDb = 0.0;
@@ -1070,7 +1076,7 @@ void ZydaProcessor::whistleSample (Lane& l, double x) noexcept
     {
         l.notchHzDelay[k].push (l.notchTarget[k].hz);
         l.notchDepthDelay[k].push (l.notchTarget[k].depthDb);
-        const double hz = l.notchHzDelay[k].read (config.whistleDelay), depth = l.notchDepthDelay[k].read (config.whistleDelay);
+        const double hz = l.notchHzDelay[k].read (config.whistleDelay), depth = l.whistleGate * l.notchDepthDelay[k].read (config.whistleDelay);
         auto& now = l.notchNow[k];
         if (depth > 0.0) // a closed cut opens where the whistle is; an open one follows it
             now.hz = now.depthDb < 0.5 ? hz : hz + aNotch * (now.hz - hz);

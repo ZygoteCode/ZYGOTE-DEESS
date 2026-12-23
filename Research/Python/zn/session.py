@@ -3,8 +3,9 @@ live network that learns from both.
 
     python -m zn.session --minutes 21          (from Research/Python, with a Python that has torch and CUDA)
 
-Before that a preflight: both networks at their real size, a dozen steps each on a little of the material with the memory
-of all of it occupied, labels and checks included. What would break after twenty minutes breaks in the first one.
+Before that a rehearsal: everything at its real size, all the material, both networks, labels and checks, but only some dozen
+steps of training each. What would break after twenty minutes breaks in the first two, and since every part is timed, it says
+how long the whole session is going to take.
 
 A file Research/Generated/neural/runs/stop ends the session after the network in work has saved its best weights."""
 from __future__ import annotations
@@ -20,25 +21,34 @@ from . import train
 
 
 def one(arguments):
-    a = train.parser().parse_args(arguments)
-    t = train.Trainer(a)
+    """Trains one network; what each part of it took."""
+    t = train.Trainer(train.parser().parse_args(arguments))
     t.run()
+    seconds = t.seconds
     del t
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+    return seconds
 
 
-def preflight(a, common):
-    """The whole session in miniature on the real device."""
-    size = sum((train.STORE / f"{n}.npz").stat().st_size for n in train.LABELLED + train.PLAIN + train.NEVER) / 2 ** 20
-    small = ["--steps", "14", "--checks", "2", "--limit", "500000", "--valid-seconds", "60", "--ballast", f"{size:.0f}"]
-    one(["studio", "--name", "preflight_studio", *common, *a.studio.split(), *small])
-    train.label("preflight_studio", a.device, 500000)
-    one(["live", "--name", "preflight_live", "--teacher", "preflight_studio", *common, *a.live.split(), *small])
-    for name in ("preflight_studio", "preflight_live"):
+def rehearsal(a, common):
+    """The whole session on the real device with a few steps. Prints how long the real one takes."""
+    few = ["--steps", str(a.rehearsal), "--checks", "1"]
+    options = train.parser().parse_args(["studio", *common])
+    t0 = time.time()
+    studio = one(["studio", "--name", "rehearsal_studio", *common, *a.studio.split(), *few])
+    t1 = time.time()
+    train.label("rehearsal_studio", a.device, options.limit)
+    labels = time.time() - t1
+    live = one(["live", "--name", "rehearsal_live", "--teacher", "rehearsal_studio", *common, *a.live.split(), *few])
+    for name in ("rehearsal_studio", "rehearsal_live"):
         shutil.rmtree(train.RUNS / name, ignore_errors=True)
-    print("preflight passed", flush=True)
+    beside = studio["ready"] + live["ready"] + labels + options.checks * (studio["check"] + live["check"])
+    print(f"rehearsal passed in {time.time() - t0:.0f} s. Studio {1000 * studio['step']:.0f} ms a step, live {1000 * live['step']:.0f} ms a step.\n"
+          f"{a.minutes:.0f} min of training: {60 * a.minutes * a.share / studio['step']:.0f} steps of the studio network, {60 * a.minutes * (1 - a.share) / live['step']:.0f} of the live one; "
+          f"beside it {beside:.0f} s (loading {studio['ready'] + live['ready']:.0f}, labels {labels:.0f}, {options.checks} checks each {studio['check'] + live['check']:.0f}).\n"
+          f"The session takes {a.minutes + beside / 60:.1f} minutes.", flush=True)
 
 
 def main():
@@ -47,7 +57,8 @@ def main():
     p.add_argument("--share", type=float, default=0.42, help="part of it for the studio network")
     p.add_argument("--device", default="cuda")
     p.add_argument("--tag", default="")
-    p.add_argument("--preflight", choices=["yes", "no", "only"], default="yes")
+    p.add_argument("--rehearsal", type=int, default=60, help="steps of each network in the rehearsal; 0: none")
+    p.add_argument("--only-rehearsal", action="store_true")
     p.add_argument("--studio", default="", help="more options for the studio network, in one string")
     p.add_argument("--live", default="", help="more options for the live network, in one string")
     p.add_argument("--teacher-f1", type=float, default=0.90, help="the studio network teaches only if it is at least this good on the validation voices")
@@ -57,9 +68,9 @@ def main():
     common = ["--device", a.device, *a.extra]
     stop = train.RUNS / "stop"
     stop.unlink(missing_ok=True)
-    if a.preflight != "no":
-        preflight(a, common)
-        if a.preflight == "only":
+    if a.rehearsal or a.only_rehearsal:
+        rehearsal(a, common)
+        if a.only_rehearsal:
             return
     one(["studio", "--minutes", f"{a.minutes * a.share}", "--name", "studio" + a.tag, *common, *a.studio.split()])
     if not stop.exists():
