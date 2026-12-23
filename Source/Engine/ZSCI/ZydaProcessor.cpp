@@ -138,7 +138,8 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
     channels = std::clamp (numChannels, 1, kMaxChannels);
     maxBlock = std::max (1, maxBlockSize);
 
-    const int maxLook = std::max ((int) std::ceil (kMaxLookaheadMs * 1.0e-3 * fs), studioLookaheadSamples (fs)) + 8;
+    const int maxShortLook = (int) std::ceil (kMaxLookaheadMs * 1.0e-3 * fs) + 8;
+    const int maxLook = std::max (maxShortLook, studioLookaheadSamples (fs) + 8);
     const int maxFft = fftSizeFor (PerformanceMode::Ultra, fs);
     const int maxLatency = maxLook + maxFft + 8;
     const int maxHold = (int) std::ceil (0.05 * fs) + 2;
@@ -165,7 +166,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
             d->prepare (maxLook + maxFft);
         l.guardDelay.prepare (maxFft);
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
-            s->prepare (fs, maxLook + maxFft, maxHold);
+            s->prepare (fs, maxLook + maxFft, maxHold, maxShortLook + maxFft);
         l.anticipation.prepare (fs, maxLook + maxFft);
         l.cutS.prepare (fs);
         l.cutSh.prepare (fs);

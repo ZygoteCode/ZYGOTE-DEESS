@@ -89,11 +89,13 @@ private:
 class GainShaper
 {
 public:
-    void prepare (double sampleRate, int maxLookaheadSamples, int maxHoldSamples)
+    /** maxRampSamples: longest ramp (0: as long as the lookahead). The moving average of the ramp is summed anew once per turn of
+        its memory, so its length decides the last bits of the result: it must not change with the longest lookahead. */
+    void prepare (double sampleRate, int maxLookaheadSamples, int maxHoldSamples, int maxRampSamples = 0)
     {
         fs = sampleRate;
         hold.prepare (std::max (1, maxHoldSamples));
-        ramp.prepare (std::max (1, maxLookaheadSamples));
+        ramp.prepare (std::max (1, maxRampSamples > 0 ? maxRampSamples : maxLookaheadSamples));
         levelDelay.prepare (std::max (1, maxLookaheadSamples));
         own.prepare (sampleRate, maxLookaheadSamples);
         reset();
