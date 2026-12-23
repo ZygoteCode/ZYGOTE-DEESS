@@ -49,8 +49,10 @@ def speaker(name):
     import soundfile as sf
     for w, prons in WORDS.items():
         LX.cmudict().setdefault(w, [tuple(p.split()) for p in prons])
-    files = sorted((VCTK / name).glob("*_mic1.flac"))
     text = prompts()
+    files = sorted((VCTK / name).glob("*_mic1.flac"), key=lambda f: (number(f) not in text, number(f)))
+    # The sentences with a text, and enough others to know the voice and the microphone.
+    files = files[: sum(number(f) in text for f in files) + 40]
     z = np.load(MODEL)
     base = A.Model(z["logw"], z["mean"], z["var"], z["stay"])
     X, L, audio = {}, {}, {}

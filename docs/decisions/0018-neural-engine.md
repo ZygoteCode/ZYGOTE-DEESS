@@ -8,20 +8,28 @@ sicuro e segue il livello, quindi sale per 30 ms. Con più lookahead migliora po
 millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
 
 **Decisione.**
-1. **Nuovo controllo Engine**: *Classic* è il motore 0.5.0, bit per bit; *Neural* usa le reti ZNSE. Sessioni e preset senza questo
-   parametro si aprono con Classic: nessun progetto esistente cambia suono.
+1. **Nuovo controllo Engine**: *Classic* è il motore 0.5.0, bit per bit; *Neural* usa la rete dal vivo a qualunque latenza; *Studio* usa per tutto il
+   de-esser la rete che sente ogni sibilante fino alla fine. Sessioni e preset senza questo parametro si aprono con Classic: nessun progetto
+   esistente cambia suono.
 2. **La rete non dà un guadagno.** Dà la probabilità che suoni una sibilante e la distribuzione logistica del livello dell'intera
    sibilante. La riduzione è il valore atteso della curva dell'utente, in forma chiusa
    ([`neural_formulation.md` §4](../mathematics/neural_formulation.md)). Soglia, ratio, knee, range, guardia e modalità restano quelli.
 3. **Una rete dal vivo per ogni latenza**: 13 strati finali, da −2 a 28 ms. La latenza dichiarata non cambia; tutto il lookahead meno la
    rampa diventa certezza.
-4. **Una rete Studio** per Listen Ahead: sente 158 ms dopo l'istante di cui parla, mette inizio e fine di ogni S al millisecondo; il
-   livello è poi misurato, non previsto. Insegna alla rete dal vivo.
+4. **Una rete Studio**: sente quasi 160 ms dopo l'istante di cui parla, mette inizio e fine di ogni S al millisecondo. Serve al motore Studio (circa
+   170 ms di latenza, la stessa qualunque siano Lookahead e Attack, compensati dalla DAW) e a Listen Ahead; insegna alla rete dal vivo. Con Zero Latency e
+   Low Latency il motore Studio usa la rete dal vivo: quei modi mantengono la promessa.
 5. **Sotto altri suoni** la rete stima quale quota di ogni banda è della sibilante: la banda perde solo ciò che spetta alla sibilante
    (`sharedReduction`).
-6. **Il gate degli scoppi non si applica** in Neural: uno scoppio ha già una probabilità bassa, e l'inizio di una S perderebbe la
-   riduzione due volte.
-7. **S Leveler**: alza una S solo quanto è sicuro del suo livello; il dubbio pesa verso il basso, perché una S alzata per errore è
+6. **Il gate degli scoppi di Classic non si applica** in Neural: toglierebbe riduzione all'inizio di ogni S. Al suo posto un dubbio solo sugli
+   attacchi secchi dal silenzio (`AttackDetector`), regolato da Transient Protection.
+7. **Riferimento di voce**: media di potenza di un secondo invece della media in dB; **livello allargato** attorno alla S solita di quella voce
+   quanto la rete è incerta. Insieme rendono Neural più uniforme di Classic già con una rete di prova.
+8. **Il livello della voce resta dopo una pausa.** Prima, dopo tre secondi di silenzio, il riferimento tornava alla media in dB, più bassa di 1,5 dB: la prima
+   S dopo la pausa perdeva quasi un dB di troppo.
+9. **La probabilità è tarata**: una retta per ritardo sul logit, adattata su voci ordinarie, entra nei pesi all'esportazione.
+10. **Il rilascio finisce con la S**: quando la rete dice che è finita resta solo la rampa; Hold conta solo oltre i 5 ms di serie.
+11. **S Leveler**: alza una S solo quanto è sicuro del suo livello; il dubbio pesa verso il basso, perché una S alzata per errore è
    peggio di una non alzata.
 
 **Realizzazione.** Tutto in C++ dentro il plugin, SSE2, nessuna libreria, nessuna rete, nessuna allocazione durante l'ascolto. I pesi
@@ -32,4 +40,9 @@ sono due file di numeri a 16 bit. Un test confronta l'uscita con quella dell'add
 - *Rete ricorrente (GRU)*: addestramento sequenziale, molto più lento sulla stessa scheda.
 - *Filtraggio neurale del suono*: latenza della finestra, artefatti e molto più calcolo; qui il suono passa ancora solo nei filtri di
   sempre.
+- *Dubbio dalla sola durata*: a pari attacco secco, dopo 40 ms di rumore è una S nel 31 % dei casi: arriva troppo tardi per bastare.
+- *Livello misurato durante la S al posto di quello previsto*: più uniforme (−0,2 dB) ma toglie agli attacchi e agli scoppi.
+- *Guadagno ad anello chiuso su tutta la S* (il resto della sibilante compensa ciò che l'inizio ha sbagliato): in simulazione −0,16 dB di
+  disuniformità; sull'audio vero, a pari lavoro, −0,11…−0,13 dB ma primi 10 ms peggiori di 0,15 dB. I primi 10 ms contano di più.
+- *Memoria del livello solito da 1500 ms invece di 600*: guadagno previsto 0,09 dB, sull'audio nessuno.
 - *Più lookahead di serie*: sonible dichiara circa 70 ms; il vincolo di questo progetto è la latenza minima.

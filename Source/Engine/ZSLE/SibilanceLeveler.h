@@ -194,6 +194,7 @@ public:
             const double p = probabilitySteps > 0 ? probabilitySum / probabilitySteps : 0.0;
             return smoothstep (p, 0.45, 0.65);
         }
+        double liftable = 1.0;          // Neural: 0 for a sound too short to be a sibilant worth raising (a long /t/)
         double lossSum = 0.0;           // De-Whistle: what its cuts took from this sibilant (dB, summed per step)
         int lossSteps = 0;
         bool open = true, frozen = false;
@@ -348,6 +349,7 @@ public:
                         forget (moment (i));
                     g.open = false;
                     studioOpen = false;
+                    g.liftable = smoothstep (studioMs, 30.0, 50.0);
                     if (studioMs >= 10.0)
                         g.sDb = g.plateauDb = powerToDb (studioPower / studioMs);
                     else
@@ -526,7 +528,7 @@ private:
     /** Raising needs certainty: an uncertain event (an /h/, a breath) is never lifted; reductions stay whole. */
     static double sure (const Segment& g, double gainDb) noexcept
     {
-        return gainDb >= 0.0 ? gainDb : gainDb * g.certainty();
+        return gainDb >= 0.0 ? gainDb : gainDb * g.certainty() * g.liftable;
     }
 
     std::array<Segment, kSegments> segmentsRing {};

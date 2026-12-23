@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/Experiments.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Filtering/AnalysisFilterbank.h"
 #include "Engine/ZNSE/NeuralFrontEnd.h"
@@ -7,6 +8,8 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <numbers>
 
 namespace zygote::dsp
 {
@@ -27,9 +30,12 @@ struct SibilanceEstimate
 
     /** Share of the full reduction to apply when a sibilant is only probable. If an error of e dB costs |e|^q, the best
         answer to "g dB with probability p, else 0" is g / (1 + ((1 - p) / p)^(1 / (q - 1))): the logit divided by q - 1.
-        q = 1.5 (an error twice as large counts 2.8 times) is better than the mean square on every measure: less taken from
-        what is not a sibilant, more from its first milliseconds. shift: the logarithm of the cost ratio (Sensitivity). */
-    static constexpr double kCostExponent = 1.5;
+        shift: the logarithm of the ratio between the cost of leaving a sibilant and that of dulling something else.
+        q = 4/3 (an error twice as large counts 2.5 times) and a ratio of 0.45 (kCaution; Sensitivity moves it) were chosen on
+        four voices no network was trained on: against the mean square with equal costs, vowels and stop bursts lose half as
+        much, and the first milliseconds of the sibilants as much as before. */
+    static constexpr double kCostExponent = 4.0 / 3.0;
+    static constexpr double kCaution = -0.8;
     [[nodiscard]] double presence (double shift = 0.0) const noexcept { return 1.0 / (1.0 + std::exp (-(logit + shift) / (kCostExponent - 1.0))); }
 };
 
@@ -79,6 +85,52 @@ inline void interpret (TemporalNet& net, int lag, double voiceDb, SibilanceEstim
         v /= sum;
 }
 
+#if defined(ZYGOTE_EXPERIMENTS) && ZYGOTE_EXPERIMENTS
+/** Development only: the truth in place of the network (ZD_ORACLE = a file of float32 rows, one per millisecond: logit, level,
+    scale, 10 bands, dB absolute). What the engine does with it is the ceiling no training can raise. */
+struct Oracle
+{
+    static constexpr int kColumns = 13;
+    std::vector<float> rows;
+    Oracle()
+    {
+        char* path = nullptr;
+        std::size_t length = 0;
+        if (_dupenv_s (&path, &length, "ZD_ORACLE") != 0 || path == nullptr)
+            return;
+        std::FILE* f = nullptr;
+        if (fopen_s (&f, path, "rb") == 0 && f != nullptr)
+        {
+            float v[kColumns];
+            while (std::fread (v, sizeof (float), kColumns, f) == kColumns)
+                rows.insert (rows.end(), v, v + kColumns);
+            std::fclose (f);
+        }
+        std::free (path);
+    }
+    static const Oracle& get()
+    {
+        static const Oracle o;
+        return o;
+    }
+    void answer (long long instant, SibilanceEstimate& e) const noexcept
+    {
+        const long long n = (long long) rows.size() / kColumns;
+        if (n == 0)
+            return;
+        const float* r = rows.data() + std::clamp (instant, 0ll, n - 1) * kColumns;
+        e.logit = r[0];
+        e.levelDb = r[1];
+        e.scaleDb = r[2];
+        for (int b = 0; b < SibilanceEstimate::kBands; ++b)
+        {
+            e.bandDb[(std::size_t) b] = r[3 + b];
+            e.share[(std::size_t) b] = 1.0;
+        }
+    }
+};
+#endif
+
 /** ZNSE - Zygote Neural Sibilance Estimator: front end + network of one detector channel. Every millisecond it hears the
     band energies of the filterbank the engine already runs, and answers for two instants: `now` (events, display) and
     `aligned`, the instant whose audio is about to leave the plug-in. Real-time safe after prepare(). */
@@ -100,6 +152,9 @@ public:
         net.reset();
         current = {};
         ahead = {};
+        usual.reset (kUsualPriorDb);
+        soundingMs = 0.0;
+        silentMs = 1.0e6;
     }
 
     /** Index of the lag k (milliseconds) or the nearest smaller one the network has. */
@@ -113,7 +168,25 @@ public:
         return best;
     }
     [[nodiscard]] int lagMilliseconds (int index) const noexcept { return net.model().lags[(std::size_t) index]; }
-    void setAlignedLag (int index) noexcept { alignedLag = index; }
+    void setAlignedLag (int index) noexcept
+    {
+        alignedLag = index;
+        externalMs = -1;
+    }
+    /** Studio engine: what sounded `milliseconds` ago is said by the studio network, through adopt(). */
+    void setExternal (int milliseconds) noexcept { externalMs = milliseconds; }
+    void adopt (const SibilanceEstimate& e) noexcept
+    {
+        ahead = e;
+#if defined(ZYGOTE_EXPERIMENTS) && ZYGOTE_EXPERIMENTS
+        Oracle::get().answer (heard - 1 - externalMs, ahead);
+#endif
+        settleLevel();
+    }
+    /** How many milliseconds before the newest one aligned() is about. */
+    [[nodiscard]] int alignedMilliseconds() const noexcept { return externalMs >= 0 ? externalMs : lagMilliseconds (alignedLag); }
+    /** How loud the sibilants of this voice usually are, dB against NeuralFrontEnd::voicePowerDb(). */
+    [[nodiscard]] double usualLevel() const noexcept { return usual.value; }
 
     /** After every AnalysisFilterbank::process(); true when the estimates are new. */
     bool process (const AnalysisFilterbank& bank) noexcept
@@ -122,10 +195,20 @@ public:
             return false;
         net.advance (front.inputVector().data());
         interpret (net, nowLag, front.voiceDb(), current);
+#if defined(ZYGOTE_EXPERIMENTS) && ZYGOTE_EXPERIMENTS
+        ++heard;
+        Oracle::get().answer (heard - 1 - lagMilliseconds (nowLag), current);
+#endif
+        if (externalMs >= 0)
+            return true;
         if (alignedLag == nowLag)
             ahead = current;
         else
             interpret (net, alignedLag, front.voiceDb(), ahead);
+#if defined(ZYGOTE_EXPERIMENTS) && ZYGOTE_EXPERIMENTS
+        Oracle::get().answer (heard - 1 - lagMilliseconds (alignedLag), ahead);
+#endif
+        settleLevel();
         return true;
     }
 
@@ -135,17 +218,60 @@ public:
     [[nodiscard]] int frameSamples() const noexcept { return front.frameSamples(); }
 
 private:
+    /** The level a network expects is the best guess in the mean square, and a best guess is timid: the less it knows, the
+        closer it stays to the average. If the levels of a voice spread by sigma_v and the guess is uncertain by sigma_e, the
+        guesses spread only by sigma_v^2 - sigma_e^2: loud sibilants come out too soft and soft ones too loud, and the
+        reduction evens them less than it should. Dividing the distance from the usual level of this voice by
+        1 - sigma_e^2 / sigma_v^2 undoes that; a network that is sure is left as it is. And a sibilant that has only just
+        begun counts as a usual one at least, until it has been heard for some 30 ms. */
+    void settleLevel() noexcept
+    {
+        const double p = ahead.probability(), voice = front.voicePowerDb();
+        if (p > 0.5)
+        {
+            soundingMs = silentMs > 4.0 ? alignedMilliseconds() + 1.0 : soundingMs + 1.0;
+            silentMs = 0.0;
+        }
+        else
+        {
+            soundingMs += 1.0;
+            silentMs += 1.0;
+        }
+        const double relative = ahead.levelDb - voice;
+        if (p > 0.7)
+            usual.add (relative, 1.0, 60.0, ZD_KNOB ("ZD_USUAL", 600.0));
+        constexpr double kVoiceSpreadDb = 3.9;
+        const double doubt = ahead.scaleDb * (kPi / std::numbers::sqrt3) / kVoiceSpreadDb;
+        const double stretch = std::min (ZD_KNOB ("ZD_STRETCH", 2.0), 1.0 / std::max (1.0e-3, 1.0 - doubt * doubt));
+        double settled = usual.value + stretch * (relative - usual.value);
+        const double early = silentMs <= 4.0 ? 1.0 - smoothstep (soundingMs, ZD_KNOB ("ZD_FROM", 12.0), ZD_KNOB ("ZD_TO", 30.0)) : 0.0;
+        settled += early * clamp01 ((p - 0.6) / 0.35) * std::max (0.0, usual.value - settled);
+        const double shift = settled - relative;
+        ahead.levelDb += shift;
+        for (auto& v : ahead.bandDb)
+            v += shift;
+    }
+
+#if defined(ZYGOTE_EXPERIMENTS) && ZYGOTE_EXPERIMENTS
+    long long heard = 0;
+#endif
+    static constexpr double kUsualPriorDb = -8.0;
+    BayesianMean usual;
+    double soundingMs = 0.0, silentMs = 1.0e6;
     NeuralFrontEnd front;
     TemporalNet net;
-    int nowLag = 0, alignedLag = 0;
+    int nowLag = 0, alignedLag = 0, externalMs = -1;
     SibilanceEstimate current, ahead;
 };
 
 /** The studio network: the same input as the live one, heard delay() milliseconds on both sides of the instant it speaks
-    about. For Listen Ahead, whose audio waits long enough. */
+    about. For the Studio engine and Listen Ahead, whose audio waits long enough. */
 class StudioEstimator
 {
 public:
+    /** The answers of the last milliseconds stay available: a gain may want to start moving later than the network answers. */
+    static constexpr int kKept = 16;
+
     void prepare (const TemporalWeights& weights)
     {
         net.prepare (weights);
@@ -158,7 +284,8 @@ public:
         net.reset();
         std::fill (voice.begin(), voice.end(), kFloorDb);
         at = heard = 0;
-        current = {};
+        newest = 0;
+        kept.fill ({});
     }
 
     /** One millisecond, after NeuralEstimator::process() returned true. */
@@ -167,6 +294,8 @@ public:
         net.advance (front.inputVector().data());
         voice[at] = front.voiceDb();
         at = at + 1 == voice.size() ? 0 : at + 1; // now the oldest: delay() milliseconds ago
+        newest = newest + 1 == kKept ? 0 : newest + 1;
+        SibilanceEstimate& current = kept[(std::size_t) newest];
         interpret (net, 0, voice[at], current);
         if (heard <= voice.size())
             ++heard;
@@ -174,14 +303,19 @@ public:
             current.logit = -16.0; // about a time before the start
     }
 
-    [[nodiscard]] const SibilanceEstimate& estimate() const noexcept { return current; }
+    /** The answer given `wait` milliseconds ago (0 .. kKept - 1), about the instant delay() + wait before the newest one. */
+    [[nodiscard]] const SibilanceEstimate& estimate (int wait = 0) const noexcept
+    {
+        return kept[(std::size_t) ((newest - std::clamp (wait, 0, kKept - 1) + kKept) % kKept)];
+    }
     [[nodiscard]] int delay() const noexcept { return net.delay(); }
 
 private:
     TemporalNet net;
     std::vector<double> voice;
     std::size_t at = 0, heard = 0;
-    SibilanceEstimate current;
+    std::array<SibilanceEstimate, kKept> kept {};
+    int newest = 0;
 };
 
 } // namespace zygote::dsp

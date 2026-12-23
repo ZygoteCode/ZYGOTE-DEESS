@@ -40,8 +40,8 @@ CASES = {
 
 
 def job(args):
-    name, sets, knob, count = args
-    x, phones, _ = B.material(tuple(B.CALIBRATION), 3)
+    name, sets, knob, count, equal = args
+    x, phones, _ = B.material(VOICES, 6) if equal else B.material(tuple(B.CALIBRATION), 3)
     f = lambda v, x: render(x, B.FS, dict(sets, **{knob: v}), telemetry=False).output[0]
     lo, hi = (-40.0, 10.0) if knob == "threshold" else (-20.0, 0.0)
     for _ in range(9):
@@ -49,6 +49,13 @@ def job(args):
         lo, hi = (t, hi) if B.sibilant_change(x, f(t, x), phones) < B.TARGET else (lo, t)
     x, phones, labels = B.material(VOICES, count)
     y = f(t, x)
+    if equal:   # the last correction on the very sentences that are measured
+        for _ in range(4):
+            d = B.sibilant_change(x, y, phones)
+            if abs(d - B.TARGET) < 0.02:
+                break
+            t += 1.3 * (B.TARGET - d)
+            y = f(t, x)
     m = B.measure(x, y, phones, labels)
     p, _ = profile(x, y, phones)
     return name, t, m, p
@@ -60,6 +67,7 @@ def main():
     ap.add_argument("--count", type=int, default=8)
     ap.add_argument("--leveler", action="store_true", help="S Leveler and De-Whistle on, their S Level searched")
     ap.add_argument("--set", nargs="*", default=[])
+    ap.add_argument("--equal", action="store_true", help="3 dB on the very sibilants that are measured, not on other voices")
     a = ap.parse_args()
     extra = {k: float(v) for k, v in (s.split("=") for s in a.set)}
     if a.leveler:
@@ -70,7 +78,7 @@ def main():
             del CASES[n]
     names = [n for n in CASES if not a.only or any(o.lower() in n.lower() for o in a.only)]
     with ProcessPoolExecutor(5) as pool:
-        res = list(pool.map(job, [(n, dict(CASES[n], **extra), "levelerTarget" if a.leveler else "threshold", a.count) for n in names]))
+        res = list(pool.map(job, [(n, dict(CASES[n], **extra), "levelerTarget" if a.leveler else "threshold", a.count, a.equal) for n in names]))
     lx, ly = V.noise_limit()
     print("| | knob | S | first 10 | /t/ | /k p/ | /f th/ | vowels | /ch j/ | spread | medians | lisp | whistle |")
     for n, t, m, p in res:

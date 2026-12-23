@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[3]
-STORE = ROOT / "Research" / "Generated" / "neural"
+STORE = ROOT / "Research" / "Generated" / "neural_v2"     # with the limits of sharpen_labels.py
 CENTRES = torch.tensor([125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000.0])
 OCTAVE = torch.log2(CENTRES / 1000.0)
 FLOOR = -120.0
@@ -28,7 +28,8 @@ PRIOR = torch.tensor([-33.0, -30.0, -27.0, -24.0, -22.0, -22.0, -23.0, -26.0, -3
 SIB, NONSIB, VOWEL, PLOSIVE, BREATH, SILENCE = range(6)
 OTHER = 6               # not a sibilant, kind unknown: singing on vowels, environment sounds, percussion
 IGNORE, UNLABELLED = -1, -2
-NEVER = ("sung", "noise")  # pools without a single sibilant
+NEVER = ("sung", "noise", "sounds")  # pools without a single sibilant
+DOUBT = (25, 230)       # between these (of 255) the studio network does not know whether a sibilant sounds
 KEYS = {"bands": torch.uint8, "voice": torch.uint8, "memory": torch.uint8, "trust": torch.uint8, "cls": torch.int8, "since": torch.int16, "left": torch.int16}
 
 
@@ -109,6 +110,7 @@ class Store:
         out["valid"] = valid
         if self.teacher is not None:
             out["teacher"] = self.teacher[index]
+            out["pseudo"] = self.pseudo[s][:, None]     # this recording has no labels of its own
         return out
 
 
@@ -126,6 +128,8 @@ class Scenes:
         self.store, self.dev, self.strength = store, store.device, strength
         self.rng = torch.Generator(self.dev)
         self.rng.manual_seed(seed)
+        self.choice = torch.Generator()     # for what the computer has to know: asking the card would make it wait
+        self.choice.manual_seed(seed + 1)
         self.octave = OCTAVE.to(self.dev)
         self.prior = PRIOR.to(self.dev)
         self.width = (0.2316 * CENTRES * 0.001).to(self.dev)  # independent values per millisecond in a band
@@ -171,7 +175,9 @@ class Scenes:
         curve = curve - (self.u(B, 1) < 0.15 * k) * self.u(B, 1, lo=9.0, hi=30.0) * torch.relu(o - top)
         low = self.u(B, 1, lo=-3.0, hi=-1.5)
         curve = curve - (self.u(B, 1) < 0.3 * k) * self.u(B, 1, lo=6.0, hi=24.0) * torch.relu(low - o)
-        L = w["L"] + curve[:, None]
+        # Breaths, brought up as a singer's producer does: the recordings hold hardly any loud one.
+        breath = F.avg_pool1d((w["cls"] == BREATH).float()[:, None], 21, 1, 10)[:, 0]
+        L = w["L"] + curve[:, None] + ((self.u(B, 1) < 0.25 * k) * self.u(B, 1, hi=16.0) * breath)[..., None]
         # The level of the voice moves with its loudest part, the vowels.
         P = power(w["L"] - w["r"][..., None])
         voiced = torch.sigmoid(0.5 * (db(P[..., :11].sum(-1)) - db(P[..., 12:].sum(-1)) - 3)) * w["valid"]
@@ -182,7 +188,7 @@ class Scenes:
         # Compressor: level against the voice, smoothed over some milliseconds, slope above a threshold.
         on = (self.u(B, 1) < 0.45 * k).float()
         ratio, knee = self.u(B, 1, lo=0.2, hi=0.8), self.u(B, 1, lo=-22.0, hi=-4.0)
-        size = int(self.u(1, lo=5, hi=40))
+        size = int(torch.randint(5, 40, (1,), generator=self.choice))
         env = db(F.avg_pool1d(F.pad(power(L).sum(-1)[:, None], (size - 1, 0), mode="replicate"), size, 1)[:, 0]) - r
         gain = -on * ratio * torch.relu(env - knee)
         L = L + gain[..., None]
@@ -220,15 +226,23 @@ class Scenes:
             S = S + other[..., 12:] * in_b[..., None]
             events.append((in_b, b["since"], b["left"], other[..., 12:]))
             r = r + db(1.0 + shift[..., 0])
+        doubt = torch.zeros(B, T, dtype=torch.bool, device=self.dev)
+        if "teacher" in a:
+            # In a mixture a doubt cannot be taught as a probability (what sounds there is not what the studio network heard),
+            # and taught as its nearer side it would call three soft fricatives in ten a sibilant: it is not judged.
+            unsure = lambda w: w["pseudo"] & (w["teacher"][..., 0] > DOUBT[0]) & (w["teacher"][..., 0] < DOUBT[1])
+            doubt = unsure(a) & ~alone[:, None]
+            if b is not None:
+                doubt = doubt | (unsure(b) & (on[..., 0] > 0))
         P = direct + extra
         # Room: the power of each band decays exponentially after the direct sound.
         wet = (self.u(B, 1, 1) < 0.25 * k).float() * power(self.u(B, 1, 1, lo=-24.0, hi=-6.0))
         tau = self.u(B, 1, 1, lo=15.0, hi=170.0) * (1.0 - 0.10 * torch.relu(self.octave - 1.0) * self.u(B, 1, 1))
-        late = exponential(P, torch.exp(-1.0 / tau))
+        late = exponential(P, torch.exp(-1.0 / tau)) * torch.exp(self.n(B, T, 22) * (1.0 / torch.sqrt(1.0 + self.width)))   # it fluctuates as noise does
         P = P + wet * 3.0 * late
         tail = wet * 3.0 * exponential(S, torch.exp(-1.0 / tau[..., 12:]))
         # Background: noise with its own slope, fluctuating as noise does in bands this narrow and frames this short.
-        level = r.new_tensor(-72.0) + 40.0 * self.u(B, 1, 1) ** 2 * k + self.n(B, 1, 1)
+        level = -72.0 + 40.0 * self.u(B, 1, 1) ** 2 * k + self.n(B, 1, 1)
         noise = power(level + self.n(B, 1, 1) * 2.0 * self.octave - 4.0)
         noise = noise * torch.exp(self.n(B, T, 22) * (1.0 / torch.sqrt(1.0 + self.width)))
         P = P + noise
@@ -271,7 +285,7 @@ class Scenes:
         # Not judged: unlabelled instants, sibilants buried under something else, the ring of a sibilant in the room.
         buried = sounding & (whole < 0.20) & (whole > 0.04)
         target["on"] = sounding & (whole >= 0.04)
-        target["judged"] = a["valid"] & (lab | sounding) & ~buried & ~(~sounding & (after > 0.25))
+        target["judged"] = a["valid"] & (lab | sounding) & ~buried & ~(~sounding & (after > 0.25)) & ~doubt
         return x, target
 
     def per_event(self, inside, since, left, P):
@@ -285,10 +299,3 @@ class Scenes:
         mean = total / count.clamp(min=1)[..., None]
         whole = (ends > 0) & (torch.arange(40, device=self.dev) > 0)  # number 0: already sounding when the window opens
         return mean.gather(1, n[..., None].expand(-1, -1, H)), whole.gather(1, n)
-
-
-def shifted(t, k):
-    """t at instant m - k for every newest frame m (k may be negative); outside the window: the edge value."""
-    T = t.shape[1]
-    i = (torch.arange(T, device=t.device) - k)
-    return t[:, i.clamp(0, T - 1)], (i >= 0) & (i < T)

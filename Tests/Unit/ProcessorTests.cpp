@@ -82,6 +82,7 @@ TEST_CASE ("Latency: reported value equals the measured alignment in every perfo
     const double fs = GENERATE (44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0);
     const int perf = GENERATE (0, 1, 2, 3, 4);
     ZydaParameters p;
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.performance = (PerformanceMode) perf;
     p.lookahead = LookaheadChoice::Ms10;
     p.rangeDb = 0.0; // processing path active, no reduction
@@ -95,8 +96,17 @@ TEST_CASE ("Latency: reported value equals the measured alignment in every perfo
         REQUIRE (reported == 0); // ZERO LATENCY really is zero
     if (perf == 1)
         REQUIRE (reported == (int) std::lround (0.005 * fs)); // lookahead clamped to 5 ms
-    if (perf == 2)
+    if (perf == 2 && p.engine != DetectorEngine::Studio)
         REQUIRE (reported == (int) std::lround (0.010 * fs));
+    if (perf >= 2 && p.engine == DetectorEngine::Studio) // the studio network hears every sibilant to its end
+    {
+        REQUIRE (reported > 0.150 * fs);
+        REQUIRE (reported < 0.230 * fs);
+        ZydaParameters q = p; // whatever the lookahead and the attack: a knob must not realign the tracks
+        q.lookahead = LookaheadChoice::Off;
+        q.attackMs = 7.0;
+        REQUIRE (ZydaProcessor::latencyFor (q, fs) == reported);
+    }
 
     // Impulse after silence: the output impulse sits exactly `reported` samples later.
     const int n = reported + 4096;
@@ -117,6 +127,7 @@ TEST_CASE ("Transparency: with Range 0 the IIR modes are bit-exact delays of the
     const int perf = GENERATE (0, 1, 2);
     const int proc_ = GENERATE (1, 2, 3, 5); // wide, split, multiband, hybrid
     ZydaParameters p;
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.performance = (PerformanceMode) perf;
     p.processing = (Processing) proc_;
     p.rangeDb = 0.0;
@@ -136,6 +147,7 @@ TEST_CASE ("Real-time safety: no allocation in process(), any mode", "[processor
 {
     const int perf = GENERATE (0, 2, 3, 4);
     ZydaParameters p;
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.performance = (PerformanceMode) perf;
     p.mode = DeessMode::IntelligentHybrid;
     p.stage2 = true;
@@ -161,6 +173,7 @@ TEST_CASE ("Real-time safety: no allocation in process(), any mode", "[processor
 TEST_CASE ("Block-size invariance: the result does not depend on the host block size", "[processor]")
 {
     ZydaParameters p;
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.mode = DeessMode::Broadcast;
     p.performance = PerformanceMode::Balanced;
     const auto in = speechLike (48000.0, 2.0, 1, 3);
@@ -182,6 +195,7 @@ TEST_CASE ("Block-size invariance: the result does not depend on the host block 
 TEST_CASE ("Robustness: NaN, infinity, silence and full-scale input stay finite", "[processor]")
 {
     ZydaParameters p;
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.performance = PerformanceMode::HighQuality;
     ZydaProcessor proc;
     proc.setParameters (p);
@@ -202,8 +216,9 @@ TEST_CASE ("Robustness: NaN, infinity, silence and full-scale input stay finite"
 
 TEST_CASE ("De-essing: sibilant bursts are reduced, vowels and weak /f/ much less", "[processor][behaviour]")
 {
-    const double fs = 48000.0;
+    const double fs = GENERATE (44100.0, 48000.0, 96000.0);
     ZydaParameters p;
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.mode = DeessMode::Broadcast;
     p.performance = PerformanceMode::Balanced;
     p.thresholdDb = -20.0;
@@ -230,7 +245,7 @@ TEST_CASE ("De-essing: sibilant bursts are reduced, vowels and weak /f/ much les
     const double sib = segmentGainDb (0.33, 0.42, 2.0);
     const double vowel = segmentGainDb (0.02, 0.28, 2.0);
     const double fric = segmentGainDb (0.47, 0.53, 2.0); // /f/ bursts (every other cycle) and pauses
-    INFO ("sibilant " << sib << " dB, vowel " << vowel << " dB, /f/ " << fric << " dB");
+    INFO ("engine " << (int) p.engine << ", " << fs << " Hz: sibilant " << sib << " dB, vowel " << vowel << " dB, /f/ " << fric << " dB");
     REQUIRE (sib < -2.0);
     REQUIRE (vowel > -0.5);
     REQUIRE (fric > -0.5);

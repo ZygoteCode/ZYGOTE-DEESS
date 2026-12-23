@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/Experiments.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Filtering/AnalysisFilterbank.h"
 
@@ -35,6 +36,65 @@ struct BayesianMean
     {
         value += step (seenMs, weightMs, priorMs, memoryMs) * (x - value);
     }
+};
+
+/** Abrupt attacks out of quiet, the way a stop consonant starts. Measured on 10 real voices: quiet before (the last 25 to 6 ms
+    more than 18 dB below the voice) and a rise of more than 14 dB within 4 ms are found in 71 % of the strong bursts and in
+    8 % of the starts of sibilants. An attack is not proof, so it only adds a doubt, which fades while the noise goes on:
+
+        doubt = strength exp (-t / 30 ms),   t = time since the attack                                                  */
+class AttackDetector
+{
+public:
+    static constexpr double kFallMs = 30.0;
+
+    void reset() noexcept
+    {
+        whole.fill (0.0);
+        high.fill (0.0);
+        at = 0;
+        strength = 0.0;
+        sinceMs = 1.0e6;
+    }
+
+    /** One millisecond: powers (whole band, from 2 kHz) and the power of the voice. */
+    void process (double wholePower, double highPower, double voicePower) noexcept
+    {
+        at = (at + 1) & (kSize - 1);
+        whole[(std::size_t) at] = wholePower;
+        high[(std::size_t) at] = highPower;
+        const double v = std::max (voicePower, kMinPower);
+        const double quiet = powerToDb (mean (whole, 7, 25) / v), before = powerToDb (mean (high, 5, 9) / v), now = powerToDb (highPower / v);
+        const double a = smoothstep (-quiet, 14.0, 22.0) * smoothstep (now - before, 10.0, 18.0) * smoothstep (now, -34.0, -26.0);
+        sinceMs += 1.0;
+        if (sinceMs > 90.0)
+            strength = 0.0;
+        if (sinceMs > 12.0 ? a > strength + 0.05 : a > strength)
+        {
+            if (sinceMs > 12.0)
+                sinceMs = 0.0;
+            strength = a;
+        }
+    }
+
+    /** Doubt (0..1) about an instant k milliseconds before the newest one; none about what came before the attack. */
+    [[nodiscard]] double doubt (int k) const noexcept
+    {
+        return strength > 0.0 && sinceMs - k >= -2.0 ? strength * std::exp (-sinceMs / kFallMs) : 0.0;
+    }
+
+private:
+    static constexpr int kSize = 32;
+    [[nodiscard]] double mean (const std::array<double, 32>& p, int from, int to) const noexcept
+    {
+        double s = 0.0;
+        for (int i = from; i <= to; ++i)
+            s += p[(std::size_t) ((at - i + kSize) & (kSize - 1))];
+        return s / (to - from + 1);
+    }
+    std::array<double, kSize> whole {}, high {};
+    int at = 0;
+    double strength = 0.0, sinceMs = 1.0e6;
 };
 
 /** What the ZNSE networks hear (docs/mathematics/neural_formulation.md, section 2). Every millisecond:
@@ -82,6 +142,9 @@ public:
         memoryMs = 0.0;
         inputs.fill (0.0f);
         highDb = kFloorDb;
+        voicedPower = voicedWeight = 0.0;
+        voiceKnown = false;
+        attacks.reset();
     }
 
     /** After every AnalysisFilterbank::process(). True when a millisecond is complete and inputs() is new. */
@@ -100,6 +163,10 @@ public:
 
     [[nodiscard]] const std::array<float, kInputs>& inputVector() const noexcept { return inputs; }
     [[nodiscard]] double voiceDb() const noexcept { return voice.value; }
+    /** Mean POWER of the voice over about a second, dB: what the sibilants are compared with. It stays about half as far from the
+        level of the vowels around a sibilant as the average in dB of the Classic engine (Research/Python/zn/judge.py --voice). */
+    [[nodiscard]] double voicePowerDb() const noexcept { return voiceKnown ? powerToDb (voicedPower / voicedWeight) : voice.value; }
+    [[nodiscard]] const AttackDetector& attack() const noexcept { return attacks; }
     /** Level of the last millisecond in band b, dB (absolute). */
     [[nodiscard]] double bandDb (int b) const noexcept { return levels[(std::size_t) b]; }
     /** Level of the last millisecond above 2 kHz, dB (absolute). */
@@ -136,6 +203,16 @@ private:
         if (totalDb > -80.0)
             voice.add (totalDb, logistic (0.5 * (lowDb - highDb - 3.0)) * logistic (0.5 * (totalDb - loudest + 12.0)), kVoicePriorMs, kVoiceMemoryMs);
 
+        const bool voiced = totalDb > -80.0 && lowDb > highDb && totalDb > voice.value - 14.0;
+        const double forget = ZD_KNOB ("ZD_FORGET", kForget);
+        if (voiced || voicedWeight > kVoicedEnough) // a long pause says nothing about the voice: the level heard last stays
+        {
+            voicedPower += forget * ((voiced ? total : 0.0) - voicedPower);
+            voicedWeight += forget * ((voiced ? 1.0 : 0.0) - voicedWeight);
+        }
+        voiceKnown = voiceKnown || voicedWeight > kVoicedEnough;
+        attacks.process (total, high, dbToPower (voicePowerDb()));
+
         const double weight = totalDb > -80.0 ? logistic (0.5 * (highDb - lowDb - 3.0)) * logistic (0.5 * (highDb - voice.value + 22.0)) : 0.0;
         const double a = BayesianMean::step (memoryMs, weight, kSibilantPriorMs, kSibilantMemoryMs);
         for (int k = 0; k < kHigh; ++k)
@@ -153,6 +230,11 @@ private:
 
     static float scaled (double db) noexcept { return (float) std::clamp ((db + kOffsetDb) / kScaleDb, -3.0, 3.0); }
 
+    static constexpr double kForget = 0.0009995; // 1 - exp (-1 ms / 1 s)
+    static constexpr double kVoicedEnough = 0.03; // 30 ms of voice in the last second
+    double voicedPower = 0.0, voicedWeight = 0.0;
+    bool voiceKnown = false;
+    AttackDetector attacks;
     int hop = 48, available = kBands, count = 0;
     std::array<double, kBands> sum {}, levels {};
     double loudest = kFloorDb, highDb = kFloorDb;

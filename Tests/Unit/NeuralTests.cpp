@@ -1,5 +1,6 @@
 // ZNSE: the networks compute in the plug-in what they computed in training, and the mathematics around them holds.
 #include "Engine/ZDCE/DynamicControl.h"
+#include "Engine/ZLPE/GainShaper.h"
 #include "Engine/ZNSE/Models/NeuralModels.h"
 #include "Engine/ZNSE/NeuralEstimator.h"
 #include "Support/AllocationCounter.h"
@@ -75,6 +76,21 @@ TEST_CASE ("ZNSE: the studio network gives the numbers it gave in training", "[n
     net.prepare (w);
     CHECK (net.delay() == 158);
     CHECK (largestError (w, golden::kStudioLag, golden::kStudio) < 2.0e-3);
+}
+
+TEST_CASE ("ZNSE: a second stack at a lower rate, causal and centred, computes as in training", "[neural]")
+{
+    TemporalWeights causal, centred;
+    REQUIRE (causal.read (golden::kCausalNet, std::size (golden::kCausalNet)));
+    REQUIRE (centred.read (golden::kCentredNet, std::size (golden::kCentredNet)));
+    CHECK (causal.slowRate == 4);
+    TemporalNet net;
+    net.prepare (causal);
+    CHECK (net.delay() == golden::kCausalDelay);
+    net.prepare (centred);
+    CHECK (net.delay() == golden::kCentredDelay);
+    CHECK (largestError (causal, golden::kCausalLag, golden::kCausal) < 2.0e-5);
+    CHECK (largestError (centred, golden::kCentredLag, golden::kCentred) < 2.0e-5);
 }
 
 TEST_CASE ("ZNSE: damaged weights are refused", "[neural]")
@@ -191,4 +207,105 @@ TEST_CASE ("ZNSE: the front end does not hear the input gain, and nothing alloca
     for (std::size_t i = 1000; i < a.size(); ++i)
         worst = std::max (worst, std::abs (a[i] - b[i]));
     CHECK (worst < 0.6);
+}
+
+TEST_CASE ("ZNSE: an abrupt attack out of quiet raises a doubt that fades, a sibilant after a vowel does not", "[neural]")
+{
+    const auto play = [] (double beforeDb, double riseMs, int lag)
+    {
+        AttackDetector d;
+        d.reset();
+        std::vector<double> doubt;
+        for (int t = 0; t < 300; ++t)
+        {
+            const double noise = t < 100 ? -60.0 : -8.0 - 30.0 * std::max (0.0, 1.0 - (t - 100 + 1) / riseMs);
+            const double body = t < 100 ? beforeDb : -60.0;
+            const double high = dbToPower (noise);
+            d.process (high + dbToPower (body), high, 1.0);
+            doubt.push_back (d.doubt (lag));
+        }
+        return doubt;
+    };
+    const auto burst = play (-50.0, 1.0, 0);
+    CHECK (burst[99] == 0.0);
+    CHECK (burst[100] > 0.95);
+    CHECK (burst[130] == Catch::Approx (burst[100] * std::exp (-1.0)).epsilon (0.02));
+    CHECK (burst[195] == 0.0);
+    // Nothing is held against the sound before the attack, which is still on its way out with a long lookahead.
+    const auto late = play (-50.0, 1.0, 13);
+    CHECK (late[105] == 0.0);
+    CHECK (late[112] > 0.5);
+    for (const double v : play (-3.0, 1.0, 0)) // straight after a vowel
+        CHECK (v < 0.05);
+    for (const double v : play (-50.0, 40.0, 0)) // out of quiet, but growing the way a sibilant grows
+        CHECK (v < 0.35);
+}
+
+TEST_CASE ("ZNSE: an aligned reduction is complete on its sample and ends with the sibilant", "[neural][zlpe]")
+{
+    constexpr double fs = 48000.0;
+    GainShaper s;
+    s.prepare (fs, 2000, 2000);
+    s.configure (240, 48, 0, 0.001, 0.040);
+    std::vector<double> g;
+    for (int i = 0; i < 4000; ++i)
+        g.push_back (s.processAligned (i >= 1000 && i < 2000 ? 6.0 : 0.0, i >= 2000 || i < 1000));
+    CHECK (g[999] == 0.0);
+    CHECK (g[1048] == Catch::Approx (6.0));            // the ramp: 48 samples, then all of it
+    CHECK (g[1024] == Catch::Approx (3.0).margin (0.2));
+    CHECK (g[2047] == Catch::Approx (6.0).margin (0.15)); // to its last sample
+    CHECK (g[2096 + 96] < 0.1);                         // and gone 2 ms after the ramp
+    // Inside a sibilant a falling request follows the user's release.
+    s.reset();
+    double v = 0.0;
+    for (int i = 0; i < 4000; ++i)
+        v = s.processAligned (i < 2000 ? 6.0 : 3.0, false);
+    CHECK (v > 3.5);
+}
+
+TEST_CASE ("ZNSE: the voice is measured as mean power", "[neural]")
+{
+    constexpr double fs = 48000.0;
+    AnalysisFilterbank bank;
+    bank.prepare (fs);
+    NeuralFrontEnd front;
+    front.prepare (fs, bank);
+    // A voice that alternates between two levels 10 dB apart: the mean power lies near the louder one.
+    double phase = 0.0;
+    for (int i = 0; i < 48000 * 6; ++i)
+    {
+        phase += 2.0 * kPi * 500.0 / fs;
+        const double a = (i / 9600) % 2 == 0 ? 0.1 : 0.1 * std::pow (10.0, -0.5);
+        bank.process (a * std::sin (phase));
+        front.process (bank);
+    }
+    const double mean = 10.0 * std::log10 (0.5 * 0.01 * 0.55);
+    CHECK (front.voicePowerDb() == Catch::Approx (mean + 0.9).margin (0.4)); // + 0.9: the skirts of the bands beside the tone
+}
+
+TEST_CASE ("ZNSE: a long pause does not move the level of the voice", "[neural]")
+{
+    constexpr double fs = 48000.0;
+    AnalysisFilterbank bank;
+    bank.prepare (fs);
+    NeuralFrontEnd front;
+    front.prepare (fs, bank);
+    double phase = 0.0, before = 0.0;
+    const auto play = [&] (double seconds, double amplitude)
+    {
+        for (int i = 0; i < (int) (seconds * fs); ++i)
+        {
+            phase += 2.0 * kPi * 500.0 / fs;
+            const double a = (i / 9600) % 2 == 0 ? amplitude : amplitude * std::pow (10.0, -0.5);
+            bank.process (a * std::sin (phase));
+            front.process (bank);
+        }
+    };
+    play (4.0, 0.1);
+    before = front.voicePowerDb();
+    play (30.0, 0.0);
+    CHECK (front.voicePowerDb() == Catch::Approx (before).margin (0.3));
+    // And another voice is learnt soon after it.
+    play (1.0, 0.04);
+    CHECK (front.voicePowerDb() == Catch::Approx (before - 8.0).margin (1.5));
 }

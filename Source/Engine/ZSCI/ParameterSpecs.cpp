@@ -23,7 +23,7 @@ constexpr std::array<const char*, 6> kStereo { "Linked", "Independent", "Adaptiv
 constexpr std::array<const char*, 3> kSidechain { "Internal", "External", "Blend" };
 constexpr std::array<const char*, 7> kListen { "Output", "Input", "Removed (Delta)", "Preserved", "Sibilance Only", "Residual", "Detection" };
 constexpr std::array<const char*, 2> kLevelerLookahead { "Off", "300 ms" };
-constexpr std::array<const char*, 2> kEngines { "Classic", "Neural" };
+constexpr std::array<const char*, 3> kEngines { "Classic", "Neural", "Studio" };
 constexpr std::array<const char*, 0> kNone {};
 
 template <typename E>

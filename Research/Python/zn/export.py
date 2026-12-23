@@ -14,9 +14,9 @@ import struct
 import numpy as np
 import torch
 
-from . import nets
+from . import judge, nets
 from .data import ROOT
-from .train import load
+from .train import VALID, load
 
 MODELS = ROOT / "Source" / "Engine" / "ZNSE" / "Models"
 GOLDEN = ROOT / "Tests" / "Unit" / "NeuralGolden.h"
@@ -39,7 +39,19 @@ def quantised(w, b):
 
 @torch.no_grad()
 def matrices(net):
-    out = [folded(net.enter, net.enter_norm)] + [folded(l.conv, l.norm) for l in net.layers] + [folded(net.leave, net.leave_norm)]
+    out = []
+    if net.stem:
+        # The detector is shared, its normalisation is not: one small matrix per band, rows = maps, columns = 3 ms x 5 bands.
+        n, m = net.stem.norm, 2 * net.stem.maps
+        g = (n.weight / torch.sqrt(n.running_var + n.eps)).reshape(nets.BANDS, m)
+        bias = n.bias.reshape(nets.BANDS, m) - n.running_mean.reshape(nets.BANDS, m) * g
+        w = net.stem.conv.weight[:, 0].permute(0, 2, 1).reshape(m, -1)         # maps x (step, band), the oldest step first
+        out += [((w * g[b][:, None]).double().cpu().numpy(), bias[b].double().cpu().numpy()) for b in range(nets.BANDS)]
+    out += [folded(net.enter, net.enter_norm)] + [folded(l.conv, l.norm) for l in net.layers]
+    if net.slow:
+        out += [folded(net.down, net.down_norm)] + [folded(l.conv, l.norm) for l in net.slow_layers]
+        out += [folded(net.up, net.up_norm)] + [folded(l.conv, l.norm) for l in net.after]
+    out += [folded(net.leave, net.leave_norm)]
     w, b = net.heads.weight.detach()[:, :, 0].double().cpu().numpy(), net.heads.bias.detach().double().cpu().numpy()
     n = nets.OUTPUTS
     return [quantised(*m) for m in out + [(w[i * n: i * n + n], b[i * n: i * n + n]) for i in range(len(net.lags))]]
@@ -47,8 +59,10 @@ def matrices(net):
 
 def words(net):
     c = net.config
-    head = [0x314E535A, nets.INPUTS, c["width"], c["kernel"], c["ahead"], c["hidden"], nets.OUTPUTS, len(c["dilations"]), len(c["lags"])]
-    data = b"".join(struct.pack("<i", v) for v in head + list(c["dilations"]) + list(c["lags"]))
+    slow, after = c.get("slow") or {"rate": 0, "width": 0, "dilations": []}, c.get("after", [])
+    head = [0x334E535A, nets.INPUTS, c["width"], c["kernel"], c["ahead"], c["hidden"], nets.OUTPUTS, len(c["dilations"]), len(c["lags"]),
+            slow["rate"], slow["width"], len(slow["dilations"]), len(after), c.get("maps", 0)]
+    data = b"".join(struct.pack("<i", v) for v in head + list(c["dilations"]) + list(c["lags"]) + list(slow["dilations"]) + list(after))
     for q, scale, b in matrices(net):
         if q.shape[1] % 2:
             q = np.pad(q, ((0, 0), (0, 1)))
@@ -58,21 +72,49 @@ def words(net):
 
 
 def with_exported_weights(net):
-    """The same network computing with the weights as they are written, in 32-bit floats, one frame after the other."""
+    """The same network computing with the weights as they are written, in 32-bit floats, one long pass."""
     c = net.config
     m = [(torch.from_numpy((q.astype(np.float32) * s[:, None])), torch.from_numpy(b)) for q, s, b in matrices(net)]
+    past = lambda h, n: torch.nn.functional.pad(h, (0, 0, n, 0))[: h.shape[0]]
 
     def run(x, lag):
-        """x: time x inputs -> time x outputs, about the instant lag + (sum of the futures) before each row."""
-        dense = lambda k, v: v @ m[k][0].T + m[k][1]
-        h = dense(0, x)
-        for i, d in enumerate(c["dilations"]):
-            past = lambda n: torch.nn.functional.pad(h, (0, 0, n, 0))[: h.shape[0]]
-            y = dense(1 + i, torch.cat([past((c["kernel"] - 1 - k) * d) for k in range(c["kernel"])], 1))
-            a, b = y.chunk(2, 1)
-            h = past(c["ahead"] * d) + a * nets.gate(b)
-        a, b = dense(1 + len(c["dilations"]), h).chunk(2, 1)
-        return dense(2 + len(c["dilations"]) + lag, a * nets.gate(b))
+        """x: time x inputs -> time x outputs; row t speaks about t - net.future - lag."""
+        at = 0
+
+        def dense(v):
+            nonlocal at
+            at += 1
+            return v @ m[at - 1][0].T + m[at - 1][1]
+
+        def stack(h, dilations):
+            for d in dilations:
+                a, b = dense(torch.cat([past(h, (c["kernel"] - 1 - k) * d) for k in range(c["kernel"])], 1)).chunk(2, 1)
+                h = past(h, c["ahead"] * d) + a * nets.gate(b)
+            return h
+
+        if c.get("maps"):
+            wide, steps = nets.Stem.BANDS, nets.Stem.STEPS
+            L = torch.nn.functional.pad(x[:, :nets.BANDS], (wide // 2, wide // 2))
+            seen = [past(L, steps - 1 - k) for k in range(steps)]
+            maps = []
+            for b in range(nets.BANDS):
+                u, v = dense(torch.cat([s[:, b: b + wide] for s in seen], 1)).chunk(2, 1)
+                maps.append(u * nets.gate(v))
+            x = torch.cat([x, *maps], 1)
+        h = stack(dense(x), c["dilations"])
+        if c.get("slow"):
+            r = c["slow"]["rate"]
+            first = -sum(c["ahead"] * d for d in c["dilations"]) % r      # blocks start where they did in training
+            g = torch.nn.functional.pad(h, (0, 0, first, 0))
+            n = g.shape[0] // r * r
+            u, v = dense(g[:n].reshape(n // r, -1)).chunk(2, 1)
+            s = stack(u * nets.gate(v), c["slow"]["dilations"])
+            held = dense(s).reshape(n, -1)                                 # one answer for each of the r milliseconds to come
+            add, scale = past(torch.nn.functional.pad(held, (0, 0, 0, g.shape[0] - n)), r - 1)[first:].chunk(2, 1)
+            wait = r * sum(c["ahead"] * d for d in c["slow"]["dilations"]) + r - 1 if c["ahead"] else 0
+            h = stack(past(h, wait) * (1.0 + torch.nn.functional.softsign(scale)) + add, c["after"])
+        a, b = dense(h).chunk(2, 1)
+        return (a * nets.gate(b)) @ m[at + lag][0].T + m[at + lag][1]
     return run
 
 
@@ -100,18 +142,54 @@ def write(name, net, note):
     return w.size * 4
 
 
+def toys():
+    """Two tiny networks with random weights and every kind of layer, so that the test does not depend on what is shipped."""
+    torch.manual_seed(5)
+    out = []
+    for name, net in (("Causal", nets.TemporalNet(width=6, dilations=(1, 3), hidden=5, lags=(-1, 4), slow={"rate": 4, "width": 9, "dilations": (1, 2, 5)}, after=(2,), maps=3)),
+                      ("Centred", nets.TemporalNet(width=7, dilations=(1, 2), ahead=1, hidden=5, lags=(0,), slow={"rate": 4, "width": 6, "dilations": (1, 3)}, after=(1, 2)))):
+        net.train()
+        net(torch.randn(8, 400, nets.INPUTS))       # some statistics for the normalisation to fold
+        net.eval()
+        w = words(net)
+        lag = len(net.lags) - 1
+        with torch.no_grad():
+            y = with_exported_weights(net)(pseudo(640), lag)
+        out += [f"inline constexpr int k{name}Lag = {lag}, k{name}Delay = {net.future};", f"inline constexpr std::uint32_t k{name}Net[{w.size}] {{"]
+        out += ["    " + ", ".join(f"0x{v:x}u" for v in w[i: i + 12]) + "," for i in range(0, w.size, 12)] + ["};"]
+        out += [f"inline constexpr double k{name}[3][{nets.OUTPUTS}] {{"] + ["    { " + ", ".join(f"{v:.7g}" for v in y[t].tolist()) + " }," for t in (300, 511, 639)] + ["};"]
+    return out
+
+
+@torch.no_grad()
+def calibrate(net, seconds=900):
+    """Writes into the head of every lag the line that makes its first output the log-odds of a sibilant (judge.calibration)."""
+    done = []
+    for i, k in enumerate(net.lags):
+        _, (slope, offset) = judge.answers(net, VALID, k, seconds)
+        row = i * nets.OUTPUTS
+        net.heads.weight[row] *= slope
+        net.heads.bias[row] = slope * net.heads.bias[row] + offset
+        done.append(f"{k:+d}: x {slope:.2f} {offset:+.2f}")
+    print("calibration of the logit:", ", ".join(done), flush=True)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("names", nargs="+")
+    p.add_argument("--raw", action="store_true", help="without the calibration of the logit")
+    p.add_argument("--seconds", type=int, default=600, help="of every validation pool, for the calibration")
     a = p.parse_args()
     golden = ["#pragma once", "// GENERATED by Research/Python/zn/export.py: outputs of the networks in PyTorch for the input of NeuralTests.cpp.", "",
-              "namespace golden", "{", "inline constexpr int kFrames = 640;"]
+              "#include <cstdint>", "", "namespace golden", "{", "inline constexpr int kFrames = 640;"] + toys()
     for n in a.names:
         net = load(n)
+        if not a.raw:
+            calibrate(net, a.seconds)
         saved = torch.load(ROOT / "Research" / "Generated" / "neural" / "runs" / n / "best.pt", map_location="cpu", weights_only=True)
         arg = saved["arguments"]
         note = (f"{n}: {nets.count(net)} parameters, {saved['step']} steps, budget {arg['minutes']} min, "
-                f"written {datetime.date.today().isoformat()}. Voices: PTDB-TUG (ODbL), VCTK (CC BY 4.0), TSP, VocalSet (CC BY 4.0); sounds: DNS Challenge / Freesound (CC0).")
+                f"written {datetime.date.today().isoformat()}. Voices: PTDB-TUG (ODbL), VCTK (CC BY 4.0), TSP, VocalSet (CC BY 4.0), LibriVox (public domain); sounds: DNS Challenge / Freesound, FSD50K (CC0 clips).")
         role = saved["config"]["ahead"] > 0 and "studio" or "live"
         size = write(role, net, note)
         x = pseudo(640)

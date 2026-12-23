@@ -113,6 +113,7 @@ private:
         bool studioDue = false;    // a new millisecond has been heard
         ClassProbabilities alignedProbs {}; // Neural: about the instant whose audio meets the gains computed now
         ConsonantVector alignedVector;
+        DelayLine harmonicDelay;   // control rate: how harmonic the voice was at that instant
         EventTracker tracker;
         ConsonantFidelityMatrix zcfm;
         DynamicControl dynamics;
@@ -149,6 +150,7 @@ private:
         double requestS = 0.0, requestSh = 0.0;
         double peakHz = 6000.0, centreS = 7000.0, centreSh = 3400.0, voicing = 0.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0, eventActive = 0.0;
         double releaseScale = 1.0;
+        bool over = false;         // Neural: no sibilant any more at the instant the gains are for
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
         double cutHzS = 7000.0, cutHzSh = 3400.0; // centres of the region cuts, aligned with the lookahead
 
@@ -163,6 +165,7 @@ private:
 
         // De-Whistle
         WhistleTracker whistle;
+        DelayLine whistleLossDelay; // control rate: what the cuts take at the instant the network speaks about
         std::array<DynamicBandCut, WhistleTracker::kNotches> notch;
         std::array<DelayLine, WhistleTracker::kNotches> notchHzDelay, notchDepthDelay;
         std::array<WhistleTracker::Notch, WhistleTracker::kNotches> notchTarget {}, notchNow {};
@@ -193,9 +196,12 @@ private:
         bool autoLookahead = false;
         bool neural = false;      // 0.6.0: the ZNSE network finds the sibilants
         bool studio = false;      // and the studio network places those of Listen Ahead
+        bool studioEngine = false; // Studio: that network answers for everything
+        int studioWait = 0;       // milliseconds its answers wait for the ramp
         int aligned = 0;          // Neural: how many samples after an instant the network speaks about it (0 with Classic)
         int neuralLag = 0;        // index of the output it does that with
         double neuralShift = 0.0; // logit added by Sensitivity and Confidence Threshold
+        double attackDoubt = 0.0; // Transient Protection: logit taken at an abrupt attack out of quiet
         EventTracker::Config tracker;
         DynamicControl::Config dynamics;
         double attackS = 0.001, releaseS = 0.04;

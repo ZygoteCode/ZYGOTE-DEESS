@@ -44,61 +44,128 @@ class Layer(nn.Module):
         return h + a * gate(b)
 
 
-class TemporalNet(nn.Module):
-    """dilations: one per layer; ahead: how many of the kernel - 1 steps of a layer look forward (0 = causal)."""
+class Stem(nn.Module):
+    """One small detector of slopes and edges that looks at five neighbouring bands over three milliseconds and serves all the
+    22 bands: what is learnt about the noise of one voice at 6 kHz holds for another one at 8 kHz. Every band has its own
+    normalisation. Its maps go to the network beside the levels themselves."""
+    BANDS, STEPS = 5, 3
 
-    def __init__(self, width=40, kernel=3, dilations=(1, 2, 4, 8, 16, 32, 64, 128), ahead=0, hidden=64, lags=LAGS):
+    def __init__(self, maps):
         super().__init__()
-        self.config = dict(width=width, kernel=kernel, dilations=list(dilations), ahead=ahead, hidden=hidden, lags=list(lags))
-        self.lags = tuple(lags)
-        self.enter = nn.Conv1d(INPUTS, width, 1, bias=False)
+        self.maps = maps
+        self.conv = nn.Conv2d(1, 2 * maps, (self.BANDS, self.STEPS), bias=False)
+        self.norm = nn.BatchNorm1d(2 * maps * BANDS, momentum=0.02)
+
+    def forward(self, x):
+        """x: batch x inputs x time -> batch x maps * bands x time (band after band)."""
+        L = F.pad(x[:, None, :BANDS], (self.STEPS - 1, 0, self.BANDS // 2, self.BANDS // 2))
+        y = self.conv(L).transpose(1, 2).flatten(1, 2)          # batch x (band, map) x time
+        a, b = self.norm(y).unflatten(1, (BANDS, 2, self.maps)).unbind(2)
+        return (a * gate(b)).flatten(1, 2)
+
+
+class TemporalNet(nn.Module):
+    """dilations: one per layer at one step per millisecond; ahead: how many of the kernel - 1 steps of a layer look forward
+    (0 = causal); maps: of the band detector in front, 0 for none.
+
+    slow: {"rate", "width", "dilations"}, a second stack that takes one step every `rate` milliseconds, between the layers
+    `dilations` and the layers `after`. Long memory does not need the detail of the millisecond: at a quarter of the steps it
+    costs a quarter, and what is saved goes into width. It answers once per step with a scale and an addition for every fast
+    channel and for each of the next `rate` milliseconds: the context tells the detail how to be read,
+
+        h  <-  h (1 + s / (1 + |s|)) + a.
+
+    A causal slow step is known when its last millisecond has been heard; a centred one serves its own milliseconds."""
+
+    def __init__(self, width=40, kernel=3, dilations=(1, 2, 4, 8, 16, 32, 64, 128), ahead=0, hidden=64, lags=LAGS, slow=None, after=(), maps=0):
+        super().__init__()
+        self.config = dict(width=width, kernel=kernel, dilations=list(dilations), ahead=ahead, hidden=hidden, lags=list(lags), maps=maps)
+        if slow:
+            self.config.update(slow=dict(slow, dilations=list(slow["dilations"])), after=list(after))
+        self.lags, self.ahead, self.slow = tuple(lags), ahead, slow
+        self.stem = Stem(maps) if maps else None
+        self.enter = nn.Conv1d(INPUTS + maps * BANDS, width, 1, bias=False)
         self.enter_norm = nn.BatchNorm1d(width, momentum=0.02)
         self.layers = nn.ModuleList(Layer(width, kernel, d, ahead) for d in dilations)
+        if slow:
+            r, w = slow["rate"], slow["width"]
+            self.down = nn.Conv1d(width, 2 * w, r, stride=r, bias=False)
+            self.down_norm = nn.BatchNorm1d(2 * w, momentum=0.02)
+            self.slow_layers = nn.ModuleList(Layer(w, kernel, d, ahead) for d in slow["dilations"])
+            self.up = nn.Conv1d(w, r * 2 * width, 1, bias=False)
+            self.up_norm = nn.BatchNorm1d(r * 2 * width, momentum=0.02)
+            self.after = nn.ModuleList(Layer(width, kernel, d, ahead) for d in after)
         self.leave = nn.Conv1d(width, 2 * hidden, 1, bias=False)
         self.leave_norm = nn.BatchNorm1d(2 * hidden, momentum=0.02)
         self.heads = nn.Conv1d(hidden, len(lags) * OUTPUTS, 1)
         nn.init.normal_(self.heads.weight, std=0.02)
         nn.init.zeros_(self.heads.bias)
 
+    def _reach(self, steps):
+        n = sum(steps(l) * l.dilation for l in self.layers)
+        if self.slow:
+            r = self.slow["rate"]
+            n += r * sum(steps(l) * l.dilation for l in self.slow_layers) + sum(steps(l) * l.dilation for l in self.after)
+        return n
+
     @property
     def future(self):
         """Milliseconds of future the stack itself uses."""
-        return sum(l.ahead * l.dilation for l in self.layers)
+        return self._reach(lambda l: l.ahead) + (self.slow["rate"] - 1 if self.slow and self.ahead else 0)
 
     @property
     def past(self):
-        return sum((l.kernel - 1 - l.ahead) * l.dilation for l in self.layers)
+        return self._reach(lambda l: l.kernel - 1 - l.ahead) + (2 * self.slow["rate"] - 2 if self.slow else 0) + (Stem.STEPS - 1 if self.stem else 0)
 
     def features(self, x):
         """x: batch x time x inputs -> batch x hidden x time."""
-        h = self.enter_norm(self.enter(x.transpose(1, 2)))
+        x = x.transpose(1, 2)
+        if self.stem:
+            x = torch.cat([x, self.stem(x)], 1)
+        h = self.enter_norm(self.enter(x))
         for l in self.layers:
             h = l(h)
+        if self.slow:
+            r, T = self.slow["rate"], h.shape[2]
+            a, b = self.down_norm(self.down(F.pad(h, (0, -T % r)))).chunk(2, 1)
+            s = a * gate(b)
+            for l in self.slow_layers:
+                s = l(s)
+            y = self.up_norm(self.up(s)).unflatten(1, (r, 2 * h.shape[1])).permute(0, 2, 3, 1).flatten(2)
+            add, scale = (y if self.ahead else F.pad(y, (r - 1, 0)))[:, :, :T].chunk(2, 1)
+            h = h * (1.0 + F.softsign(scale)) + add
+            for l in self.after:
+                h = l(h)
         a, b = self.leave_norm(self.leave(h)).chunk(2, 1)
         return a * gate(b)
+
+    def answer(self, h, lag):
+        """Head of one lag (index) over hidden vectors: batch x hidden x time -> batch x time x OUTPUTS."""
+        i = lag * OUTPUTS
+        return F.conv1d(h, self.heads.weight[i: i + OUTPUTS], self.heads.bias[i: i + OUTPUTS]).transpose(1, 2)
 
     def forward(self, x, which=None):
         """which: indices of the lags wanted. Returns batch x time x lags x OUTPUTS."""
         h = self.features(x)
-        if which is None:
-            y = self.heads(h)
-        else:
-            rows = (torch.as_tensor(which, device=h.device)[:, None] * OUTPUTS + torch.arange(OUTPUTS, device=h.device)).flatten()
-            y = F.conv1d(h, self.heads.weight[rows], self.heads.bias[rows])
-        return y.transpose(1, 2).reshape(y.shape[0], y.shape[2], -1, OUTPUTS)
+        return torch.stack([self.answer(h, i) for i in (range(len(self.lags)) if which is None else which)], 2)
 
 
 def build(config):
     return TemporalNet(**config)
 
 
-def live(width=40):
-    return TemporalNet(width=width)
+def live(width=40, slow=0, maps=0):
+    """slow: width of the slow stack, 0 for the plain one."""
+    if not slow:
+        return TemporalNet(width=width, maps=maps)
+    return TemporalNet(width=width, dilations=(1, 2, 4), slow={"rate": 4, "width": slow, "dilations": (1, 2, 4, 8, 16, 32)}, after=(1, 2, 4), maps=maps)
 
 
-def studio(width=80):
-    """Sees 158 ms on both sides of the instant its single output speaks about."""
-    return TemporalNet(width=width, dilations=(1, 2, 4, 8, 16, 32, 64, 1, 2, 4, 8, 16), ahead=1, hidden=96, lags=(0,))
+def studio(width=80, slow=0, maps=0):
+    """Sees about 155 ms on both sides of the instant its single output speaks about."""
+    if not slow:
+        return TemporalNet(width=width, dilations=(1, 2, 4, 8, 16, 32, 64, 1, 2, 4, 8, 16), ahead=1, hidden=96, lags=(0,), maps=maps)
+    return TemporalNet(width=width, dilations=(1, 2, 4), ahead=1, hidden=96, lags=(0,), slow={"rate": 4, "width": slow, "dilations": (1, 2, 4, 8, 16, 4)}, after=(1, 2, 4), maps=maps)
 
 
 def count(net):
@@ -106,10 +173,15 @@ def count(net):
 
 
 def operations(net):
-    """Multiplications per millisecond in the plug-in (one lag)."""
+    """Multiplications per millisecond in the plug-in (one lag), in the mean."""
     c = net.config
-    w, k, h = c["width"], c["kernel"], c["hidden"]
-    return INPUTS * w + len(c["dilations"]) * (2 * w * w * k + w) + 2 * w * h + h + h * OUTPUTS
+    w, k, h, m = c["width"], c["kernel"], c["hidden"], c.get("maps", 0)
+    layer = lambda v: 2 * v * v * k + v
+    n = (INPUTS + m * BANDS) * w + m * BANDS * (2 * Stem.BANDS * Stem.STEPS + 1) + (len(c["dilations"]) + len(c.get("after", ()))) * layer(w) + 2 * w * h + h + h * OUTPUTS
+    if c.get("slow"):
+        r, v = c["slow"]["rate"], c["slow"]["width"]
+        n += (w * r * 2 * v + len(c["slow"]["dilations"]) * layer(v) + v * r * 2 * w) // r + w
+    return n
 
 
 # ------------------------------------------------------------------ meaning of the outputs

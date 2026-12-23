@@ -6,7 +6,8 @@
 
 (from Research/Python, with a Python that has torch; the material comes from extract_neural.py). The clock decides: the
 learning rate follows the time spent, the run ends when the time is over, everything it needs is saved in
-Research/Generated/neural/runs/<name>. A file `stop` in that folder ends a run at once with its best weights."""
+Research/Generated/neural/runs/<name>. A file `stop` in runs/ or in that folder ends a run at
+once, with a last check, and saves it."""
 from __future__ import annotations
 
 import argparse
@@ -16,15 +17,16 @@ import time
 
 import torch
 
-from . import evaluate, loss as Z, nets
-from .data import STORE, Scenes, Store
+from . import evaluate, judge, loss as Z, nets
+from .data import IGNORE, OTHER, ROOT, STORE, Scenes, Store
 from .muon import optimisers
 
-RUNS = STORE / "runs"
+RUNS = ROOT / "Research" / "Generated" / "neural" / "runs"
 LABELLED = ["ptdb.train", "vctk.train"]
-PLAIN = ["vctk.plain", "tsp.plain", "songs.plain"]
-NEVER = ["sung", "noise"]
+PLAIN = ["vctk.plain", "tsp.plain", "songs.plain", "books.plain"]
+NEVER = ["sung", "noise", "sounds"]
 VALID = ["ptdb.valid", "vctk.valid"]
+EVERY = {3: 2, -1: 3, 13: 3, 8: 4}       # every how many milliseconds a lag is read in training: the most used most often
 
 
 class Trainer:
@@ -33,34 +35,41 @@ class Trainer:
         self.dev = torch.device(a.device)
         torch.manual_seed(a.seed)
         torch.set_num_threads(a.threads)
-        if self.dev.type == "cuda":
+        self.amp = self.dev.type == "cuda"
+        if self.amp:
+            free, whole = torch.cuda.mem_get_info()
+            if free < 0.95 * a.memory * whole:
+                raise SystemExit(f"nothing started: only {free / 2 ** 30:.1f} GB of the card are free, somebody else is using it")
             torch.cuda.set_per_process_memory_fraction(a.memory)   # the desktop keeps the rest
+            torch.cuda.reset_peak_memory_stats()
+            torch.backends.cudnn.benchmark = True
         a.batch = a.batch or (96 if a.net == "live" else 48)
         a.frames = a.frames or (1536 if a.net == "live" else 1280)
-        torch.backends.cudnn.benchmark = True
         self.dir = RUNS / (a.name or a.net)
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.net = (nets.live(a.width or 40) if a.net == "live" else nets.studio(a.width or 80)).to(self.dev)
+        for old in ("best.pt", "last.pt", "labels.pt", "stop"):       # a run never ends up with the weights of another one
+            (self.dir / old).unlink(missing_ok=True)
+        self.log = open(self.dir / "log.txt", "w", encoding="utf-8")
+        self.net = build(a).to(self.dev)
         if a.init:
             self.net.load_state_dict(torch.load(RUNS / a.init / "best.pt", map_location=self.dev, weights_only=True)["net"])
         self.mean = nets.build(self.net.config).to(self.dev)
         self.mean.load_state_dict(self.net.state_dict())
         self.mean.eval()
-        self.amp = self.dev.type == "cuda"
-        pools = LABELLED + (PLAIN if a.teacher else []) + NEVER
-        self.store = Store(pools, self.dev, a.limit)
-        self.valid_store = Store(VALID, self.dev, a.limit)
+        self.store = Store(LABELLED + (PLAIN if a.teacher else []) + NEVER, self.dev, a.limit)
+        self.ballast = torch.empty(int(a.ballast * 2 ** 20), dtype=torch.uint8, device=self.dev)      # stands for the rest of the material
         if a.teacher:
             load_teacher(self.store, a.teacher)
-        self.valid = [evaluate.material(self.valid_store, [p], a.valid_seconds) for p in VALID]
         self.scenes = Scenes(self.store, a.seed)
-        self.voices = LABELLED + (PLAIN if a.teacher else [])
-        self.anchor = {w: self.store.anchors(self.voices, w) for w in ("onsets", "others", "any")}
+        self.quality = 0.0
+        self.dice = torch.Generator()
+        self.dice.manual_seed(a.seed + 2)
+        voices = LABELLED + (PLAIN if a.teacher else [])
+        self.anchor = {w: self.store.anchors(voices, w) for w in ("onsets", "others", "any")}
         self.never = self.store.anchors(NEVER, "any")
-        self.opts = optimisers(self.net, a.lr, a.adam)
+        self.opts = optimisers(self.net, a.lr, a.adam, fused=self.amp)
         self.base = [[g["lr"] for g in o.param_groups] for o in self.opts]
-        self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp)
-        self.log = open(self.dir / "log.txt", "a", encoding="utf-8")
+        self.scaler = torch.amp.GradScaler("cuda", init_scale=4096.0, enabled=self.amp)
         self.say(f"{a.net}: {nets.count(self.net) / 1e3:.0f} k parameters, {nets.operations(self.net) / 1e3:.0f} k multiplications per ms, "
                  f"{self.store.frames / 3.6e6:.1f} h of sound in {self.store.bytes() / 2 ** 20:.0f} MB, {self.anchor['onsets'].numel()} sibilants")
 
@@ -75,25 +84,27 @@ class Trainer:
         alone = B - sum(n)     # sounds without any sibilant, on their own
         centre = torch.cat([s.pick(self.anchor[w], c) for w, c in zip(("onsets", "others", "any"), n)] + [s.pick(self.never, alone)])
         first = st.windows(centre, T, s.rng)
+        beats = max(1, B // 25)      # and percussion on its own in place of some of them
+        first = joined({k: t[: B - beats] for k, t in first.items()}, s.percussion(beats, T))
         # The second sound of a scene: another voice, a singer on vowels, the environment, percussion.
         v, q = int(B * 0.45), int(B * 0.12)
         other = st.windows(torch.cat([s.pick(self.anchor["onsets"], v), s.pick(self.never, B - v - q)]), T, s.rng)
-        drums = s.percussion(q, T)
-        second = {k: torch.cat([other[k], drums[k]]) for k in drums}
+        second = joined(other, s.percussion(q, T))
         order = torch.randperm(B, generator=s.rng, device=self.dev)
         second = {k: t[order] for k, t in second.items()}
         x, target = s.make(first, second)
         if "teacher" in first:
-            # The limits of a sibilant are known to a few milliseconds: where the studio network heard the same recording,
-            # with nothing mixed in, the presence is the average of the label and of what it heard.
-            on = target["on"].float()
-            heard = target["alone"][:, None] & (target["cls"] != 6)
-            target["soft"] = torch.where(heard, 0.5 * on + 0.5 * first["teacher"][..., 0].float() / 255, on)
+            # The limits of a sibilant are known to a few milliseconds. Where the studio network heard the same recording, with
+            # nothing mixed in, the presence is the average of the label and of what it heard; in a recording without labels it
+            # is what it heard, doubts included.
+            on, heard = target["on"].float(), first["teacher"][..., 0].float() / 255
+            soft = torch.where(first["pseudo"], heard, 0.5 * on + 0.5 * heard)
+            target["soft"] = torch.where(target["alone"][:, None] & ((first["cls"] != OTHER) | first["pseudo"]), soft, on)
         return x, target
 
     def rate(self, done):
-        """Short warm-up, then a cosine over the time budget."""
-        return min(1.0, done / 0.04 + 0.05) * (0.5 + 0.5 * math.cos(math.pi * min(1.0, done)))
+        """Short warm-up, then straight down to zero over the time budget."""
+        return min(1.0, done / 0.02 + 0.05) * max(0.0, 1.0 - done)
 
     def step(self, done):
         for o, base in zip(self.opts, self.base):
@@ -101,18 +112,20 @@ class Trainer:
                 g["lr"] = lr * self.rate(done)
         with torch.no_grad():
             x, target = self.batch()
-        L = len(self.net.lags)
-        which = [0] if L == 1 else sorted({nets.LAGS.index(3)} | set(torch.randperm(L)[: self.a.lags].tolist()))
+        read = []
         with torch.autocast(self.dev.type, torch.float16, enabled=self.amp):
-            out = self.net(x, which)
-        parts = Z.losses(out.float(), target, [self.net.lags[i] for i in which])
-        total = Z.combine(parts)
+            h = self.net.features(x)
+            for i, k in enumerate(self.net.lags):
+                every = 1 if len(self.net.lags) == 1 else EVERY.get(k, 6)
+                first = int(torch.randint(0, every, (1,), generator=self.dice))
+                read.append((k, first, every, self.net.answer(h[:, :, first::every], i)))
+        parts = Z.losses([(k, f, e, o.float()) for k, f, e, o in read], target)
         for o in self.opts:
             o.zero_grad(set_to_none=True)
-        self.scaler.scale(total).backward()
-        for o in self.opts:
+        self.scaler.scale(Z.combine(parts)).backward()
+        for o in self.opts:      # each on its own: a corrupt gradient of one must not reach the other through a common norm
             self.scaler.unscale_(o)
-        torch.nn.utils.clip_grad_norm_(self.net.parameters(), 5.0)
+            torch.nn.utils.clip_grad_norm_([p for g in o.param_groups for p in g["params"]], 5.0)
         for o in self.opts:
             self.scaler.step(o)
         self.scaler.update()
@@ -120,29 +133,68 @@ class Trainer:
 
     @torch.no_grad()
     def average(self, step):
+        """Average of the weights over the last tenth of the run so far."""
         k = 1 - min(0.999, (1 + step) / (12 + step))
-        a, b = list(self.mean.state_dict().values()), list(self.net.state_dict().values())
-        f = [(p, q) for p, q in zip(a, b) if p.is_floating_point()]
+        f = [(p, q) for p, q in zip(self.mean.state_dict().values(), self.net.state_dict().values()) if p.is_floating_point()]
         torch._foreach_lerp_([p for p, _ in f], [q for _, q in f], k)
 
+    @torch.no_grad()
+    def settle(self, batches):
+        """The running statistics of the normalisation were gathered while the weights moved, each batch by other weights than the
+        averaged ones: they are measured anew, for the averaged weights, as a plain mean over fresh scenes."""
+        norms = [m for m in self.mean.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+        for m in norms:
+            m.reset_running_stats()
+            m.momentum = None
+            m.train()
+        for _ in range(batches):
+            x, _ = self.batch()
+            with torch.autocast(self.dev.type, torch.float16, enabled=self.amp):
+                self.mean.features(x)
+        for m in norms:
+            m.momentum = 0.02
+            m.eval()
+
     def check(self):
-        rows = {}
-        for lag in ([0] if len(self.mean.lags) == 1 else [self.mean.lags.index(k) for k in (-1, 3, 13)]):
-            for name, m in zip(VALID, self.valid):
-                rows[(self.mean.lags[lag], name)] = evaluate.report(self.mean, m, lag)
-        return rows
+        """What the averaged network makes of the plug-in, on voices that are not trained on."""
+        lags = [0] if len(self.mean.lags) == 1 else [-1, 3, 13]
+        return {(k, pool): r for k in lags for pool, r in judge.reports(self.mean, VALID, k, self.a.valid_seconds).items()}
 
     def run(self):
         a = self.a
         budget = a.minutes * 60
-        t0 = time.time()
-        step, best, shown = 0, 1e9, {}
-        next_check = budget / a.checks if a.steps == 0 else None
+        due = [i / a.checks for i in range(1, a.checks)]     # and once more at the very end
+        best, step, shown, count = 1e9, 0, {}, 0
+        t0, paused = time.time(), 0.0                        # checks do not count as training
+        told = t0
         while True:
-            now = time.time() - t0
-            done = now / budget if a.steps == 0 else step / a.steps
-            if done >= 1.0 or (self.dir / "stop").exists():
-                break
+            done = (time.time() - t0 - paused) / budget if a.steps == 0 else step / a.steps
+            stop = (RUNS / "stop").exists() or (self.dir / "stop").exists()
+            if done >= 1.0 or stop or (due and done >= due[0]):
+                if self.amp:
+                    torch.cuda.synchronize()
+                t1 = time.time()
+                trained = t1 - t0 - paused
+                self.settle(48 if self.amp else 12)
+                rows = self.check()
+                v = judge.score(rows.values())
+                self.say(f"step {step}, {trained:.0f} s, {trained / max(1, step) * 1000:.0f} ms/step: " + " ".join(f"{k} {float(t) / max(1, count):.3f}" for k, t in shown.items())
+                         + f" | scale {self.scaler.get_scale():.0f} | score {v:.4f}")
+                for (k, name), r in rows.items():
+                    self.say(f"   lag {k:+3d} {name:11s} {judge.line(r)}")
+                if not math.isfinite(v):
+                    raise SystemExit("the network is broken: its answers are not numbers")
+                if v < best:
+                    best = v
+                    self.quality = min(r["f1"] for r in rows.values())
+                    self.save("best.pt", best, step)
+                self.save("last.pt", best, step)
+                shown, count = {}, 0
+                due = due[1:]
+                paused += time.time() - t1
+                if done >= 1.0 or stop:
+                    break
+                continue
             try:
                 parts = self.step(done)
             except torch.cuda.OutOfMemoryError:
@@ -154,36 +206,28 @@ class Trainer:
                 continue
             self.average(step)
             step += 1
+            count += 1
             for k, v in parts.items():
                 shown[k] = shown.get(k, 0.0) + v.detach()
-            due = (now > next_check) if next_check else step % max(1, a.steps // a.checks) == 0
-            if due:
-                if next_check:
-                    next_check += budget / a.checks
-                rows = self.check()
-                v = evaluate.score(rows.values())
-                n = shown.pop("count", None)
-                self.say(f"step {step}, {time.time() - t0:.0f} s, {(time.time() - t0) / step * 1000:.0f} ms/step: " + " ".join(f"{k} {float(t) / self.since(step):.3f}" for k, t in shown.items()) + f" | score {v:.4f}")
-                for (lag, name), r in rows.items():
-                    self.say(f"   lag {lag:+3d} {name:11s} {evaluate.line(r)}")
-                shown = {}
-                self.last = step
-                if v < best:
-                    best = v
-                    self.save("best.pt", best, step)
-        if step and not (self.dir / "best.pt").exists():
-            self.save("best.pt", best, step)
-        self.save("last.pt", best, step)
+            if time.time() - told > 30:      # the only time the computer waits for the card
+                told = time.time()
+                self.say(f"   {100 * done:3.0f} %, step {step}, {1000 * (told - t0 - paused) / step:.0f} ms/step, presence {float(shown['presence']) / count:.3f}")
         top = f", {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB on the card" if self.amp else ""
-        self.say(f"finished: {step} steps in {time.time() - t0:.0f} s, {step * a.batch * a.frames / 3.6e6:.0f} h of scenes, best score {best:.4f}{top}")
-
-    last = 0
-
-    def since(self, step):
-        return max(1, step - self.last)
+        self.say(f"finished: {step} steps, {time.time() - t0:.0f} s in all, {step * a.batch * a.frames / 3.6e6:.0f} h of scenes, best score {best:.4f}{top}")
 
     def save(self, name, best, step):
-        torch.save({"net": self.mean.state_dict(), "config": self.net.config, "best": best, "step": step, "arguments": vars(self.a)}, self.dir / name)
+        t = self.dir / (name + ".tmp")
+        torch.save({"net": self.mean.state_dict(), "config": self.net.config, "best": best, "step": step, "quality": self.quality, "arguments": vars(self.a)}, t)
+        t.replace(self.dir / name)
+
+
+def joined(a, b):
+    """Windows a, then windows b, which may lack what only recordings have."""
+    return {k: torch.cat([t, b[k] if k in b else torch.zeros((b["L"].shape[0], *t.shape[1:]), dtype=t.dtype, device=t.device)]) for k, t in a.items()}
+
+
+def build(a):
+    return nets.studio(a.width or 80, a.slow, a.maps) if a.net == "studio" else nets.live(a.width or 40, a.slow, a.maps)
 
 
 def load(name, device="cpu"):
@@ -212,35 +256,33 @@ def label(name, device, limit=None, block=600_000):
 
 
 def load_teacher(store, name):
-    """Soft labels for every voice; for the recordings without labels also the hard ones: where p > 1/2 a sibilant sounds,
-    and nothing is said about the instants the studio network is not sure of."""
+    """What the studio network heard in every voice, millisecond by millisecond. In the recordings without labels it is the
+    label: a sibilant where p > 1/2 for 15 ms at least, and its probability, doubts included, as the presence to be learnt."""
     t = torch.load(RUNS / name / "labels.pt", weights_only=True)
     full = torch.zeros(store.frames, 3, dtype=torch.uint8, device=store.device)
     at = 0
     for i, pool in enumerate(store.names):
-        m = store.pool == i
-        n = int(store.length[m].sum())
+        n = int(store.length[store.pool == i].sum())
         if pool in t:
             v = t[pool][:n].to(store.device)
             full[at: at + n] = v
             if pool in PLAIN:
-                p = v[:, 0].float() / 255
-                on = p > 0.5
-                edge = torch.diff(torch.cat([on.new_zeros(1), on]).int())
+                on = v[:, 0] > 127
                 idx = torch.arange(n, device=store.device)
-                start = torch.cummax(torch.where(edge == 1, idx, torch.full_like(idx, -1)), 0).values
-                back = torch.diff(torch.cat([on, on.new_zeros(1)]).int()).flip(0)
-                stop = (n - 1) - torch.cummax(torch.where(back == -1, idx, torch.full_like(idx, -1)), 0).values.flip(0)
+                none = torch.full_like(idx, -1)
+                off = on.new_zeros(1)
+                begins, ends = on & ~torch.cat([off, on[:-1]]), on & ~torch.cat([on[1:], off])
+                start = torch.cummax(torch.where(begins, idx, none), 0).values
+                stop = (n - 1) - torch.cummax(torch.where(ends.flip(0), idx, none), 0).values.flip(0)
                 since, left = idx - start, stop - idx
-                short = (since + left + 1) < 15           # not a sibilant, and not trusted either
-                on = on & ~short
-                store.since[at: at + n] = torch.where(on, since, torch.full_like(since, -1)).to(store.since.dtype)
-                store.left[at: at + n] = torch.where(on, left, torch.full_like(left, -1)).to(store.left.dtype)
-                cls = torch.where(on, torch.zeros_like(idx), torch.full_like(idx, 6))
-                unsure = ((p > 0.15) & (p < 0.85)) | (short & (p > 0.5))
-                store.cls[at: at + n] = torch.where(unsure, torch.full_like(cls, -1), cls).to(store.cls.dtype)
+                long = on & (since + left + 1 >= 15)
+                store.since[at: at + n] = torch.where(long, since, none).to(store.since.dtype)
+                store.left[at: at + n] = torch.where(long, left, none).to(store.left.dtype)
+                kind = torch.where(long, torch.zeros_like(idx), torch.full_like(idx, OTHER))
+                store.cls[at: at + n] = torch.where(on & ~long, torch.full_like(idx, IGNORE), kind).to(store.cls.dtype)
         at += n
     store.teacher = full
+    store.pseudo = torch.tensor([m in PLAIN for m in store.names], device=store.device)[store.pool]
 
 
 def parser():
@@ -253,14 +295,16 @@ def parser():
     p.add_argument("--memory", type=float, default=0.74, help="share of the card's memory it may use")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--width", type=int, default=0)
-    p.add_argument("--lags", type=int, default=3, help="lags trained in a step, besides the 3 ms of the default")
     p.add_argument("--lr", type=float, default=0.08)
     p.add_argument("--adam", type=float, default=3e-3)
     p.add_argument("--device", default="cuda")
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--checks", type=int, default=12)
+    p.add_argument("--checks", type=int, default=4, help="how often the judge is asked, the end included")
+    p.add_argument("--slow", type=int, default=0, help="width of the slow stack (0: none)")
+    p.add_argument("--maps", type=int, default=0, help="maps of the band detector in front (0: none)")
     p.add_argument("--limit", type=int, default=None, help="milliseconds of every pool (dry runs)")
-    p.add_argument("--valid-seconds", type=int, default=1500)
+    p.add_argument("--ballast", type=float, default=0.0, help="MB of memory to occupy (preflight)")
+    p.add_argument("--valid-seconds", type=int, default=600)
     p.add_argument("--teacher", default="")
     p.add_argument("--init", default="")
     p.add_argument("--name", default="")

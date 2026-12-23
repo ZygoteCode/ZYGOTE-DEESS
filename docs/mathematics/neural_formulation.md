@@ -89,38 +89,94 @@ $$G^*=g\cdot\sigma\!\left(\frac{\text{logit}\,p+\ln(c_1/c_0)}{q-1}\right)$$
 $\big(\tfrac{G}{g-G}\big)^{q-1}=\tfrac{p\,c_1}{(1-p)\,c_0}$, cioè $\ln\tfrac{G/g}{1-G/g}=\tfrac{1}{q-1}\big(\text{logit}\,p+\ln\tfrac{c_1}{c_0}\big)$. ∎
 
 - **Sensitivity e Confidence Threshold** sommano al logit proprio $\ln(c_1/c_0)$: hanno un significato esatto.
-- **$q=1{,}5$**, cioè un errore doppio pesa 2,8 volte e non 4. Con $q=2$ la quota è $p$ stesso: un dubbio del 10 % toglie già il 10 %
-  della riduzione a una vocale o a una /t/. Provato su voci mai usate per addestrare, a pari lavoro: con $q=1{,}5$ le vocali perdono
-  il 25–40 % in meno, scoppi e fricative il 10–30 % in meno, e i primi 10 ms delle sibilanti guadagnano. Nessuna misura peggiora.
+- **$q=4/3$ e $c_1/c_0=e^{-0{,}8}=0{,}45$.** Un errore doppio pesa 2,5 volte, e spegnere altro costa 2,2 volte più che lasciare un po' di
+  sibilante. Con $q=2$ e costi uguali la quota è $p$ stesso: un dubbio del 10 % toglie già il 10 % della riduzione a una vocale o a una
+  /t/. Prudenza e dubbio (4.3) si scelgono su voci mai usate per addestrare con [`zn/judge.py`](../../Research/Python/zn/judge.py) `--tune`, che applica
+  le regole del motore ai livelli di banda.
+- **Il logit va tarato.** Le scene di addestramento sono piene di inizi e di casi difficili: la rete impara probabilità giuste nell'ordine, non nel
+  valore. Per ogni ritardo una retta adattata su voci ordinarie, $\text{logit}'=\alpha\,\text{logit}+\beta$ (Platt 1999), le trasforma in vere
+  probabilità, e all'esportazione entra nei pesi. Così una sola prudenza vale per ogni ritardo e per ogni rete.
+
+### 4.1 Una stima prudente va allargata
+
+Il livello atteso è la stima migliore in media quadratica, e una stima così è **timida**: meno sa, più resta vicina alla media. Se i
+livelli delle S di una voce hanno varianza $\sigma_v^2$ e la stima ha errore $\sigma_e^2$, le stime hanno varianza solo
+$\sigma_v^2-\sigma_e^2$. Le S forti risultano troppo piano, quelle deboli troppo forte, e il de-esser le uniforma meno di quanto
+dovrebbe. Con $u$ = livello solito delle S di questa voce (media bayesiana, §2) si usa
+
+$$\mu'=u+\min\!\Big(2,\ \frac{1}{1-\sigma_e^2/\sigma_v^2}\Big)\,(\mu-u),\qquad \sigma_e=\frac{\pi}{\sqrt3}\,s,\quad\sigma_v=3{,}9\ \text{dB}$$
+
+Il fattore dipende dall'incertezza dichiarata dalla rete: una rete più sicura viene corretta meno, da sola. Nei primi 12–30 ms, se la
+presenza è netta, il livello non scende sotto $u$: una S appena cominciata vale almeno quanto una S solita di quella voce.
+
+### 4.2 Il riferimento di voce
+
+"Quanto è forte una S" si misura contro le vocali attorno. Su 1136 sibilanti di 10 voci di validazione (`zn/judge.py --voice`) la media in dB se
+ne discosta di 2,8 dB (PTDB) e 3,1 dB (VCTK) rms; la media di **potenza** dell'ultimo secondo di 1,8 e 2,4 dB. Una pausa non dice nulla sulla voce: il
+livello sentito per ultimo resta, con il peso di 30 ms, finché la voce non torna.
+
+### 4.3 Gli attacchi secchi
+
+Una /t/ lunga e soffiata assomiglia a una S per spettro e livello. Ciò che la tradisce è come comincia: silenzio prima (25–6 ms prima, oltre
+18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Sulle voci di addestramento lo fa il 71 % degli scoppi forti e l'8 % degli inizi di
+sibilante. Non è una prova, quindi vale un **dubbio**: il logit perde $D\,a\,e^{-t/30\,\text{ms}}$, con $a\in[0,1]$ la forza dell'attacco, $t$ il
+tempo trascorso e $D$ regolato da Transient Protection (6 al valore di serie). Più il rumore dura, meno il dubbio pesa.
+
+**Verifica prima dell'addestramento vero**, con reti di prova da pochi minuti di processore: 4 voci mai usate per addestrarle, una per
+traccia, 12 frasi ciascuna, audio elaborato dal motore vero, soglia cercata perché le sibilanti perdano 3 dB in ogni caso.
+
+| | primi 10 ms | /t/ | /f th/ | vocali | S forti e deboli |
+|---|---|---|---|---|---|
+| Classic, 5 ms | −0,97 dB | −0,066 dB | −0,075 dB | −0,045 dB | 6,8 dB |
+| Neural, 5 ms | −1,83 | −0,031 | −0,079 | −0,039 | 6,1 |
+| Classic, Zero Latency | −0,55 | −0,058 | −0,073 | −0,042 | 6,8 |
+| Neural, Zero Latency | −1,47 | −0,030 | −0,090 | −0,035 | 6,4 |
+| Classic, 15 ms | −1,49 | −0,070 | −0,075 | −0,053 | 6,9 |
+| Neural, 15 ms | −1,59 | −0,026 | −0,041 | −0,032 | 6,2 |
+| Classic, High Quality | −0,97 | −0,066 | −0,066 | −0,045 | 6,6 |
+| Neural, High Quality | −1,75 | −0,032 | −0,074 | −0,042 | 5,7 |
+| Classic, S Leveler + De-Whistle | −1,41 | −0,098 | −0,050 | −0,075 | 5,1 |
+| Neural, S Leveler + De-Whistle | −2,34 | −0,003 | −0,089 | −0,063 | 4,8 |
+
+Il margine di rumore di queste misure è 0,02 dB sulle consonanti e sulle vocali e 0,1 dB sull'uniformità: fuori margine resta solo /f th/ con
+S Leveler (0,04 dB).
 
 Tutto il resto della catena è quella di sempre: adattività, guardia dell'intelligibilità in forma chiusa (ZIG), limiti.
 
-## 5. La funzione di costo: giusti per ogni soglia
+## 5. La funzione di costo: ogni risposta paga solo i suoi errori
 
-La rete non sa quale soglia sceglierà l'utente. Il costo è l'errore della riduzione in dB, sommato su tutte le soglie:
+La rete non sa quale soglia sceglierà l'utente. Il costo misura l'errore della riduzione in dB su **tutte** le soglie, ed è diviso in parti,
+una per ogni cosa che la rete dice. Con $z\in\{0,1\}$ e $\lambda$ la verità, $E_T(\mu,s)=s\ln(1+e^{(\mu-T)/s})$ e
+$\varphi(x)=12(1-e^{-x/12})$ (oltre una certa riduzione intervengono Range e guardia):
 
-$$\mathcal L_\text{dec}=\sum_\tau\omega_\tau\int w(T)\,\Big|\underbrace{\sigma(2\,\text{logit}\,p_\tau)\,\varphi\big(s_\tau\ln(1+e^{(\mu_\tau-T)/s_\tau})\big)}_{\text{ciò che farebbe il plugin}}
--\underbrace{z_\tau\,\varphi\big(\max(0,\lambda_\tau-T)\big)}_{\text{ciò che avrebbe dovuto fare}}\Big|^{q}dT,\qquad q=1{,}5$$
+$$\mathcal L_p=\sum_\tau\omega_\tau\int\Big[z\,\big|\kappa_p\,\varphi(\bar E_T)-\varphi(\max(0,\lambda-T))\big|^{q}+(1-z)\,e^{0{,}8}\big|\kappa_p\,\varphi(\bar E_T)\big|^{q}\Big]dT,
+\qquad \kappa_p=\sigma\big(3(\text{logit}\,p-0{,}8)\big),\quad q=\tfrac43$$
 
-con $z_\tau\in\{0,1\}$ e $\lambda_\tau$ la verità, $\varphi(x)=12(1-e^{-x/12})$ (oltre una certa riduzione intervengono Range e
-guardia).
+$$\mathcal L_\Lambda=\sum_{\tau:\,z=1}\omega_\tau\int\Big(E_T(\mu,s)-\max(0,\lambda-T)\Big)^2dT$$
 
-**Proposizione 4 (non si può vincere barando).** La funzione $T\mapsto\mathbb E[\max(0,\Lambda-T)]$ determina tutta la distribuzione: la sua derivata seconda in $T$ è la densità di
-$\Lambda$. Una rete che sbaglia il meno possibile per tutte le soglie deve quindi conoscere l'intera distribuzione, non una risposta comoda.
+La barra su $\bar E_T$ dice che lì il livello è preso così com'è: nessun gradiente passa da $\mu$ e $s$.
+
+**Perché separarli.** Se il costo della decisione passa anche dal livello, il livello paga i dubbi sulla presenza. Fuori dalle sibilanti una rete
+incerta lo abbassa per cautela (nella prima prova i primi 3 ms di ogni S erano stimati 3,9 dB troppo piano); dentro, se la quota $\kappa_p$ è 0,7, la
+risposta più economica è un livello da 1,1 a 1,6 dB troppo alto. Il livello è "quanto forte, **se** è una S", e basta.
+
+**Proposizione 4 (non si può vincere barando).** $\mathcal L_\Lambda$ è propria: per ogni $T$ l'errore quadratico atteso è minimo quando
+$E_T(\mu,s)=\mathbb E[\max(0,\Lambda-T)]$, e la funzione $T\mapsto\mathbb E[\max(0,\Lambda-T)]$ determina tutta la distribuzione, perché la sua derivata
+seconda in $T$ è la densità di $\Lambda$. Una rete che sbaglia il meno possibile per tutte le soglie deve quindi conoscere l'intera distribuzione, non una
+risposta comoda. Il quadrato è necessario: con $q=4/3$ la scala più economica sarebbe metà di quella vera (verificato con integrazione numerica).
 
 È la stessa identità con cui dai prezzi delle opzioni si ricava la densità di un titolo (Breeden e Litzenberger 1978): qui la
 "scadenza" è la fine della S e lo "strike" è la soglia.
 
 **Il peso dell'udibile.** $\omega_\tau$ cresce con il livello della banda alta in quell'istante (10 dB = un fattore 2), è 2,5 volte
-più grande nei primi 14 ms di ogni sibilante e 1,5 volte sugli scoppi e sulle fricative morbide: un errore dove non c'è nulla da
-sentire non insegna nulla.
+più grande nei primi 14 ms di ogni sibilante, 3 volte sugli scoppi e 2 sulle fricative morbide: un errore dove non c'è nulla da
+sentire non insegna nulla. Nei 4 ms prima di un inizio non si giudica niente: il rumore sta già salendo, e un guadagno che si muove lì non si sente.
 
-Termini ausiliari, piccoli: entropia incrociata su $p$, verosimiglianza logistica di $\lambda$ (tiene $s$ calibrato), spettro,
-classe del suono, quota per banda.
+Termini ausiliari: entropia incrociata su $p$, verosimiglianza logistica di $\lambda$ (tiene $s$ calibrato), spettro, classe del suono, quota per banda.
 
 ## 6. Una rete per ogni latenza
 
-La pila di convoluzioni dilatate è causale e ha una memoria di 510 ms. L'istante $\tau=m-k$ di cui parla dipende solo
+La pila di convoluzioni dilatate è causale e ha una memoria di circa mezzo secondo. L'istante $\tau=m-k$ di cui parla dipende solo
 dall'ultimo strato, che ha un insieme di pesi per ogni ritardo $k$ da −2 a 28 ms. Con lookahead $L$, rampa $A$ e passo di 1 ms,
 il motore sceglie il più grande $k$ per cui
 
@@ -133,8 +189,18 @@ Il passo della rete:
 
 $$(a,b)=W_0h[t-2d]+W_1h[t-d]+W_2h[t]+c,\qquad h'[t]=h[t]+a\cdot\tfrac12\Big(1+\frac{b}{1+|b|}\Big)$$
 
-La porta è razionale: nessun esponenziale, stessi bit su ogni processore. Per ogni millisecondo la rete dal vivo fa circa 85 000
-moltiplicazioni (85 milioni al secondo per canale), con istruzioni SSE2.
+La porta è razionale: nessun esponenziale, stessi bit su ogni processore.
+
+**Un rivelatore per tutte le bande.** Davanti alla rete, un piccolo filtro guarda cinque bande vicine per tre millisecondi, con gli stessi pesi per ognuna
+delle 22 bande: ciò che impara sul rumore di una voce a 6 kHz vale per un'altra a 8 kHz.
+
+**Due velocità.** Una memoria lunga non ha bisogno del dettaglio del millisecondo. Dopo tre strati veloci (memoria 14 ms) una pila lenta fa un passo ogni
+4 ms, quindi costa un quarto per strato e può essere più larga; per ogni canale e per ognuno dei 4 millisecondi che seguono risponde con una scala e una
+somma, e il contesto dice al dettaglio come va letto:
+
+$$h[t]\leftarrow h[t]\Big(1+\frac{s[t]}{1+|s[t]|}\Big)+a[t]$$
+
+Seguono altri tre strati veloci. La rete dal vivo fa circa 123 000 moltiplicazioni per millisecondo e per canale, con istruzioni SSE2.
 
 **Rete Studio.** Stessa struttura, più larga, con finestre centrate: sente 158 ms prima e 158 ms dopo l'istante di cui parla. Serve a
 Listen Ahead e fa da insegnante alla rete dal vivo.
@@ -143,33 +209,45 @@ Listen Ahead e fa da insegnante alla rete dal vivo.
 
 | Scelta | Effetto |
 |---|---|
-| Il suono entra una volta sola nel front-end del plugin (il C++ stesso) e resta come 22 livelli da un byte per millisecondo | un'ora di voce = 109 MB; tutto il materiale (circa 15 ore) in 1,6 GB, dentro la scheda video; nessuna lettura, decodifica o trasformata durante l'addestramento |
+| Il suono entra una volta sola nel front-end del plugin (il C++ stesso) e resta come 22 livelli da un byte per millisecondo | un'ora di voce = 109 MB; tutto il materiale (18 ore) in 2 GB, dentro la scheda video; nessuna lettura, decodifica o trasformata durante l'addestramento |
 | Un livello in dB è il logaritmo di una potenza: equalizzare = sommare una curva, comprimere = sommare un numero, mescolare = sommare potenze, riverberare = convolvere con esponenziali | ogni scena è nuova e costa pochi millisecondi di scheda video |
 | Nessuna ricorrenza: solo convoluzioni | un'intera scena in parallelo; le ricorrenze del riverbero si calcolano in $\log_2T$ raddoppi |
-| Muon (Jordan 2024) sulle matrici interne, AdamW sul resto, media dei pesi, coseno sul **tempo** e non sui passi | poche migliaia di passi; la durata è quella scelta, al secondo |
+| Tutti i 13 ritardi imparano a ogni passo, ognuno letto ogni pochi millisecondi (istanti vicini insegnano quasi lo stesso) | il prezzo di tre ritardi |
+| Muon (Jordan 2024) sulle matrici interne, a gruppi di uguale forma; AdamW sul resto; tasso dritto a zero sul **tempo** e non sui passi; il processore non aspetta mai la scheda | la durata è quella scelta, al secondo |
 | Le finestre si scelgono attorno a sibilanti, scoppi e fricative | quasi ogni millisecondo visto insegna qualcosa |
-| La rete Studio, che sente il futuro, etichetta le voci senza trascrizione e le canzoni | molte più voci, etichette più precise di quelle dell'allineatore |
+| La rete Studio, che sente il futuro, dice che cosa ha sentito nelle voci senza trascrizione, dubbi compresi | un migliaio di voci in 17 lingue |
 
-I termini d'incrocio tra due suoni mescolati si annullano in media dentro una banda e un millisecondo; il rumore di fondo ha le
-fluttuazioni di un rumore in bande così strette. Il giudizio finale è sempre sull'audio, con il plugin vero.
+**Contro le sorprese.** Un solo giudice ([`zn/judge.py`](../../Research/Python/zn/judge.py)) applica le regole del motore e sceglie i pesi durante l'addestramento; l'ultimo giudizio
+cade sempre sull'ultimo passo. Prima di ogni giudizio le statistiche delle normalizzazioni si rimisurano per i pesi mediati. Un gradiente corrotto salta un
+passo e non rovina nulla. L'addestramento non parte se la scheda è occupata. La rete Studio insegna solo se è abbastanza brava sulle voci di validazione.
+
+I termini d'incrocio tra due suoni mescolati si annullano in media dentro una banda e un millisecondo; il rumore di fondo e la coda della stanza
+fluttuano come un rumore in bande così strette. Il giudizio finale è sempre sull'audio, con il plugin vero.
 
 ## 8. Materiale
 
 | Insieme | Uso | Licenza |
 |---|---|---|
 | PTDB-TUG, 10 voci di addestramento, foni allineati | etichette | ODbL 1.0 |
-| VCTK, 95 voci, frasi 1–24 allineate; le altre senza etichette | etichette e rete Studio | CC BY 4.0 |
+| VCTK, 96 voci, frasi 1–24 allineate (1300 frasi); le altre senza etichette | etichette e rete Studio | CC BY 4.0 |
+| LibriVox, 731 lettori in 17 lingue, italiano compreso, 12 s ciascuno | rete Studio | pubblico dominio |
 | TSP, 24 voci | rete Studio | tipo BSD |
 | VocalSet, 14 cantanti: vocali, e brani **con parole** in italiano, latino e inglese | negativi; rete Studio | CC BY 4.0 |
-| DNS Challenge 5, parte Freesound | rumori | CC0 |
+| DNS Challenge 5, parte Freesound; FSD50K, solo clip CC0: piatti, sonagli, chiavi, cerniere, carta, pioggia | rumori | CC0 |
 
 Mai usati per addestrare o scegliere: PTDB F03 M03 F06 M06 F09 M09, VCTK p226 p229 p237 p248 p251 p294 p311 p335, i cantanti
-female7–9 e male9–11, vocadito, i cori, MUSDB18. Le reti si scelgono su F05 M05 F08 M08 e su 6 altre voci VCTK.
+female7–9 e male9–11, vocadito, i cori, MUSDB18. Le reti si scelgono su F05 M05 F08 M08 e su 6 altre voci VCTK (che leggono le stesse 24 frasi delle voci VCTK
+di addestramento; le frasi PTDB sono diverse).
+
+**Etichette.** L'allineatore lavora a passi di 5 ms e mette un inizio su quattro a più di 5 ms da dove il rumore comincia. Ogni limite viene rimesso dove
+la banda da 3 kHz in su passa a metà strada, in dB, tra il corpo della sibilante e ciò che la circonda, seguendola dal corpo verso l'esterno
+([`sharpen_labels.py`](../../Research/Python/sharpen_labels.py)); vicino a un altro rumore (uno scoppio, una /f/) si sposta al massimo di 8 ms.
 
 ## 9. Limiti
 
 - Prove d'ascolto non fatte: qui si parla di misure.
-- Le etichette vengono da un allineamento automatico: 95 % dei limiti entro 10 ms. Un attacco non si può conoscere meglio di così.
+- Le etichette vengono da un allineamento automatico, rimesso sul suono. Dopo una vocale nove inizi su dieci cadono entro 10 ms da quello acustico; dentro un
+  gruppo come /ts/ o /ks/ l'inizio della S non è un istante preciso.
 - Con 5 ms di latenza il livello finale di una S che comincia è una previsione: l'errore residuo è fisico, non della rete.
 - Non ho trovato in letteratura un de-esser che usi il valore atteso della curva di compressione sotto una distribuzione prevista
   dalla rete. È l'esito di una ricerca limitata, non una prova di novità.

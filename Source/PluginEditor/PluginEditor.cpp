@@ -102,7 +102,7 @@ ZygoteDeessEditor::ZygoteDeessEditor (ZygoteDeessProcessor& p)
       processor (p),
       presetBar (p.getPresetManager(), p.getState()),
       mode (p.getState(), params::id::mode, "Mode", "De-essing strategy: each mode changes the engine logic (processing topology, guard, timing), not only the defaults."),
-      engine (p.getState(), params::id::engine, "Engine", "Who finds the sibilants. Neural: a small network trained on real voices, which also expects how loud each S will be and treats it evenly from its first millisecond, at the same latency. Classic: the engine of version 0.5, unchanged; sessions and presets made with it open with it."),
+      engine (p.getState(), params::id::engine, "Engine", "Who finds the sibilants. Neural: a small network trained on real voices, which also expects how loud each S will be and treats it evenly from its first millisecond, at the same latency. Studio: a larger network that hears every S to its end before it is treated: the cleanest result, for mixing and mastering, with about 170 ms of latency that the host compensates (in Zero and Low Latency it works as Neural). Classic: the engine of version 0.5, unchanged; sessions and presets made with it open with it."),
       performance (p.getState(), params::id::performance, "Performance", "Zero Latency (0 samples, no lookahead), Low Latency (up to 5 ms), Balanced (up to 15 ms), High Quality (STFT 512) and Ultra (STFT 1024)."),
       lookahead (p.getState(), params::id::lookahead, "Lookahead", "Analysis ahead of the audio (reported to the host as latency). Auto keeps 10 ms and adapts the ramp to the voice."),
       profile (p.getState(), params::id::profile, "Profile", "Sibilance profile priors; Custom uses the profile learned with LEARN PROFILE."),

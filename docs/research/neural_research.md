@@ -47,6 +47,17 @@ una rete.
 - Memorie lineari fisse (HiPPO, [arXiv 2008.07669](https://arxiv.org/pdf/2008.07669)): considerate per evitare la ricorrenza; scartate a favore delle
   convoluzioni dilatate, che si addestrano in parallelo e imparano la propria memoria.
 
+- **Due velocità.** Una parte lenta che ascolta il contesto e regola una parte veloce costa molto meno a pari memoria: una rete lenta che
+  modula una veloce a bassissima latenza ([arXiv 2411.02019](https://arxiv.org/abs/2411.02019)), metà dei passi con un operatore adattivo
+  ([arXiv 2606.12328](https://arxiv.org/abs/2606.12328)). Preso: dalla memoria di 14 ms in su la rete va a un passo ogni 4 ms e regola quella veloce con
+  una scala e una somma per canale e per millisecondo.
+- **Pesi condivisi tra bande.** Le reti piccole per parole chiave che trattano la frequenza come un'immagine riconoscono lo stesso disegno a
+  frequenze diverse ([arXiv 2106.04140](https://arxiv.org/abs/2106.04140)). Preso: un piccolo rivelatore davanti alla rete, uguale per tutte le 22 bande.
+- **Inizi etichettati male.** Per note, cambi di voce e battute i lavori migliori tollerano o spostano le etichette vicine all'inizio
+  ([arXiv 2010.01815](https://arxiv.org/abs/2010.01815), [arXiv 2205.07086](https://arxiv.org/abs/2205.07086), [arXiv 2407.21658](https://arxiv.org/abs/2407.21658)). Qui
+  si è preferito togliere l'errore alla fonte: [`sharpen_labels.py`](../../Research/Python/sharpen_labels.py) rimette ogni inizio e ogni fine dove il rumore
+  comincia e finisce davvero; e nei 4 ms prima di un inizio non si giudica nulla.
+
 ## 4. Previsioni come distribuzioni
 
 - Il punteggio CRPS è l'integrale su tutte le soglie dell'errore quadratico della probabilità di superarle; nella versione pesata per
@@ -54,6 +65,8 @@ una rete.
   2021). Preso: l'idea di essere giusti per ogni soglia; qui l'errore è sulla riduzione in dB, non sulla probabilità.
 - La derivata seconda del prezzo di un'opzione rispetto allo strike è la densità del prezzo futuro (Breeden e Litzenberger 1978, *J. Business* 51;
   esposizione in [arXiv 1305.5963](https://arxiv.org/pdf/1305.5963)). Preso: la proposizione 4.
+- **Tarare la probabilità**: una rete addestrata su scene costruite apposta dà probabilità giuste nell'ordine ma non nel valore. Una retta sul
+  logit, adattata su voci ordinarie (Platt 1999), le corregge. Preso: una retta per ogni ritardo, scritta nei pesi all'esportazione.
 - La forma chiusa $s\ln(1+e^{(\mu-T)/s})$ non compariva nelle fonti trovate: è dimostrata nel documento e controllata con un integrale numerico
   nei test.
 
@@ -64,6 +77,11 @@ una rete.
 - **Muon** ([Jordan 2024](https://kellerjordan.github.io/posts/muon/)): il passo di ogni matrice interna è reso quasi ortogonale; record di CIFAR-10 da 3,3 a 2,6 s, NanoGPT
   1,35 volte più veloce. Preso: per le matrici interne, AdamW per il resto, come indica l'autore. Controllato: coseno 0,985 con la
   matrice ortogonale esatta.
+- **Tasso di apprendimento dritto a zero**: con un tempo fissato conviene farlo scendere in linea retta fino a zero
+  ([arXiv 1905.04753](https://arxiv.org/abs/1905.04753); per modelli grandi [arXiv 2502.15938](https://arxiv.org/abs/2502.15938)). Preso al posto del coseno.
+- **Media dei pesi**: la lunghezza della media conta e i pesi con lunghezza fissata si addestrano meglio
+  ([arXiv 2312.02696](https://arxiv.org/abs/2312.02696)). Preso: media sull'ultimo decimo, righe di norma fissa; in più le statistiche delle
+  normalizzazioni si rimisurano per i pesi mediati prima di ogni giudizio.
 - **Distillazione con informazione privilegiata** (Lopez-Paz et al. 2016, [arXiv 1511.03643](https://arxiv.org/abs/1511.03643)): un insegnante che vede più dello
   studente gli passa ciò che sa. Preso: la rete Studio sente il futuro e insegna a quella dal vivo.
 

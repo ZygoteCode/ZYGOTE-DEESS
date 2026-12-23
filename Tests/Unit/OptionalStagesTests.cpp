@@ -445,6 +445,7 @@ TEST_CASE ("Twin channels: one analysis for two equal inputs, the same output to
 {
     const int which = GENERATE (0, 1, 2, 3, 4, 5, 6, 7);
     ZydaParameters p = base (which == 3 ? 3 : which == 4 ? 0 : 2);
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     if (which == 1 || which == 6)
         p.leveler = p.whistle = true;
     if (which == 2 || which == 7)
@@ -532,6 +533,7 @@ TEST_CASE ("prepare() and restart() leave nothing of what came before: a used en
     };
     ZydaParameters target, before;
     c.set (target);
+    target.engine = (DetectorEngine) GENERATE (0, 1, 2);
 
     ZydaProcessor fresh;
     fresh.setParameters (target);
@@ -570,6 +572,7 @@ TEST_CASE ("Optional stages: real-time safe, independent of the block size, robu
     const int performance = GENERATE (0, 2, 3, 4);
     const auto ahead = GENERATE (LevelerLookahead::Off, LevelerLookahead::Ms300);
     auto p = base (performance);
+    p.engine = (DetectorEngine) GENERATE (0, 1, 2);
     p.mode = DeessMode::IntelligentHybrid;
     p.leveler = p.whistle = true;
     p.levelerLookahead = ahead;

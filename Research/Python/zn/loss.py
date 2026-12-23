@@ -3,23 +3,38 @@
 The network does not say how much to reduce. It says how likely it is that a sibilant sounds (p) and how loud that sibilant
 is as a whole, as a logistic distribution (mu, s). For a threshold T the plug-in then takes
 
-    R(T) = share(p) s ln(1 + exp((mu - T) / s)),    share(p) = 1 / (1 + ((1 - p) / p)^(1 / (Q - 1)))
+    R(T) = share(p) s ln(1 + exp((mu - T) / s)),    share(p) = sigmoid((logit p + CAUTION) / (Q - 1))
 
 the expected excess of an uncertain level over T times the best share for a doubtful sibilant when an error of e dB costs
-|e|^Q (SibilanceEstimate::presence). With the truth in hand it would have been  R*(T) = max(0, level - T)  inside a sibilant
-and 0 outside. The loss is |R - R*|^Q summed over thresholds: a network that is right for every threshold knows the whole
-distribution (the second derivative of the excess in T is its density), so the score cannot be won by guessing one setting."""
+|e|^Q, and exp(-CAUTION) times as much where no sibilant sounds (SibilanceEstimate::presence). With the truth in hand it would
+have been  R*(T) = max(0, level - T)  inside a sibilant and 0 outside.
+
+Each answer is judged by the errors only it can make:
+
+    decision   |R - R*|^Q over the thresholds teaches p. The level is taken as it is: if it could pay for a doubtful presence,
+               it would come out too soft outside the sibilants and 1.1 to 1.6 dB too loud inside them
+    excess     (s ln(1 + exp((mu - T) / s)) - max(0, level - T))^2 over the thresholds teaches the level. The square makes it
+               proper: the answer with the smallest expected loss is the true expected excess, for every threshold, and the
+               second derivative of that in T is the density of the level. With Q in place of 2 the cheapest scale would be
+               half the true one
+    level      the likelihood of the level
+
+so that a network cannot win the score by guessing one setting."""
 from __future__ import annotations
+
+import math
 
 import torch
 import torch.nn.functional as F
 
 from . import nets
-from .data import BREATH, NONSIB, PLOSIVE, SILENCE, VOWEL, shifted
+from .data import NONSIB, PLOSIVE, SILENCE
 
-THRESHOLDS = torch.arange(-28.0, 5.0, 2.0)
-Q = 1.5
+LOW, SPAN, POINTS = -28.0, 32.0, 6   # thresholds from -28 to 4 dB re the voice
+Q, CAUTION = 4.0 / 3.0, -0.8  # SibilanceEstimate::kCostExponent, kCaution
 TOP = 12.0  # dB: reductions flatten towards this value (Range, and the guard that keeps a sibilant natural)
+WEIGHTS = {"decision": 1.5, "presence": 2.0, "excess": 0.03, "level": 0.25, "spectrum": 0.5, "kind": 0.15, "share": 0.4}
+EARLY = 4    # ms before a start in which nothing is judged: the noise is already rising, and a gain that moves there is not heard
 
 
 def flat(x):
@@ -34,61 +49,66 @@ def audibility(target):
     k = target["cls"]
     w = torch.where(~on & (k == PLOSIVE), 3.0 * w, w)
     w = torch.where(~on & (k == NONSIB), 2.0 * w, w)
-    # The last 12 ms before a sibilant belong to the sound before it.
+    # The last milliseconds before a sibilant belong to the sound before it, but for the very last.
     starts = (on & (since == 0)).float()
-    soon = F.max_pool1d(F.pad(starts, (0, 12))[:, None], 13, 1)[:, 0] > 0
-    return torch.where(soon & ~on, 1.6 * w, w)
+    soon = lambda n: (F.max_pool1d(F.pad(starts, (0, n))[:, None], n + 1, 1)[:, 0] > 0) & ~on
+    return torch.where(soon(12), 1.6 * w, w) * ~soon(EARLY)
 
 
-def decision(logit, mu, s, on, level, weight, thresholds):
-    """Mean cost of the error of the reduction (dB) over the thresholds."""
-    t = thresholds.to(mu.device)
-    want = flat(torch.relu(level[..., None] - t)) * on[..., None]
-    have = torch.sigmoid(logit / (Q - 1.0))[..., None] * flat(nets.expected_excess(mu[..., None], s[..., None], t))
-    return (((have - want) ** 2 + 1e-4) ** (0.5 * Q)).mean(-1) * weight
+def decision(logit, mu, s, presence, level):
+    """Expected cost of the error of the reduction (dB) over the thresholds, and the squared error of the expected excess of a
+    sibilant. The thresholds are a grid of six, shifted at random for every instant, which is unbiased and costs a third of a
+    fine grid. presence: probability that a sibilant sounds; when the label itself is in doubt, the cheapest answer of the
+    network is the logit of that doubt."""
+    off = SPAN / POINTS * torch.rand_like(level)
+    t = LOW + SPAN / POINTS * torch.arange(POINTS, device=level.device)
+    true = torch.relu((level - off)[..., None] - t)
+    excess = nets.expected_excess((mu - off)[..., None], s[..., None], t)
+    want, given = flat(true), flat(excess.detach())
+    have = torch.sigmoid((logit + CAUTION) / (Q - 1.0))[..., None] * given
+    c = lambda e: ((e * e + 1e-4) ** (0.5 * Q)).mean(-1)
+    return presence * c(have - want) + (1.0 - presence) * math.exp(-CAUTION) * c(have), (excess - true).square().mean(-1)
 
 
-def losses(out, target, lags):
-    """out: batch x time x lags x OUTPUTS; the output of lag k at the newest instant m speaks about m - k. target["soft"], if
-    there: presence as a probability, the label averaged with what the studio network heard."""
-    names = ("decision", "presence", "level", "spectrum", "kind", "share")
-    total = {n: out.new_zeros(()) for n in names}
+def losses(answers, target):
+    """answers: for every lag trained in this step (k, first, every, out): out, batch x n x OUTPUTS, was read at the newest
+    instants m = first, first + every, ... and speaks about m - k. Neighbouring milliseconds teach nearly the same, so reading
+    every few of them lets all the lags learn in every step for the price of three. target["soft"], if there: presence as a
+    probability (label and studio network), instead of the label alone."""
+    total = {n: 0.0 for n in WEIGHTS}
     w_all = audibility(target)
-    for j, k in enumerate(lags):
-        o = out[:, :, j]
-        g = lambda n: shifted(target[n], k)[0]
-        inside = shifted(target["on"], k)[1]
-        judged = g("judged") & inside
-        w = shifted(w_all, k)[0] * judged
+    T = w_all.shape[1]
+    for k, first, every, o in answers:
+        logit, a, b, spec_o, kind_o, share_o = o.split([1, 1, 1, nets.HIGH, 5, nets.HIGH], -1)
+        logit, mu, s = logit[..., 0], 10.0 * a[..., 0] - 10.0, 0.35 + 3.0 * F.softplus(b[..., 0])
+        about = torch.arange(first, T, every, device=o.device) - k
+        exists = (about >= 0) & (about < T)
+        about = about.clamp(0, T - 1)
+        g = lambda n: target[n][:, about]
+        judged = g("judged") & exists
+        w = w_all[:, about] * judged
         norm = w.sum().clamp(min=1.0)
-        on = g("on")
-        logit = o[..., 0]
-        mu, s = nets.level(o)
-        level = g("level")
-        # The level of a sibilant cut by the window is not known: only its presence is judged.
-        sure = (~on | g("complete"))
-        total["decision"] = total["decision"] + (decision(logit, mu, s, on.float(), level, w * sure, THRESHOLDS)).sum() / norm
+        on, level = g("on"), g("level")
         presence = g("soft") if "soft" in target else on.float()
-        total["presence"] = total["presence"] + (F.binary_cross_entropy_with_logits(logit, presence, reduction="none") * w).sum() / norm
+        # The level of a sibilant cut by the window is not known: only its presence is judged.
+        sure = ~on | g("complete")
         ws = w * (on & g("complete"))
         ns = ws.sum().clamp(min=1.0)
+        cost, excess = decision(logit, mu, s, presence, level)
+        total["decision"] = total["decision"] + (cost * w * sure).sum() / norm
+        total["excess"] = total["excess"] + (excess * ws).sum() / ns
+        total["presence"] = total["presence"] + (F.binary_cross_entropy_with_logits(logit, presence, reduction="none") * w).sum() / norm
         z = (level - mu) / s
         total["level"] = total["level"] + ((torch.log(s) + F.softplus(z) + F.softplus(-z)) * ws).sum() / ns
         spec = g("spectrum")
         near = torch.exp(-0.08 * (spec.amax(-1, keepdim=True) - spec))    # bands far below the strongest do not matter
-        e = F.huber_loss(nets.spectrum(o) / 10, spec.clamp(min=-70) / 10, reduction="none", delta=0.6)
+        e = F.huber_loss((20.0 * spec_o - 25.0) / 10, spec.clamp(min=-70) / 10, reduction="none", delta=0.6)
         total["spectrum"] = total["spectrum"] + ((e * near).sum(-1) / near.sum(-1) * ws).sum() / ns
         cls = g("cls")
-        other = judged & ~on & (cls >= NONSIB) & (cls <= SILENCE)
-        wk = w.clamp(min=0.1) * other
-        total["kind"] = total["kind"] + (F.cross_entropy(o[..., nets.KIND].flatten(0, 1), (cls - 1).clamp(0, 4).flatten(), reduction="none")
-                                         * wk.flatten()).sum() / wk.sum().clamp(min=1.0)
-        share = g("share")
-        total["share"] = total["share"] + (F.binary_cross_entropy_with_logits(o[..., nets.SHARE], share, reduction="none").mean(-1) * w).sum() / norm
-    return {n: v / len(lags) for n, v in total.items()}
-
-
-WEIGHTS = {"decision": 1.5, "presence": 1.5, "level": 0.25, "spectrum": 0.5, "kind": 0.15, "share": 0.4}
+        wk = w.clamp(min=0.1) * (judged & ~on & (cls >= NONSIB) & (cls <= SILENCE))
+        total["kind"] = total["kind"] + (F.cross_entropy(kind_o.flatten(0, 1), (cls - 1).clamp(0, 4).flatten(), reduction="none") * wk.flatten()).sum() / wk.sum().clamp(min=1.0)
+        total["share"] = total["share"] + (F.binary_cross_entropy_with_logits(share_o, g("share"), reduction="none").mean(-1) * w).sum() / norm
+    return {n: v / len(answers) for n, v in total.items()}
 
 
 def combine(parts):
