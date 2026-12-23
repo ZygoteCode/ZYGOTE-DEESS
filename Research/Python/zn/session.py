@@ -39,7 +39,7 @@ def rehearsal(a, common):
     t0 = time.time()
     studio = one(["studio", "--name", "rehearsal_studio", *common, *a.studio.split(), *few])
     t1 = time.time()
-    train.label("rehearsal_studio", a.device, options.limit)
+    train.label("rehearsal_studio", a.device, options.limit, options.valid_seconds)
     labels = time.time() - t1
     live = one(["live", "--name", "rehearsal_live", "--teacher", "rehearsal_studio", *common, *a.live.split(), *few])
     for name in ("rehearsal_studio", "rehearsal_live"):

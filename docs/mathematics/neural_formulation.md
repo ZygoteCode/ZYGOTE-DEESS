@@ -236,14 +236,33 @@ Listen Ahead e fa da insegnante alla rete dal vivo.
 | Il suono entra una volta sola nel front-end del plugin (il C++ stesso) e resta come 22 livelli da un byte per millisecondo | un'ora di voce = 109 MB; tutto il materiale (18 ore) in 2 GB, dentro la scheda video; nessuna lettura, decodifica o trasformata durante l'addestramento |
 | Un livello in dB è il logaritmo di una potenza: equalizzare = sommare una curva, comprimere = sommare un numero, mescolare = sommare potenze, riverberare = convolvere con esponenziali | ogni scena è nuova e costa pochi millisecondi di scheda video |
 | Nessuna ricorrenza: solo convoluzioni | un'intera scena in parallelo; le ricorrenze del riverbero si calcolano in $\log_2T$ raddoppi |
+| Ogni convoluzione è un prodotto di matrici: i tre istanti della finestra affiancati, per i pesi | le unità tensoriali della scheda, che una convoluzione stretta a una dimensione non usa |
+| Porta e finestra sono operazioni uniche, con la derivata scritta a mano | in una rete stretta il tempo va in letture e scritture di memoria, non in moltiplicazioni: metà dei passaggi |
+| Le scene si preparano mentre la scheda calcola le precedenti | stesse scene, stesso ordine, pesi finali uguali bit per bit; la scheda lavora per l'84 % del tempo (rete Studio) e il 94 % (dal vivo) |
 | Tutti i 13 ritardi imparano a ogni passo, ognuno letto ogni pochi millisecondi (istanti vicini insegnano quasi lo stesso) | il prezzo di tre ritardi |
 | Muon (Jordan 2024) sulle matrici interne, a gruppi di uguale forma; AdamW sul resto; tasso dritto a zero sul **tempo** e non sui passi; il processore non aspetta mai la scheda | la durata è quella scelta, al secondo |
 | Le finestre si scelgono attorno a sibilanti, scoppi e fricative | quasi ogni millisecondo visto insegna qualcosa |
 | La rete Studio, che sente il futuro, dice che cosa ha sentito nelle voci senza trascrizione, dubbi compresi | un migliaio di voci in 17 lingue |
 
+**Misurato sulla RTX 2060** (24 dicembre 2026, 60 passi per rete a grandezza vera): 76 ms a passo la rete Studio, 114 ms quella dal vivo (prima delle tre righe sul calcolo
+erano 172 e 229). In 21 minuti fanno circa 7000 e 6400 passi, 120 e 260 ore di scene. Attorno, 56 secondi: caricamento 6, ascolto delle voci senza etichette 10, otto
+giudizi 40. In tutto 21,9 minuti, più i 41 secondi della prova generale che li precede. Al massimo 4,0 GB di memoria della scheda.
+
 **Contro le sorprese.** Un solo giudice ([`zn/judge.py`](../../Research/Python/zn/judge.py)) applica le regole del motore e sceglie i pesi durante l'addestramento; l'ultimo giudizio
 cade sempre sull'ultimo passo. Prima di ogni giudizio le statistiche delle normalizzazioni si rimisurano per i pesi mediati. Un gradiente corrotto salta un
 passo e non rovina nulla. L'addestramento non parte se la scheda è occupata. La rete Studio insegna solo se è abbastanza brava sulle voci di validazione.
+
+**Che cosa insegna la rete Studio.** Provato prima dell'addestramento vero, con la rete Studio di prova sulle voci di validazione, dove le etichette ci sono:
+
+- *Il logit va tarato prima.* Dove dice "metà e metà" una sibilante c'è nel 28–30 % dei casi: le scene di addestramento sono piene di inizi. Con la retta di §4 nel 48 %.
+- *Conta solo ciò che è certo.* Tra le sibilanti che scrive più corte di 40 ms quasi una su due non lo è (/t/ soffiate, /f/); tra quelle oltre 70 ms, una su quaranta. Valgono
+  quelle di almeno 30 ms con probabilità media di almeno 0,8: restano 94 vere su 100 e le false scendono dal 6,9 al 2,9 %. Le altre non si giudicano.
+- *Dove un'etichetta c'è, comanda lei.* Farne la media con ciò che ha sentito la rete Studio insegna ogni sua /t/ sbagliata come mezza sibilante.
+- *Una sibilante coperta dal rumore della scena non si insegna come presente.*
+
+Senza queste regole una rete dal vivo di prova peggiorava (punteggio 0,859 contro 0,795 di quella senza insegnante; il minore è il migliore), proprio su /t/ e primi 10 ms. Con
+le regole è alla pari sulle voci note (0,812, dentro il rumore tra una prova e l'altra) e sente meglio quelle di altre raccolte: nelle letture LibriVox, a latenza zero, 5 ms
+dopo l'inizio agisce per 0,65 invece di 0,61 e perde il 2,2 % delle sibilanti invece del 2,7 %. Quest'ultimo confronto è giudicato dalla rete Studio stessa.
 
 I termini d'incrocio tra due suoni mescolati si annullano in media dentro una banda e un millisecondo; il rumore di fondo e la coda della stanza
 fluttuano come un rumore in bande così strette. Il giudizio finale è sempre sull'audio, con il plugin vero.

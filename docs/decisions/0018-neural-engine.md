@@ -32,6 +32,9 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
 11. **Il rilascio finisce con la S**: quando la rete dice che è finita resta solo la rampa; Hold conta solo oltre i 5 ms di serie.
 12. **S Leveler**: alza una S solo quanto è sicuro del suo livello; il dubbio pesa verso il basso, perché una S alzata per errore è
    peggio di una non alzata.
+13. **La rete Studio insegna solo dove mancano le etichette e solo ciò di cui è certa**, con la probabilità già tarata. Prima parlava anche
+   sopra le etichette e scriveva come sibilante ogni soffio di 15 ms: la rete dal vivo di prova peggiorava su /t/ e primi 10 ms
+   ([`neural_formulation.md` §7](../mathematics/neural_formulation.md)).
 
 **Realizzazione.** Tutto in C++ dentro il plugin, SSE2, nessuna libreria, nessuna rete, nessuna allocazione durante l'ascolto. I pesi
 sono due file di numeri a 16 bit. Un test confronta l'uscita con quella dell'addestramento.

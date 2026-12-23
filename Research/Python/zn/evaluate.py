@@ -25,7 +25,7 @@ def aligned(y, k):
 def logits(net, x):
     """The first output of every lag about every instant of a long recording: time x lags."""
     rows = torch.arange(len(net.lags), device=x.device) * nets.OUTPUTS
-    y = passes(net, x, lambda h: torch.nn.functional.conv1d(h, net.heads.weight[rows], net.heads.bias[rows]).transpose(1, 2)[0])
+    y = passes(net, x, lambda h: net.answer(h, rows)[0])
     return torch.stack([aligned(y[:, i], k) for i, k in enumerate(net.lags)], 1)
 
 

@@ -72,7 +72,7 @@ class Store:
         self.pool = torch.cat([torch.full((s.size,), i) for i, (s, _, _, _) in enumerate(index)]).to(device)
         self.names = list(pools)
         self.frames = at
-        self.teacher = None
+        self.heard = None       # by the studio network, in the recordings without labels (train.load_teacher)
         self.early = EARLY
 
     def bytes(self):
@@ -130,8 +130,8 @@ class Store:
             out["since"] = torch.where(begins | front, torch.zeros_like(since), since)       # 0: here it begins, always
             out["left"] = left
             out["cls"] = torch.where((since >= 0) & ~inside, torch.full_like(out["cls"], SIB), out["cls"])
-        if self.teacher is not None:
-            out["teacher"] = self.teacher[index]
+        if self.heard is not None:
+            out["heard"] = self.heard[index]            # probability of a sibilant, of 255
             out["pseudo"] = self.pseudo[s][:, None]     # this recording has no labels of its own
         return out
 
@@ -249,10 +249,10 @@ class Scenes:
             events.append((in_b, b["since"], b["left"], other[..., 12:]))
             r = r + db(1.0 + shift[..., 0])
         doubt = torch.zeros(B, T, dtype=torch.bool, device=self.dev)
-        if "teacher" in a:
+        if "heard" in a:
             # In a mixture a doubt cannot be taught as a probability (what sounds there is not what the studio network heard),
             # and taught as its nearer side it would call three soft fricatives in ten a sibilant: it is not judged.
-            unsure = lambda w: w["pseudo"] & (w["teacher"][..., 0] > DOUBT[0]) & (w["teacher"][..., 0] < DOUBT[1])
+            unsure = lambda w: w["pseudo"] & (w["heard"] > DOUBT[0]) & (w["heard"] < DOUBT[1])
             doubt = unsure(a) & ~alone[:, None]
             if b is not None:
                 doubt = doubt | (unsure(b) & (on[..., 0] > 0))

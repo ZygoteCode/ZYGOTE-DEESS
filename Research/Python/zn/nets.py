@@ -13,6 +13,8 @@ memory serves every lookahead of the plug-in, down to the millisecond that is on
 """
 from __future__ import annotations
 
+import functools
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -30,6 +32,76 @@ def gate(b):
     return 0.5 + 0.5 * F.softsign(b)
 
 
+@functools.lru_cache(maxsize=16)
+def constant(value, dtype, device):
+    return torch.full((), value, dtype=dtype, device=device)
+
+
+class Gated(torch.autograd.Function):
+    """h + a g(b), or a g(b) without h; a and b are the two halves of the last dimension of y. The same numbers as from the single
+    operations, forward and back, with less than half the work for a card: there every operation reads and writes the memory
+    once, and that is what a narrow network spends its time on."""
+
+    @staticmethod
+    def forward(ctx, y, h=None):
+        a, b = y.chunk(2, -1)
+        size = b.abs().add_(1.0)
+        g = torch.addcdiv(constant(0.5, y.dtype, y.device), b, size, value=0.5)
+        ctx.save_for_backward(y, size, g)
+        ctx.add = h is not None
+        return torch.addcmul(h, a, g) if ctx.add else a * g
+
+    @staticmethod
+    def backward(ctx, grad):
+        y, size, g = ctx.saved_tensors
+        a, _ = y.chunk(2, -1)
+        out = torch.empty_like(y)
+        by_a, by_b = out.chunk(2, -1)
+        torch.mul(grad, g, out=by_a)
+        torch.addcdiv(constant(0.0, y.dtype, y.device), grad * a, size, value=0.5, out=by_b)
+        by_b.div_(size)
+        return out, grad if ctx.add else None
+
+
+class Window(torch.autograd.Function):
+    """The steps of a dilated window side by side: batch x time x channels -> batch x time x (channels x steps), step k as many
+    milliseconds late as shifts[k] says (early if negative), zeros where there was nothing. One of the shifts is 0."""
+
+    @staticmethod
+    def parts(shifts, T):
+        for k, s in enumerate(shifts):      # step, where it comes from, where it goes
+            if abs(s) < T:
+                yield k, slice(max(0, -s), T - max(0, s)), slice(max(0, s), T - max(0, -s))
+
+    @staticmethod
+    def forward(ctx, h, shifts):
+        ctx.shifts = shifts
+        T = h.shape[1]
+        out = h.new_empty(*h.shape, len(shifts))
+        for k, s in enumerate(shifts):
+            out[:, slice(0, s) if s >= 0 else slice(max(0, T + s), T), :, k] = 0.0
+        for k, source, goal in Window.parts(shifts, T):
+            out[:, goal, :, k] = h[:, source]
+        return out.flatten(2)
+
+    @staticmethod
+    def backward(ctx, grad):
+        grad = grad.unflatten(2, (-1, len(ctx.shifts)))
+        out = grad[..., ctx.shifts.index(0)].contiguous()
+        for k, source, goal in Window.parts(ctx.shifts, grad.shape[1]):
+            if ctx.shifts[k]:
+                out[:, source] += grad[:, goal, :, k]
+        return out, None
+
+
+def dense(x, conv, norm):
+    """A convolution and its normalisation as one product of matrices; x: batch x time x (channels x steps of the window), as
+    Window lays them out. A card multiplies matrices with its tensor units and runs the convolution of a narrow signal in one
+    dimension without them."""
+    y = F.linear(x, conv.weight.flatten(1))
+    return norm(y.flatten(0, 1)).unflatten(0, y.shape[:2])
+
+
 class Layer(nn.Module):
     def __init__(self, width, kernel, dilation, ahead):
         super().__init__()
@@ -38,10 +110,8 @@ class Layer(nn.Module):
         self.norm = nn.BatchNorm1d(2 * width, momentum=0.02)
 
     def forward(self, h):
-        future = self.ahead * self.dilation
-        y = self.norm(self.conv(F.pad(h, ((self.kernel - 1) * self.dilation - future, future))))
-        a, b = y.chunk(2, 1)
-        return h + a * gate(b)
+        window = Window.apply(h, tuple((self.kernel - 1 - k - self.ahead) * self.dilation for k in range(self.kernel)))
+        return Gated.apply(dense(window, self.conv, self.norm), h)
 
 
 class Stem(nn.Module):
@@ -57,11 +127,11 @@ class Stem(nn.Module):
         self.norm = nn.BatchNorm1d(2 * maps * BANDS, momentum=0.02)
 
     def forward(self, x):
-        """x: batch x inputs x time -> batch x maps * bands x time (band after band)."""
-        L = F.pad(x[:, None, :BANDS], (self.STEPS - 1, 0, self.BANDS // 2, self.BANDS // 2))
-        y = self.conv(L).transpose(1, 2).flatten(1, 2)          # batch x (band, map) x time
-        a, b = self.norm(y).unflatten(1, (BANDS, 2, self.maps)).unbind(2)
-        return (a * gate(b)).flatten(1, 2)
+        """x: batch x time x inputs -> batch x time x maps * bands (band after band)."""
+        L = F.pad(x[..., :BANDS].transpose(1, 2)[:, None], (self.STEPS - 1, 0, self.BANDS // 2, self.BANDS // 2))
+        y = self.conv(L).permute(0, 3, 2, 1).flatten(2)          # batch x time x (band, map)
+        y = self.norm(y.flatten(0, 1)).unflatten(0, y.shape[:2])
+        return Gated.apply(y.unflatten(2, (BANDS, -1))).flatten(2)
 
 
 class TemporalNet(nn.Module):
@@ -118,31 +188,30 @@ class TemporalNet(nn.Module):
         return self._reach(lambda l: l.kernel - 1 - l.ahead) + (2 * self.slow["rate"] - 2 if self.slow else 0) + (Stem.STEPS - 1 if self.stem else 0)
 
     def features(self, x):
-        """x: batch x time x inputs -> batch x hidden x time."""
-        x = x.transpose(1, 2)
+        """x: batch x time x inputs -> batch x time x hidden."""
         if self.stem:
-            x = torch.cat([x, self.stem(x)], 1)
-        h = self.enter_norm(self.enter(x))
+            maps = self.stem(x)
+            x = torch.cat([x.to(maps.dtype), maps], 2)
+        h = dense(x, self.enter, self.enter_norm)
         for l in self.layers:
             h = l(h)
         if self.slow:
-            r, T = self.slow["rate"], h.shape[2]
-            a, b = self.down_norm(self.down(F.pad(h, (0, -T % r)))).chunk(2, 1)
-            s = a * gate(b)
+            r, T = self.slow["rate"], h.shape[1]
+            blocks = F.pad(h, (0, 0, 0, -T % r)).unflatten(1, (-1, r)).transpose(2, 3).flatten(2)      # the r milliseconds of a slow step
+            s = Gated.apply(dense(blocks, self.down, self.down_norm))
             for l in self.slow_layers:
                 s = l(s)
-            y = self.up_norm(self.up(s)).unflatten(1, (r, 2 * h.shape[1])).permute(0, 2, 3, 1).flatten(2)
-            add, scale = (y if self.ahead else F.pad(y, (r - 1, 0)))[:, :, :T].chunk(2, 1)
+            y = dense(s, self.up, self.up_norm).unflatten(2, (r, -1)).flatten(1, 2)     # one answer for each of the r milliseconds
+            add, scale = (y if self.ahead else F.pad(y, (0, 0, r - 1, 0)))[:, :T].chunk(2, 2)
             h = h * (1.0 + F.softsign(scale)) + add
             for l in self.after:
                 h = l(h)
-        a, b = self.leave_norm(self.leave(h)).chunk(2, 1)
-        return a * gate(b)
+        return Gated.apply(dense(h, self.leave, self.leave_norm))
 
-    def answer(self, h, lag):
-        """Head of one lag (index) over hidden vectors: batch x hidden x time -> batch x time x OUTPUTS."""
-        i = lag * OUTPUTS
-        return F.conv1d(h, self.heads.weight[i: i + OUTPUTS], self.heads.bias[i: i + OUTPUTS]).transpose(1, 2)
+    def answer(self, h, lags):
+        """Heads of one lag (index) or of any rows of the outputs over hidden vectors: ... x hidden -> ... x outputs."""
+        rows = slice(lags * OUTPUTS, (lags + 1) * OUTPUTS) if isinstance(lags, int) else lags
+        return F.linear(h, self.heads.weight[rows, :, 0], self.heads.bias[rows])
 
     def forward(self, x, which=None):
         """which: indices of the lags wanted. Returns batch x time x lags x OUTPUTS."""

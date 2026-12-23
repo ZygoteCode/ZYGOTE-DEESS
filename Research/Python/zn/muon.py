@@ -15,7 +15,8 @@ def orthogonal(x, steps=5):
     x = x / (torch.linalg.vector_norm(x, dim=(1, 2), keepdim=True) + 1e-7)
     for _ in range(steps):
         y = x @ x.mT
-        x = a * x + (b * y + c * y @ y) @ x
+        y = torch.baddbmm(y, y, y, beta=b, alpha=c)     # b y + c y y
+        x = torch.baddbmm(x, y, x, beta=a)              # a x + (...) x
     return x.mT if flip else x
 
 
