@@ -29,6 +29,7 @@ SIB, NONSIB, VOWEL, PLOSIVE, BREATH, SILENCE = range(6)
 OTHER = 6               # not a sibilant, kind unknown: singing on vowels, environment sounds, percussion
 IGNORE, UNLABELLED = -1, -2
 NEVER = ("sung", "noise", "sounds")  # pools without a single sibilant
+EARLY = 4               # ms: a sibilant counts from this long before its labelled start (Store.windows)
 DOUBT = (25, 230)       # between these (of 255) the studio network does not know whether a sibilant sounds
 KEYS = {"bands": torch.uint8, "voice": torch.uint8, "memory": torch.uint8, "trust": torch.uint8, "cls": torch.int8, "since": torch.int16, "left": torch.int16}
 
@@ -72,6 +73,7 @@ class Store:
         self.names = list(pools)
         self.frames = at
         self.teacher = None
+        self.early = EARLY
 
     def bytes(self):
         return sum(getattr(self, k).numel() * getattr(self, k).element_size() for k in KEYS)
@@ -82,14 +84,15 @@ class Store:
         inside = torch.zeros(self.frames + 1, dtype=torch.int8, device=self.device)
         inside[self.start[member]] += 1
         inside[self.start[member] + self.length[member]] -= 1
-        inside = torch.cumsum(inside[:-1], 0) > 0
+        inside = torch.cumsum(inside[:-1], 0, dtype=torch.int8) > 0       # 64 bits per millisecond would fill the card
         if want == "onsets":
             return torch.nonzero(inside & (self.since == 0))[:, 0]
         if want == "others":
             c = self.cls
             first = torch.cat([torch.ones(1, dtype=torch.bool, device=self.device), c[1:] != c[:-1]])
             return torch.nonzero(inside & first & ((c == PLOSIVE) | (c == NONSIB) | (c == BREATH)))[:, 0]
-        return torch.nonzero(inside)[::97, 0]
+        some = torch.arange(0, self.frames, 97, device=self.device)
+        return some[inside[some]]
 
     def windows(self, centre, T, rng):
         """Windows of T frames that contain `centre`, inside its recording as far as that is long enough."""
@@ -108,6 +111,19 @@ class Store:
         out["since"] = torch.where(valid, out["since"], torch.full_like(out["since"], -1))
         out["left"] = torch.where(valid, out["left"], torch.full_like(out["left"], -1))
         out["valid"] = valid
+        if self.early:
+            # Where exactly a sibilant starts nobody can say to the millisecond, and a network asked for it answers with a doubt
+            # that costs the first milliseconds of every one. The label marks the middle of the rise: the last few milliseconds
+            # before it are already its noise, and a gain that moves there is not heard. They are counted as part of it, so the
+            # doubt about the instant falls before the start and only the doubt about what it is remains.
+            since, left, inside = out["since"], out["left"], out["since"] >= 0
+            new_since, new_left = torch.where(inside, since + self.early, since), left
+            for j in range(1, self.early + 1):
+                soon = (F.pad(since[:, j:], (0, j), value=-1) == 0) & ~inside & valid
+                new_since = torch.where(soon, torch.full_like(since, self.early - j), new_since)
+                new_left = torch.where(soon, F.pad(left[:, j:], (0, j), value=-1) + j, new_left)
+            out["cls"] = torch.where((new_since >= 0) & ~inside, torch.full_like(out["cls"], SIB), out["cls"])
+            out["since"], out["left"] = new_since, new_left
         if self.teacher is not None:
             out["teacher"] = self.teacher[index]
             out["pseudo"] = self.pseudo[s][:, None]     # this recording has no labels of its own
@@ -167,7 +183,7 @@ class Scenes:
         B, T, _ = w["L"].shape
         k = self.strength
         o = self.octave
-        curve = 1.2 * k * self.n(B, 1) * (o - 0.0) * (self.u(B, 1) < 0.8)
+        curve = 1.2 * k * self.n(B, 1) * o * (self.u(B, 1) < 0.8)
         for _ in range(2):
             at, wide = self.u(B, 1, lo=-3.0, hi=4.2), self.u(B, 1, lo=0.4, hi=1.6)
             curve = curve + 3.0 * k * self.n(B, 1) * torch.exp(-0.5 * ((o - at) / wide) ** 2)
@@ -259,16 +275,20 @@ class Scenes:
         x = torch.cat([((L + 25) / 20).clamp(-3, 3), ((M + 25) / 20).clamp(-3, 3), trust[..., None]], -1)
         # ------------------------------------------------ what the network should say
         high = power(L[..., 12:])
-        share = ((power(S) + 0.0) / high.clamp(min=1e-9)).clamp(0, 1)
-        whole = power(S).sum(-1) / high.sum(-1).clamp(min=1e-9)
+        share = (power(S) / high.clamp(min=1e-9)).clamp(0, 1)
         after = power(tail).sum(-1) / high.sum(-1).clamp(min=1e-9)
         sounding = torch.zeros(B, T, dtype=torch.bool, device=self.dev)
+        heard = torch.zeros(B, T, device=self.dev)
         lam = torch.zeros(B, T, 10, device=self.dev)
         complete = torch.zeros(B, T, dtype=torch.bool, device=self.dev)
         since = torch.full((B, T), 10 ** 6, device=self.dev)
         left = torch.full((B, T), 10 ** 6, device=self.dev)
         for inside, s, l, pw in events:
             e, full = self.per_event(inside, s, l, pw)
+            everything, _ = self.per_event(inside, s, l, P[..., 12:])
+            # Is this sibilant heard at all under the rest? Asked of the whole of it: its first milliseconds are always the
+            # softest, and judged one by one they would teach that a sibilant in a noisy room starts late.
+            heard = torch.where(inside, torch.maximum(heard, e.sum(-1) / everything.sum(-1).clamp(min=1e-9)), heard)
             sounding = sounding | inside
             lam = lam + e * inside[..., None]
             complete = complete | (inside & full)
@@ -283,8 +303,8 @@ class Scenes:
         target = {"on": sounding, "level": db(power(lam).sum(-1)), "spectrum": lam, "share": share, "complete": complete,
                   "since": since, "left": left, "cls": cls, "high": db(high.sum(-1)), "alone": alone}
         # Not judged: unlabelled instants, sibilants buried under something else, the ring of a sibilant in the room.
-        buried = sounding & (whole < 0.20) & (whole > 0.04)
-        target["on"] = sounding & (whole >= 0.04)
+        buried = sounding & (heard < 0.20) & (heard > 0.04)
+        target["on"] = sounding & (heard >= 0.04)
         target["judged"] = a["valid"] & (lab | sounding) & ~buried & ~(~sounding & (after > 0.25)) & ~doubt
         return x, target
 

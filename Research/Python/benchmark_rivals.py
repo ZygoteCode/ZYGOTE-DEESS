@@ -56,7 +56,7 @@ SIB = {"S", "Z", "SH"}
 GROUPS = [("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}), ("/ch j/", {"CH", "JH"})]
 CURRENT = ROOT / "build" / "release" / "Source" / "ZygoteDeess_artefacts" / "Release" / "VST3" / "ZYGOTE DEESS.vst3"
 BASELINE = ROOT / "build" / "baseline_v0.5.0" / "pkg" / "ZYGOTE DEESS.vst3"
-NEURAL = {"Engine": 1.0}
+NEURAL, STUDIO = {"Engine": 0.5}, {"Engine": 1.0}     # normalised: Classic, Neural, Studio
 EASY = {"S Leveler": 1.0, "De-Whistle": 1.0}
 
 
@@ -73,6 +73,7 @@ RIVALS = {
     "ZYGOTE DEESS 0.6.0, Zero Latency": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Performance=0.0), note="as above, no latency at all"),
     "ZYGOTE DEESS 0.6.0, lookahead 15 ms": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Lookahead=5 / 9),
                                                 note="as above, with the latency of FabFilter Pro-DS and iZotope RX"),
+    "ZYGOTE DEESS 0.6.0, Studio": dict(path=CURRENT, knob="Threshold", sets=STUDIO, note="Studio engine (170 ms), everything else at its default: for mixing and mastering"),
     "ZYGOTE DEESS 0.6.0, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL), note="EASY page, everything else at its default"),
     "ZYGOTE DEESS 0.6.0, S Leveler + De-Whistle, Listen Ahead": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL, **{"Listen Ahead": 1.0}),
                                                                       note="EASY page with Listen Ahead (300 ms), for mixing and post-production"),

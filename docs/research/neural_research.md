@@ -36,7 +36,7 @@ una rete.
 
 - GTCRN e LiSenNet, reti per la pulizia della voce in tempo reale, stanno in 33 e 56 milioni di moltiplicazioni al secondo
   ([LiSenNet, arXiv 2409.13285](https://arxiv.org/pdf/2409.13285); confronto in lavori successivi). Preso: l'ordine di grandezza. La rete
-  dal vivo di ZNSE ne fa circa 85 milioni con un passo di **1 ms** invece di 16.
+  dal vivo di ZNSE ne fa circa 123 milioni con un passo di **1 ms** invece di 16.
 - Prevedere il fotogramma successivo toglie un passo di latenza
   ([arXiv 2409.10358](https://arxiv.org/pdf/2409.10358), [arXiv 2204.09911](https://arxiv.org/pdf/2204.09911)). Preso: i ritardi $k=-1$ e $-2$ per
   Zero Latency.
@@ -56,7 +56,7 @@ una rete.
 - **Inizi etichettati male.** Per note, cambi di voce e battute i lavori migliori tollerano o spostano le etichette vicine all'inizio
   ([arXiv 2010.01815](https://arxiv.org/abs/2010.01815), [arXiv 2205.07086](https://arxiv.org/abs/2205.07086), [arXiv 2407.21658](https://arxiv.org/abs/2407.21658)). Qui
   si è preferito togliere l'errore alla fonte: [`sharpen_labels.py`](../../Research/Python/sharpen_labels.py) rimette ogni inizio e ogni fine dove il rumore
-  comincia e finisce davvero; e nei 4 ms prima di un inizio non si giudica nulla.
+  comincia e finisce davvero, e una S si conta da 4 ms prima, così il dubbio sull'istante cade fuori.
 
 ## 4. Previsioni come distribuzioni
 

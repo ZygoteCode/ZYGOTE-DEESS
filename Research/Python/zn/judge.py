@@ -18,12 +18,14 @@ import numpy as np
 import torch
 from scipy.signal import lfilter
 
-from .data import STORE
-from .loss import CAUTION, EARLY, Q
+from . import evaluate
+from .data import EARLY, STORE
+from .loss import Q
 
 HIGH, LOW = slice(12, 22), slice(0, 11)
 KNEE = 6.0 / (2 * np.pi)
-DOUBT, FALL = 6.0, 30.0     # ZydaProcessor: 10 x Transient Protection (60 %); AttackDetector::kFallMs
+CAUTION = -1.6              # SibilanceEstimate::kCaution
+DOUBT, FALL = 0.0, 30.0     # ZydaProcessor: 10 x Transient Protection (60 %); AttackDetector::kFallMs
 
 
 def db(p):
@@ -62,6 +64,10 @@ class Voices:
         self.r = z["voice"][index].astype(np.float32) / 2 - 120
         self.cls = z["cls"][index]
         self.since, self.left = z["since"][index].astype(int), z["left"][index].astype(int)
+        # A network counts a sibilant from a few milliseconds before its labelled start (Store.windows).
+        self.on = self.since >= 0
+        for j in range(1, EARLY + 1):
+            self.on[:-j] |= self.since[j:] == 0
         memory = z["memory"][index // 8].astype(np.float32) / 2.5 - 80
         self.x = torch.from_numpy(np.concatenate([np.clip((L - self.r[:, None] + 25) / 20, -3, 3), np.clip((memory + 25) / 20, -3, 3),
                                                   z["trust"][index // 8].astype(np.float32)[:, None] / 255], 1))
@@ -226,17 +232,22 @@ def ideal(v):
 
 def answers(net, pools, k, seconds=900):
     """Outputs of the head of lag k on every pool, and the line that turns its logit into log-odds."""
-    from .evaluate import outputs
     device = next(net.parameters()).device
-    o = {pool: outputs(net, voices(pool, seconds).x.to(device), net.lags.index(k)).cpu().numpy() for pool in pools}
-    logit, on = [], []
-    for pool in pools:
-        v = voices(pool, seconds)
-        edge = (v.since >= 0) & (np.minimum(v.since, v.left) < 1)
-        judged = (v.cls >= 0) & (v.cls != 6) & ~edge
-        logit.append(o[pool][judged, 0])
-        on.append(v.since[judged] >= 0)
-    return o, calibration(np.concatenate(logit).astype(np.float64), np.concatenate(on))
+    o = {pool: evaluate.outputs(net, voices(pool, seconds).x.to(device), net.lags.index(k)).cpu().numpy() for pool in pools}
+    return o, calibrate({pool: o[pool][:, 0] for pool in pools}, seconds)
+
+
+def calibrate(logit, seconds):
+    """The line for the logits (pool -> one per instant) of one lag, from every instant whose class is known."""
+    known = {p: (v.cls >= 0) & (v.cls != 6) & (v.left != 0) for p in logit for v in (voices(p, seconds),)}
+    return calibration(np.concatenate([logit[p][known[p]] for p in logit]).astype(np.float64), np.concatenate([voices(p, seconds).on[known[p]] for p in logit]))
+
+
+def lines(net, pools, seconds=900):
+    """The calibration of every lag, in one pass over the recordings."""
+    device = next(net.parameters()).device
+    o = {p: evaluate.logits(net, voices(p, seconds).x.to(device)).cpu().numpy() for p in pools}
+    return [calibrate({p: o[p][:, i] for p in pools}, seconds) for i in range(len(net.lags))]
 
 
 def calibration(logit, on, steps=12):
@@ -253,7 +264,7 @@ def calibration(logit, on, steps=12):
 
 def reports(net, pools, k, seconds=900):
     o, line_ = answers(net, pools, k, seconds)
-    return {pool: report(voices(pool, seconds), o[pool], k, line_) for pool in pools}
+    return {pool: report(voices(pool, seconds), o[pool], k + net.future, line_) for pool in pools}      # the studio network has heard that much more
 
 
 def report(v, o, k, line_=(1.0, 0.0)):
@@ -266,9 +277,8 @@ def report(v, o, k, line_=(1.0, 0.0)):
     truth = db((v.high_sum[v.e] - v.high_sum[v.s]) / (v.e - v.s)) - v.voice[v.s]
     for t in (0, 10, 30):
         r[f"level@{t}"] = float(np.sqrt(np.mean((relative[np.minimum(v.s + t, v.e - 1)] - truth) ** 2)))
-    on, known = v.since >= 0, v.cls >= 0
-    near = on & (np.minimum(v.since, v.left) < 2)
-    t, z = (v.cls == 0) & ~near, known & (v.cls != 0) & (v.cls != 6)
+    near = (v.since >= 0) & (np.minimum(v.since, v.left) < 2)
+    t, z = (v.cls == 0) & ~near, (v.cls > 0) & (v.cls != 6) & ~v.on
     tp, fn, fp = np.sum(p[t] > 0.5), np.sum(p[t] <= 0.5), np.sum(p[z] > 0.5)
     r["f1"] = float(2 * tp / max(1, 2 * tp + fn + fp))
     return r
@@ -281,11 +291,11 @@ def line(r):
 
 
 def score(rows):
-    """Smaller is better. One tenth is worth: 0.3 dB in the first 10 ms, 0.02 dB on bursts or vowels, 0.05 dB on soft fricatives,
-    0.2 dB of the 10 ms of vowel that end just before the noise begins to rise, 0.5 dB of evenness. A network that cannot take 3 dB from the sibilants at any threshold does
-    no harm because it does nothing: it is no candidate."""
+    """Smaller is better. One tenth is worth: 0.3 dB in the first 10 ms, 0.02 dB on bursts or vowels, 0.05 dB on soft
+    fricatives, half a dB of the 10 ms of vowel that end just before the noise begins to rise, half a dB of evenness. A network
+    that cannot take 3 dB from the sibilants at any threshold does no harm because it does nothing: it is no candidate."""
     rows = list(rows)
-    return float(np.average([r["first10"] / 3 - 5 * (r["bursts"] + r["vowels"]) - 2 * r["soft"] - 0.5 * r["before"] + 0.2 * r["spread"] + 3 * max(0.0, r["sibilants"] + 2.9)
+    return float(np.average([r["first10"] / 3 - 5 * (r["bursts"] + r["vowels"]) - 2 * r["soft"] - 0.2 * r["before"] + 0.2 * r["spread"] + 3 * max(0.0, r["sibilants"] + 2.9)
                              for r in rows], weights=[r["n"] for r in rows]))
 
 
@@ -298,7 +308,7 @@ def tune(net, pools, k, seconds):
     for c in (0.0, -0.8, -1.6, -2.4, -3.2, -4.0):
         cells = []
         for q, d in columns:
-            rows = [judge(v, *engine(v, o[pool], k, line_, c, d, q)) for pool in pools for v in (voices(pool, seconds),)]
+            rows = [judge(v, *engine(v, o[pool], k + net.future, line_, c, d, q)) for pool in pools for v in (voices(pool, seconds),)]
             n = [r["n"] for r in rows]
             cells.append(f"{score(rows):7.3f} ({np.average([r['first10'] for r in rows], weights=n):+.2f} {np.average([r['bursts'] for r in rows], weights=n):+.3f})")
         print(f"{c:+5.1f}   " + "  ".join(f"{t:22s}" for t in cells), flush=True)

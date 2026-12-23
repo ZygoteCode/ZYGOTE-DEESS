@@ -11,14 +11,14 @@ once, with a last check, and saves it."""
 from __future__ import annotations
 
 import argparse
-import json
+import gc
 import math
 import time
 
 import torch
 
 from . import evaluate, judge, loss as Z, nets
-from .data import IGNORE, OTHER, ROOT, STORE, Scenes, Store
+from .data import EARLY, IGNORE, OTHER, ROOT, STORE, Scenes, Store
 from .muon import optimisers
 
 RUNS = ROOT / "Research" / "Generated" / "neural" / "runs"
@@ -32,11 +32,18 @@ EVERY = {3: 2, -1: 3, 13: 3, 8: 4}       # every how many milliseconds a lag is 
 class Trainer:
     def __init__(self, a):
         self.a = a
+        for name, value in (v.split("=") for v in a.loss):      # trials of another loss
+            if name in Z.WEIGHTS:
+                Z.WEIGHTS[name] = float(value)
+            else:
+                setattr(Z, name.upper(), type(getattr(Z, name.upper()))(float(value)))
         self.dev = torch.device(a.device)
         torch.manual_seed(a.seed)
         torch.set_num_threads(a.threads)
         self.amp = self.dev.type == "cuda"
         if self.amp:
+            gc.collect()
+            torch.cuda.empty_cache()        # what an earlier part of the session has left
             free, whole = torch.cuda.mem_get_info()
             if free < 0.95 * a.memory * whole:
                 raise SystemExit(f"nothing started: only {free / 2 ** 30:.1f} GB of the card are free, somebody else is using it")
@@ -58,6 +65,7 @@ class Trainer:
         self.mean.eval()
         self.store = Store(LABELLED + (PLAIN if a.teacher else []) + NEVER, self.dev, a.limit)
         self.ballast = torch.empty(int(a.ballast * 2 ** 20), dtype=torch.uint8, device=self.dev)      # stands for the rest of the material
+        self.store.early = a.early
         if a.teacher:
             load_teacher(self.store, a.teacher)
         self.scenes = Scenes(self.store, a.seed)
@@ -119,7 +127,7 @@ class Trainer:
                 every = 1 if len(self.net.lags) == 1 else EVERY.get(k, 6)
                 first = int(torch.randint(0, every, (1,), generator=self.dice))
                 read.append((k, first, every, self.net.answer(h[:, :, first::every], i)))
-        parts = Z.losses([(k, f, e, o.float()) for k, f, e, o in read], target)
+        parts = Z.losses(read, target)
         for o in self.opts:
             o.zero_grad(set_to_none=True)
         self.scaler.scale(Z.combine(parts)).backward()
@@ -214,6 +222,7 @@ class Trainer:
                 self.say(f"   {100 * done:3.0f} %, step {step}, {1000 * (told - t0 - paused) / step:.0f} ms/step, presence {float(shown['presence']) / count:.3f}")
         top = f", {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB on the card" if self.amp else ""
         self.say(f"finished: {step} steps, {time.time() - t0:.0f} s in all, {step * a.batch * a.frames / 3.6e6:.0f} h of scenes, best score {best:.4f}{top}")
+        self.log.close()
 
     def save(self, name, best, step):
         t = self.dir / (name + ".tmp")
@@ -247,10 +256,11 @@ def label(name, device, limit=None, block=600_000):
         for a in range(0, s.frames, block):
             # Ten minutes at a time, with what the network needs on both sides.
             i, j = max(0, a - net.past), min(s.frames, a + block + net.future)
-            o = evaluate.outputs(net, evaluate.inputs(s, torch.arange(i, j, device=s.device))[0], 0)[a - i: a - i + min(block, s.frames - a)]
+            o = evaluate.outputs(net, evaluate.inputs(s, torch.arange(i, j, device=s.device)), 0)[a - i: a - i + min(block, s.frames - a)]
             mu, sc = nets.level(o)
             parts.append(torch.stack([torch.sigmoid(o[:, 0]) * 255, (mu + 45.0) * 4, (sc - 0.35) * 25], 1).round().clamp(0, 255).to(torch.uint8).cpu())
         out[pool] = torch.cat(parts)
+        del s
         print(pool, out[pool].shape[0], "ms;", f"{100 * float((out[pool][:, 0] > 127).float().mean()):.1f} % sibilant", flush=True)
     torch.save(out, RUNS / name / "labels.pt")
 
@@ -274,8 +284,8 @@ def load_teacher(store, name):
                 begins, ends = on & ~torch.cat([off, on[:-1]]), on & ~torch.cat([on[1:], off])
                 start = torch.cummax(torch.where(begins, idx, none), 0).values
                 stop = (n - 1) - torch.cummax(torch.where(ends.flip(0), idx, none), 0).values.flip(0)
-                since, left = idx - start, stop - idx
-                long = on & (since + left + 1 >= 15)
+                since, left = idx - start - store.early, stop - idx        # windows() adds those milliseconds again
+                long = on & (since + left + 1 >= 15) & (since >= 0)
                 store.since[at: at + n] = torch.where(long, since, none).to(store.since.dtype)
                 store.left[at: at + n] = torch.where(long, left, none).to(store.left.dtype)
                 kind = torch.where(long, torch.zeros_like(idx), torch.full_like(idx, OTHER))
@@ -305,6 +315,8 @@ def parser():
     p.add_argument("--limit", type=int, default=None, help="milliseconds of every pool (dry runs)")
     p.add_argument("--ballast", type=float, default=0.0, help="MB of memory to occupy (preflight)")
     p.add_argument("--valid-seconds", type=int, default=600)
+    p.add_argument("--early", type=int, default=EARLY, help="a sibilant counts from this many ms before its label")
+    p.add_argument("--loss", nargs="*", default=[], help="name=value: another weight, caution or q (trials)")
     p.add_argument("--teacher", default="")
     p.add_argument("--init", default="")
     p.add_argument("--name", default="")

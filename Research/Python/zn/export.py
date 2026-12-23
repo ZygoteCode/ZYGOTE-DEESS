@@ -165,8 +165,7 @@ def toys():
 def calibrate(net, seconds=900):
     """Writes into the head of every lag the line that makes its first output the log-odds of a sibilant (judge.calibration)."""
     done = []
-    for i, k in enumerate(net.lags):
-        _, (slope, offset) = judge.answers(net, VALID, k, seconds)
+    for i, (k, (slope, offset)) in enumerate(zip(net.lags, judge.lines(net, VALID, seconds))):
         row = i * nets.OUTPUTS
         net.heads.weight[row] *= slope
         net.heads.bias[row] = slope * net.heads.bias[row] + offset

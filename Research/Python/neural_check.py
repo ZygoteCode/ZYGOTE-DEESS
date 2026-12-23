@@ -32,6 +32,7 @@ CASES = {
     "Neural, Zero Latency": {"engine": 1, "performance": 0},
     "Neural, 15 ms": {"engine": 1, "lookahead": 5},
     "Neural, High Quality": {"engine": 1, "performance": 3, "mode": 5},
+    "Studio": {"engine": 2},
     "Classic, Listen Ahead": {"engine": 0, "levelerLookahead": 1},
     "Neural, Listen Ahead": {"engine": 1, "levelerLookahead": 1},
     "Classic, Zero Latency": {"engine": 0, "performance": 0},

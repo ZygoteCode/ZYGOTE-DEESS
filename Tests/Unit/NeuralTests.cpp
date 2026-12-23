@@ -74,7 +74,7 @@ TEST_CASE ("ZNSE: the studio network gives the numbers it gave in training", "[n
     REQUIRE (w.inputs == NeuralFrontEnd::kInputs);
     TemporalNet net;
     net.prepare (w);
-    CHECK (net.delay() == 158);
+    CHECK (net.delay() == w.delay());
     CHECK (largestError (w, golden::kStudioLag, golden::kStudio) < 2.0e-3);
 }
 

@@ -1,6 +1,6 @@
 """Where does an engine break? The four voices no network is trained on, through the things that happen to recordings.
 
-Fixed settings (the thresholds at which both engines take 3 dB from the clean voices), one voice per track. For every condition:
+One threshold per engine (the one at which it takes 3 dB from the clean voices), one voice per track. For every condition:
 what the sibilants lose (against the clean ones: a detector that breaks loses its grip), the first 10 ms, and what bursts, soft
 fricatives and vowels lose. Then sounds without a single sibilant: the share of time in which the high band is changed.
 
@@ -29,7 +29,7 @@ from zd.render import render  # noqa: E402
 
 VOICES = ("F05", "M05", "F08", "M08")
 FS = 48000
-ENGINES = {"Classic": {"engine": 0, "threshold": -9.7}, "Neural": {"engine": 1, "threshold": -11.3}}
+ENGINES = {"Classic": {"engine": 0}, "Neural": {"engine": 1}, "Studio": {"engine": 2}}
 
 
 def lowpass(x, hz):
@@ -112,12 +112,24 @@ CONDITIONS = {
 }
 
 
+def balance(args):
+    """The threshold at which these settings take 3 dB from the sibilants of the clean voices."""
+    sets, count = args
+    data = [B.material((s,), count) for s in VOICES]
+    lo, hi = -40.0, 10.0
+    for _ in range(9):
+        t = 0.5 * (lo + hi)
+        d = np.mean([B.sibilant_change(x, render(x, FS, dict(sets, threshold=t), telemetry=False).output[0], p) for x, p, _ in data])
+        lo, hi = (t, hi) if d < B.TARGET else (lo, t)
+    return dict(sets, threshold=0.5 * (lo + hi))
+
+
 def job(args):
-    cond, spk, count = args
+    cond, spk, count, engines = args
     x, phones, labels = B.material((spk,), count)
     z = CONDITIONS[cond](x, spk).astype(np.float64)
     out = {}
-    for name, sets in ENGINES.items():
+    for name, sets in engines.items():
         y = render(z, FS, sets, telemetry=False).output[0]
         # What the engine did to the band, measured where the clean recording says the sounds are.
         out[name] = B.measure(z, y, phones, labels)
@@ -125,7 +137,7 @@ def job(args):
 
 
 def negative(args):
-    kind, k = args
+    kind, k, engines = args
     if kind == "drums":
         x, fs = stems(("drums",), 20 + k * 8, 8)
     elif kind == "instruments":
@@ -141,7 +153,7 @@ def negative(args):
     n = int(0.01 * fs)
     fr = lambda v: np.mean(signal.sosfilt(hp, v)[: v.size // n * n].reshape(-1, n) ** 2, 1)
     ref, out = fr(x), {}
-    for name, sets in ENGINES.items():
+    for name, sets in engines.items():
         d = 10 * np.log10((fr(render(x, fs, sets, telemetry=False).output[0]) + 1e-13) / (ref + 1e-13))
         out[name] = (100 * np.mean(np.abs(d[ref > 1e-7]) > 1.0), 100 * np.mean(np.abs(d[ref > 1e-7]) > 0.3))
     return kind, out
@@ -152,25 +164,26 @@ def main():
     ap.add_argument("--count", type=int, default=6)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--workers", type=int, default=5)
-    ap.add_argument("--set", nargs="*", default=[], help="for both engines")
+    ap.add_argument("--set", nargs="*", default=[], help="for all engines")
+    ap.add_argument("--engines", nargs="*", default=list(ENGINES))
     a = ap.parse_args()
     extra = {k: float(v) for k, v in (s.split("=") for s in a.set)}
-    for e in ENGINES.values():
-        e.update(extra)
     t0 = time.time()
     names = [c for c in CONDITIONS if not a.only or any(o.lower() in c.lower() for o in a.only)]
     with ProcessPoolExecutor(a.workers) as pool:
-        res = list(pool.map(job, [(c, s, a.count) for c in names for s in VOICES]))
-        neg = [] if a.only else list(pool.map(negative, [(k, i) for k in ("drums", "instruments", "sung vowels") for i in range(4)]))
+        engines = dict(zip(a.engines, pool.map(balance, [(dict(ENGINES[e], **extra), a.count) for e in a.engines])))
+        print("thresholds:", ", ".join(f"{e} {s['threshold']:.1f}" for e, s in engines.items()), flush=True)
+        res = list(pool.map(job, [(c, s, a.count, engines) for c in names for s in VOICES]))
+        neg = [] if a.only else list(pool.map(negative, [(k, i, engines) for k in ("drums", "instruments", "sung vowels") for i in range(4)]))
     keys = [("sibilants", "S"), ("onset", "first 10"), ("/t/", "/t/"), ("/f th/", "/f th/"), ("vowels", "vowels"), ("spread", "spread")]
-    print("| condition | " + " | ".join(f"{t}: C / N" for _, t in keys) + " |")
+    print("| condition | " + " | ".join(f"{t}: {' / '.join(e[0] for e in engines)}" for _, t in keys) + " |")
     for c in names:
         r = [o for q, _, o in res if q == c]
-        print(f"| {c} | " + " | ".join(" / ".join(f"{np.mean([o[e][k] for o in r]):+.2f}" for e in ENGINES) for k, _ in keys) + " |")
+        print(f"| {c} | " + " | ".join(" / ".join(f"{np.mean([o[e][k] for o in r]):+.2f}" for e in engines) for k, _ in keys) + " |")
     for kind in ("drums", "instruments", "sung vowels"):
         r = [o for q, o in neg if q == kind]
         if r:
-            print(f"{kind}: time changed by more than 1 dB: " + ", ".join(f"{e} {np.mean([o[e][0] for o in r]):.2f} % (more than 0.3 dB: {np.mean([o[e][1] for o in r]):.2f} %)" for e in ENGINES))
+            print(f"{kind}: time changed by more than 1 dB: " + ", ".join(f"{e} {np.mean([o[e][0] for o in r]):.2f} % (more than 0.3 dB: {np.mean([o[e][1] for o in r]):.2f} %)" for e in engines))
     print(f"{time.time() - t0:.0f} s")
 
 

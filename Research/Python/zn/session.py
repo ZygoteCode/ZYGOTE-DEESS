@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import shutil
 import time
 
 import torch
@@ -29,12 +30,14 @@ def one(arguments):
 
 
 def preflight(a, common):
-    """The whole session in miniature on the real device. Returns the milliseconds per step of the two networks."""
+    """The whole session in miniature on the real device."""
     size = sum((train.STORE / f"{n}.npz").stat().st_size for n in train.LABELLED + train.PLAIN + train.NEVER) / 2 ** 20
     small = ["--steps", "14", "--checks", "2", "--limit", "500000", "--valid-seconds", "60", "--ballast", f"{size:.0f}"]
     one(["studio", "--name", "preflight_studio", *common, *a.studio.split(), *small])
     train.label("preflight_studio", a.device, 500000)
     one(["live", "--name", "preflight_live", "--teacher", "preflight_studio", *common, *a.live.split(), *small])
+    for name in ("preflight_studio", "preflight_live"):
+        shutil.rmtree(train.RUNS / name, ignore_errors=True)
     print("preflight passed", flush=True)
 
 

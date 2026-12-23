@@ -89,9 +89,9 @@ $$G^*=g\cdot\sigma\!\left(\frac{\text{logit}\,p+\ln(c_1/c_0)}{q-1}\right)$$
 $\big(\tfrac{G}{g-G}\big)^{q-1}=\tfrac{p\,c_1}{(1-p)\,c_0}$, cioè $\ln\tfrac{G/g}{1-G/g}=\tfrac{1}{q-1}\big(\text{logit}\,p+\ln\tfrac{c_1}{c_0}\big)$. ∎
 
 - **Sensitivity e Confidence Threshold** sommano al logit proprio $\ln(c_1/c_0)$: hanno un significato esatto.
-- **$q=4/3$ e $c_1/c_0=e^{-0{,}8}=0{,}45$.** Un errore doppio pesa 2,5 volte, e spegnere altro costa 2,2 volte più che lasciare un po' di
+- **$q=4/3$ e $c_1/c_0=e^{-1{,}6}=0{,}2$.** Un errore doppio pesa 2,5 volte, e spegnere altro costa 5 volte più che lasciare un po' di
   sibilante. Con $q=2$ e costi uguali la quota è $p$ stesso: un dubbio del 10 % toglie già il 10 % della riduzione a una vocale o a una
-  /t/. Prudenza e dubbio (4.3) si scelgono su voci mai usate per addestrare con [`zn/judge.py`](../../Research/Python/zn/judge.py) `--tune`, che applica
+  /t/. Prudenza ed esponente si scelgono su voci mai usate per addestrare con [`zn/judge.py`](../../Research/Python/zn/judge.py) `--tune`, che applica
   le regole del motore ai livelli di banda.
 - **Il logit va tarato.** Le scene di addestramento sono piene di inizi e di casi difficili: la rete impara probabilità giuste nell'ordine, non nel
   valore. Per ogni ritardo una retta adattata su voci ordinarie, $\text{logit}'=\alpha\,\text{logit}+\beta$ (Platt 1999), le trasforma in vere
@@ -118,9 +118,9 @@ livello sentito per ultimo resta, con il peso di 30 ms, finché la voce non torn
 ### 4.3 Gli attacchi secchi
 
 Una /t/ lunga e soffiata assomiglia a una S per spettro e livello. Ciò che la tradisce è come comincia: silenzio prima (25–6 ms prima, oltre
-18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Sulle voci di addestramento lo fa il 71 % degli scoppi forti e l'8 % degli inizi di
-sibilante. Non è una prova, quindi vale un **dubbio**: il logit perde $D\,a\,e^{-t/30\,\text{ms}}$, con $a\in[0,1]$ la forza dell'attacco, $t$ il
-tempo trascorso e $D$ regolato da Transient Protection (6 al valore di serie). Più il rumore dura, meno il dubbio pesa.
+18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Con le prime reti di prova serviva un dubbio aggiunto a mano: il logit perdeva
+$D\,a\,e^{-t/30\,\text{ms}}$, con $a\in[0,1]$ la forza dell'attacco e $t$ il tempo trascorso. Con etichette rimesse sul suono e logit tarato la rete distingue da
+sola e il dubbio costa soltanto. Resta a disposizione dell'utente: Transient Protection oltre il 60 % di serie lo aggiunge, fino a $D=6$.
 
 **Verifica prima dell'addestramento vero**, con reti di prova da pochi minuti di processore: 4 voci mai usate per addestrarle, una per
 traccia, 12 frasi ciascuna, audio elaborato dal motore vero, soglia cercata perché le sibilanti perdano 3 dB in ogni caso.
@@ -149,8 +149,10 @@ La rete non sa quale soglia sceglierà l'utente. Il costo misura l'errore della 
 una per ogni cosa che la rete dice. Con $z\in\{0,1\}$ e $\lambda$ la verità, $E_T(\mu,s)=s\ln(1+e^{(\mu-T)/s})$ e
 $\varphi(x)=12(1-e^{-x/12})$ (oltre una certa riduzione intervengono Range e guardia):
 
-$$\mathcal L_p=\sum_\tau\omega_\tau\int\Big[z\,\big|\kappa_p\,\varphi(\bar E_T)-\varphi(\max(0,\lambda-T))\big|^{q}+(1-z)\,e^{0{,}8}\big|\kappa_p\,\varphi(\bar E_T)\big|^{q}\Big]dT,
-\qquad \kappa_p=\sigma\big(3(\text{logit}\,p-0{,}8)\big),\quad q=\tfrac43$$
+$$\mathcal L_p=\sum_\tau\omega_\tau\int\Big[z\,\big|\kappa_p\,\varphi(\bar E_T)-\varphi(\max(0,\lambda-T))\big|^{q}+(1-z)\,e^{c}\big|\kappa_p\,\varphi(\bar E_T)\big|^{q}\Big]dT,
+\qquad \kappa_p=\sigma\big(3(\text{logit}\,p-c)\big),\quad q=\tfrac43$$
+
+($c=1{,}5$ sul logit grezzo: lì cade, dopo la taratura, la prudenza del motore)
 
 $$\mathcal L_\Lambda=\sum_{\tau:\,z=1}\omega_\tau\int\Big(E_T(\mu,s)-\max(0,\lambda-T)\Big)^2dT$$
 
@@ -170,7 +172,16 @@ risposta comoda. Il quadrato è necessario: con $q=4/3$ la scala più economica 
 
 **Il peso dell'udibile.** $\omega_\tau$ cresce con il livello della banda alta in quell'istante (10 dB = un fattore 2), è 2,5 volte
 più grande nei primi 14 ms di ogni sibilante, 3 volte sugli scoppi e 2 sulle fricative morbide: un errore dove non c'è nulla da
-sentire non insegna nulla. Nei 4 ms prima di un inizio non si giudica niente: il rumore sta già salendo, e un guadagno che si muove lì non si sente.
+sentire non insegna nulla.
+
+**Una S comincia 4 ms prima della sua etichetta.** L'etichetta segna la metà della salita, e nessuno sa dire al millisecondo dove una S comincia. Una rete a cui lo
+si chiede risponde con un dubbio, e quel dubbio costa i primi millisecondi di ogni sibilante: con 13 ms di suono già sentiti, all'inizio dava ancora
+$p=0{,}7$. Contando come sibilante anche gli ultimi 4 ms prima, dove il rumore sta già salendo e un guadagno che si muove non si sente, il dubbio sull'*istante* cade
+prima dell'inizio e resta solo quello che conta: *se* è una sibilante. Misurato su due reti di prova uguali in tutto il resto: primi 10 ms da −2,15 a −2,29 dB a
+5 ms di latenza, da −1,97 a −2,12 a latenza zero; scoppi e vocali uguali entro 0,01 dB.
+
+**Una S si sente o non si sente tutta intera.** Sotto un rumore di fondo i primi millisecondi, i più deboli, spariscono per primi: giudicati uno per uno
+insegnerebbero che in una stanza rumorosa le S cominciano tardi. La domanda "si sente?" si fa sull'energia dell'intera sibilante.
 
 Termini ausiliari: entropia incrociata su $p$, verosimiglianza logistica di $\lambda$ (tiene $s$ calibrato), spettro, classe del suono, quota per banda.
 

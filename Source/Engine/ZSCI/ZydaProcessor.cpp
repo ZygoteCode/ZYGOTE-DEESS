@@ -467,7 +467,8 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     // detection controls
     c.sensitivityBias = 4.0 * (clamp01 (p.sensitivity / 100.0) - 0.5);
     c.selectivity = clamp01 (p.selectivity / 100.0);
-    c.attackDoubt = s.guardEnabled ? 10.0 * clamp01 (p.transientProtection / 100.0) : 0.0;
+    // The network tells a /t/ from an S by itself; above its default, Transient Protection adds a doubt after every abrupt attack.
+    c.attackDoubt = s.guardEnabled ? 15.0 * std::max (0.0, clamp01 (p.transientProtection / 100.0) - 0.6) : 0.0;
     c.neuralShift = c.sensitivityBias - 4.0 * (clamp01 (p.confidenceThreshold / 100.0) - 0.5) - 4.0 / 0.6 * s.onThresholdOffset;
     c.transientGate = s.guardEnabled ? clamp01 (p.transientProtection / 100.0) : 0.0;
     const double character = clamp01 (p.characterPreservation / 100.0);

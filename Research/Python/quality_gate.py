@@ -39,7 +39,7 @@ from zd.render import ROOT, exe, render  # noqa: E402
 FS = 48000.0
 HP2K = signal.butter(4, 2000.0, "high", fs=FS, output="sos")
 HP3K = signal.butter(4, 3000.0, "high", fs=FS, output="sos")
-SETTINGS = {  # every setting with the Neural engine (0.6.0), against the same setting of the reference; --engine 0: Classic
+SETTINGS = {  # every setting with a network (0.6.0; --engine), against the same setting of the reference
     "default": {},
     "zero latency": {"performance": 0},
     "high quality": {"performance": 3, "mode": 5},
@@ -121,7 +121,7 @@ def singer_job(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reference", default="0.5.0")
-    ap.add_argument("--engine", type=int, default=1, help="1: Neural, 0: Classic")
+    ap.add_argument("--engine", type=int, default=1, help="1: Neural, 2: Studio, 0: Classic")
     ap.add_argument("--quick", action="store_true", help="fewer sentences, for a first look")
     ap.add_argument("--only", nargs="*", help="only these settings (development); the full gate decides")
     ap.add_argument("--test", action="store_true", help="final report: the test speakers and singers, once, after the design is frozen")

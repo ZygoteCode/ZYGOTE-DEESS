@@ -201,7 +201,7 @@ private:
         int aligned = 0;          // Neural: how many samples after an instant the network speaks about it (0 with Classic)
         int neuralLag = 0;        // index of the output it does that with
         double neuralShift = 0.0; // logit added by Sensitivity and Confidence Threshold
-        double attackDoubt = 0.0; // Transient Protection: logit taken at an abrupt attack out of quiet
+        double attackDoubt = 0.0; // Transient Protection above 60 %: logit taken at an abrupt attack out of quiet
         EventTracker::Config tracker;
         DynamicControl::Config dynamics;
         double attackS = 0.001, releaseS = 0.04;

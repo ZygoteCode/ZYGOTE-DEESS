@@ -31,11 +31,11 @@ struct SibilanceEstimate
     /** Share of the full reduction to apply when a sibilant is only probable. If an error of e dB costs |e|^q, the best
         answer to "g dB with probability p, else 0" is g / (1 + ((1 - p) / p)^(1 / (q - 1))): the logit divided by q - 1.
         shift: the logarithm of the ratio between the cost of leaving a sibilant and that of dulling something else.
-        q = 4/3 (an error twice as large counts 2.5 times) and a ratio of 0.45 (kCaution; Sensitivity moves it) were chosen on
-        four voices no network was trained on: against the mean square with equal costs, vowels and stop bursts lose half as
-        much, and the first milliseconds of the sibilants as much as before. */
+        q = 4/3 (an error twice as large counts 2.5 times) and the ratio e^kCaution (Sensitivity moves it) are chosen on ten
+        voices no network is trained on (Research/Python/zn/judge.py --tune). The logits are calibrated when the weights are
+        written: they are the log-odds of a sibilant in ordinary recordings, so one caution serves every lag and network. */
     static constexpr double kCostExponent = 4.0 / 3.0;
-    static constexpr double kCaution = -0.8;
+    static constexpr double kCaution = -1.6;
     [[nodiscard]] double presence (double shift = 0.0) const noexcept { return 1.0 / (1.0 + std::exp (-(logit + shift) / (kCostExponent - 1.0))); }
 };
 

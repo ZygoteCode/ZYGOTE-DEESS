@@ -21,8 +21,8 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
    Low Latency il motore Studio usa la rete dal vivo: quei modi mantengono la promessa.
 5. **Sotto altri suoni** la rete stima quale quota di ogni banda è della sibilante: la banda perde solo ciò che spetta alla sibilante
    (`sharedReduction`).
-6. **Il gate degli scoppi di Classic non si applica** in Neural: toglierebbe riduzione all'inizio di ogni S. Al suo posto un dubbio solo sugli
-   attacchi secchi dal silenzio (`AttackDetector`), regolato da Transient Protection.
+6. **Il gate degli scoppi di Classic non si applica** in Neural: toglierebbe riduzione all'inizio di ogni S. La rete distingue da sola; Transient
+   Protection oltre il 60 % di serie aggiunge un dubbio dopo gli attacchi secchi dal silenzio (`AttackDetector`).
 7. **Riferimento di voce**: media di potenza di un secondo invece della media in dB; **livello allargato** attorno alla S solita di quella voce
    quanto la rete è incerta. Insieme rendono Neural più uniforme di Classic già con una rete di prova.
 8. **Il livello della voce resta dopo una pausa.** Prima, dopo tre secondi di silenzio, il riferimento tornava alla media in dB, più bassa di 1,5 dB: la prima

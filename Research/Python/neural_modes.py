@@ -30,7 +30,9 @@ EASY = {"leveler": 1, "whistle": 1}
 MODES = {
     "5 ms (default)": {}, "Zero Latency": {"performance": 0}, "15 ms": {"lookahead": 5}, "High Quality": {"performance": 3, "mode": 5},
     "S Leveler + De-Whistle": EASY, "S Leveler + De-Whistle, Zero Latency": dict(EASY, performance=0), "Listen Ahead": dict(EASY, levelerLookahead=1),
+    "Studio": {"lookahead": 5}, "Studio, S Leveler + De-Whistle": dict(EASY, lookahead=5),
 }
+# "Studio" compares the Studio engine with Classic at its longest usual lookahead (15 ms).
 # key, title, direction (+1: higher is better), noise margin
 MEASURES = [("onset", "first 10 ms", -1, 0.03), ("/t/", "/t/", 0, 0.02), ("/k p/", "/k p/", 0, 0.02), ("/f th/", "/f th/", 0, 0.02), ("vowels", "vowels", 0, 0.02),
             ("spread", "spread", -1, 0.1), ("voices", "voices", -1, 0.3), ("lisp", "lisp %", -1, 0.6), ("whistle", "whistle %", -1, 3.0)]
@@ -38,7 +40,7 @@ MEASURES = [("onset", "first 10 ms", -1, 0.03), ("/t/", "/t/", 0, 0.02), ("/k p/
 
 def job(args):
     mode, engine, count = args
-    sets = dict(MODES[mode], engine=engine)
+    sets = dict(MODES[mode], engine=2 if engine and mode.startswith("Studio") else engine)
     knob = "levelerTarget" if sets.get("leveler") else "threshold"
     data = [B.material((s,), count) for s in VOICES]
     weight = [sum(q[0] in B.SIB for q in p) for _, p, _ in data]
