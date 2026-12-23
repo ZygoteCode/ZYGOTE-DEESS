@@ -1,5 +1,6 @@
 #include "Engine/ZSCI/ZydaProcessor.h"
 
+#include "Engine/ZNSE/Models/NeuralModels.h"
 #include "Engine/ZSCI/ParameterSpecs.h"
 
 #include <cmath>
@@ -74,6 +75,25 @@ double safeSplit (double split, double lowHz, double highHz) noexcept
     return std::clamp (split, lo, std::max (lo, highHz * 0.8));
 }
 
+/** Frequency of the highest band of a predicted sibilant (parabola through its neighbours, third octaves). */
+double expectedPeakHz (const SibilanceEstimate& e, const AnalysisFilterbank& bank) noexcept
+{
+    constexpr int kFirst = NeuralFrontEnd::kFirstHigh, n = SibilanceEstimate::kBands;
+    const auto psd = [&e] (int b) { return e.bandDb[(std::size_t) b] - 10.0 / 3.0 * 0.30103 * b; }; // per hertz
+    int best = 0;
+    for (int b = 1; b < n; ++b)
+        if (psd (b) > psd (best))
+            best = b;
+    double shift = 0.0;
+    if (best > 0 && best < n - 1)
+    {
+        const double den = psd (best - 1) - 2.0 * psd (best) + psd (best + 1);
+        if (den < -1.0e-9)
+            shift = std::clamp (0.5 * (psd (best - 1) - psd (best + 1)) / den, -0.5, 0.5);
+    }
+    return bank.centreHz (std::min (kFirst + best, bank.size() - 1)) * std::pow (2.0, shift / 3.0);
+}
+
 double bandwidthOctaves (double q) noexcept
 {
     return 2.0 * std::asinh (1.0 / (2.0 * std::max (q, 0.05))) / std::log (2.0);
@@ -114,6 +134,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         a.dynamics.prepare (a.features.filterbank());
         a.detectorDelay.prepare (maxLatency + maxLeveler);
         a.leveler.prepare (controlRate);
+        a.neural.prepare (fs, a.features.filterbank(), models::liveWeights());
     }
     for (auto& l : lanes)
     {
@@ -176,6 +197,9 @@ void ZydaProcessor::reset() noexcept
     for (auto& a : analyses)
     {
         a.features.reset();
+        a.neural.reset();
+        a.alignedProbs = {};
+        a.alignedVector = {};
         a.tracker.reset();
         a.zcfm.reset();
         a.scLowCut.reset();
@@ -273,8 +297,9 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     const bool wasAuto = c.autoLookahead;
     const int previousLookahead = c.lookahead, previousRamp = c.rampSamples;
     const bool stage2Was = c.dynamics.stage2, preservedWas = c.p.listen == ListenMode::Preserved;
-    const bool levelerWas = c.leveler, whistleWas = c.whistle;
+    const bool levelerWas = c.leveler, whistleWas = c.whistle, neuralWas = c.neural;
     c.p = p;
+    c.neural = p.engine == DetectorEngine::Neural && models::liveWeights().valid;
     c.strategy = strategyFor (p.mode);
     const ModeStrategy& s = c.strategy;
 
@@ -287,7 +312,7 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
     c.fftSize = fftSizeFor (p.performance, fs);
 
     const int look = lookaheadSamplesFor (p, fs);
-    c.autoLookahead = p.lookahead == LookaheadChoice::Auto && look > 0;
+    c.autoLookahead = p.lookahead == LookaheadChoice::Auto && look > 0 && ! c.neural;
     if (c.spectral)
     {
         c.lookahead = std::max (c.fftSize / 2, look);
@@ -388,10 +413,29 @@ void ZydaProcessor::applyConfig (const ZydaParameters& p) noexcept
         c.rampSamples = std::clamp ((int) std::lround (1.5 * typicalRise * 1.0e-3 * fs), 1, std::max (1, c.lookahead / 2));
     else
         c.rampSamples = std::min (c.lookahead, std::max (1, (int) std::lround (c.attackS * fs)));
+    c.aligned = 0;
+    if (c.neural)
+    {
+        // The lookahead is spent on certainty, all but the ramp: the network speaks about the instant k ms before its
+        // newest millisecond, with the largest k that leaves the attack (at least a millisecond) to the ramp.
+        const NeuralEstimator& n = analyses[0].neural;
+        const int hop = n.frameSamples();
+        const int ramp = c.lookahead > 0 ? std::clamp ((int) std::lround (c.attackS * fs), std::min (hop, c.lookahead), c.lookahead) : 0;
+        c.neuralLag = n.findLag ((c.lookahead - ramp) / hop - 1);
+        c.aligned = (n.lagMilliseconds (c.neuralLag) + 1) * hop;
+        c.rampSamples = std::max (0, c.lookahead - c.aligned);
+        for (auto& a : analyses)
+        {
+            if (! neuralWas)
+                a.neural.reset();
+            a.neural.setAlignedLag (c.neuralLag);
+        }
+    }
 
     // detection controls
     c.sensitivityBias = 4.0 * (clamp01 (p.sensitivity / 100.0) - 0.5);
     c.selectivity = clamp01 (p.selectivity / 100.0);
+    c.neuralShift = c.sensitivityBias - 4.0 * (clamp01 (p.confidenceThreshold / 100.0) - 0.5) - 4.0 / 0.6 * s.onThresholdOffset;
     c.transientGate = s.guardEnabled ? clamp01 (p.transientProtection / 100.0) : 0.0;
     const double character = clamp01 (p.characterPreservation / 100.0);
     c.characterQScale = std::pow (2.0, 1.0 - 2.0 * character);
@@ -446,7 +490,7 @@ void ZydaProcessor::configureShapers (Lane& l) noexcept
 {
     const Config& c = config;
     for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
-        s->configure (c.lookahead, c.rampSamples, c.holdSamples, c.attackS, c.releaseS);
+        s->configure (c.lookahead, c.rampSamples, c.neural ? (int) std::lround (0.4 * c.holdSamples) : c.holdSamples, c.attackS, c.releaseS);
     l.anticipation.configure (c.lookahead, c.rampSamples);
     // The leveler lets go faster than the threshold stages: its gain does not fade with the level.
     l.levelShaper.configure (c.lookahead, c.rampSamples, c.attackS, 0.3 * c.releaseS);
@@ -496,32 +540,71 @@ void ZydaProcessor::updateProfileDerived() noexcept
     }
 }
 
+void ZydaProcessor::listenClassic (Analysis& a) noexcept
+{
+    const Config& c = config;
+    const SibilanceFeatures& f = a.features.current();
+    ClassProbabilities probs = a.classifier.classify (f);
+    if (c.sensitivityBias != 0.0)
+    {
+        probs[kClassSibilant] *= std::exp (c.sensitivityBias);
+        double sum = 0.0;
+        for (const double v : probs)
+            sum += v;
+        for (auto& v : probs)
+            v /= sum;
+    }
+    a.probs = probs;
+    // Spectral Selectivity: high = only compact-spectrum sibilants; low = any high-band frication.
+    const double compact = smoothstep (f.contrastDb, 10.0, 22.0);
+    a.target = clamp01 (probs[kClassSibilant] * (1.0 - c.selectivity * (1.0 - compact))
+                        + std::max (0.0, 0.5 - c.selectivity) * probs[kClassNonSibilant]);
+    ClassProbabilities trackerInput = probs;
+    trackerInput[kClassSibilant] = a.target;
+    a.tracker.update (trackerInput, f, c.tracker);
+    a.zcfm.update (probs, f);
+}
+
+/** Neural engine: the network's answers take the place of the classifier. `probs` speaks about the newest millisecond and
+    feeds events, display and profile; `alignedProbs` about the instant that meets the gains computed now. */
+void ZydaProcessor::listenNeural (Analysis& a) noexcept
+{
+    const Config& c = config;
+    const SibilanceFeatures& f = a.features.current();
+    // Spectral Selectivity: neutral in the middle; above it only compact spectra count, below it any frication does.
+    const double loose = 1.0 - smoothstep (f.average8ms[1], 10.0, 22.0);
+    const double strict = std::max (0.0, 2.0 * c.selectivity - 1.0), open = std::max (0.0, 0.5 - c.selectivity);
+    const auto classes = [&] (const SibilanceEstimate& e, double shift)
+    {
+        ClassProbabilities q {};
+        const double p = e.probability (shift);
+        q[kClassSibilant] = clamp01 (p * (1.0 - strict * loose) + open * (1.0 - p) * e.kind[0]);
+        for (int k = 0; k < SibilanceEstimate::kKinds; ++k)
+            q[(std::size_t) (kClassNonSibilant + k)] = (1.0 - q[kClassSibilant]) * e.kind[(std::size_t) k];
+        return q;
+    };
+    a.probs = classes (a.neural.now(), c.sensitivityBias);
+    a.alignedProbs = classes (a.neural.aligned(), c.neuralShift);
+    a.target = a.probs[kClassSibilant];
+    a.tracker.update (a.probs, f, c.tracker);
+    a.zcfm.update (a.probs, f);
+    a.alignedVector = a.zcfm.vector();
+    a.alignedVector.sib = a.alignedProbs[kClassSibilant];
+    a.alignedVector.fric = a.alignedProbs[kClassNonSibilant];
+    a.alignedVector.trans = a.alignedProbs[kClassPlosive];
+    a.alignedVector.harm *= 1.0 - a.alignedProbs[kClassSibilant];
+}
+
 void ZydaProcessor::controlStep() noexcept
 {
     const Config& c = config;
     for (int ai = 0; ai < numAnalyses; ++ai)
     {
         Analysis& a = analyses[(std::size_t) ai];
-        const SibilanceFeatures& f = a.features.current();
-        ClassProbabilities probs = a.classifier.classify (f);
-        if (c.sensitivityBias != 0.0)
-        {
-            probs[kClassSibilant] *= std::exp (c.sensitivityBias);
-            double sum = 0.0;
-            for (const double v : probs)
-                sum += v;
-            for (auto& v : probs)
-                v /= sum;
-        }
-        a.probs = probs;
-        // Spectral Selectivity: high = only compact-spectrum sibilants; low = any high-band frication.
-        const double compact = smoothstep (f.contrastDb, 10.0, 22.0);
-        a.target = clamp01 (probs[kClassSibilant] * (1.0 - c.selectivity * (1.0 - compact))
-                            + std::max (0.0, 0.5 - c.selectivity) * probs[kClassNonSibilant]);
-        ClassProbabilities trackerInput = probs;
-        trackerInput[kClassSibilant] = a.target;
-        a.tracker.update (trackerInput, f, c.tracker);
-        a.zcfm.update (probs, f);
+        if (c.neural)
+            listenNeural (a);
+        else
+            listenClassic (a);
         if (ai == 0 && a.tracker.justFinished()) // one profile per voice: events of the first analysis
         {
             profile.addEvent (a.tracker.summary(), splitHz);
@@ -539,9 +622,13 @@ void ZydaProcessor::controlStep() noexcept
     {
         Analysis& a = analyses[(std::size_t) ai];
         const double voice = (c.p.stereo == StereoMode::DualMono || numAnalyses == 1) ? a.features.current().voiceDb : sharedVoice;
-        a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.eventPeakHz(), a.zcfm.vector(),
-                                        a.features.filterbank(), typicalRel, voice, c.dynamics);
-        if (a.probs[kClassSibilant] > 0.4)
+        if (c.neural)
+            a.demands = a.dynamics.computeExpected (a.neural.aligned(), a.alignedProbs[kClassSibilant], a.alignedProbs[kClassVoiced],
+                                                    a.tracker.eventPeakHz(), a.alignedVector, typicalRel, voice, a.features.current().levelDb, c.dynamics);
+        else
+            a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.eventPeakHz(), a.zcfm.vector(),
+                                            a.features.filterbank(), typicalRel, voice, c.dynamics);
+        if ((c.neural ? a.alignedProbs : a.probs)[kClassSibilant] > 0.4)
         {
             a.centreS = a.demands.centreSHz + aCentre * (a.centreS - a.demands.centreSHz);
             a.centreSh = a.demands.centreShHz + aCentre * (a.centreSh - a.demands.centreShHz);
@@ -570,12 +657,15 @@ void ZydaProcessor::controlStep() noexcept
         const auto mixLink = [link] (double mine, double theirs) { return link * std::max (mine, theirs) + (1.0 - link) * mine; };
         const RegionDemands& dm = own.demands;
         const RegionDemands& dt = other.demands;
-        l.demandS = std::min (mixLink (dm.s, dt.s), floorDb);
-        l.demandSh = std::min (mixLink (dm.sh, dt.sh), floorDb);
-        l.demandStage2 = std::min (mixLink (dm.stage2, dt.stage2), floorDb);
-        l.demandBroadband = std::min (mixLink (dm.broadband, dt.broadband), c.dynamics.maxReductionDb);
-        l.requestS = std::min (mixLink (dm.requestS, dt.requestS), floorDb);
-        l.requestSh = std::min (mixLink (dm.requestSh, dt.requestSh), floorDb);
+        // Neural: the demand of a sibilant times the probability that one sounds, which is the best reduction in the mean
+        // square; Classic leaves the confidence to the shapers.
+        const double wm = c.neural ? own.alignedProbs[kClassSibilant] : 1.0, wt = c.neural ? other.alignedProbs[kClassSibilant] : 1.0;
+        l.demandS = std::min (mixLink (wm * dm.s, wt * dt.s), floorDb);
+        l.demandSh = std::min (mixLink (wm * dm.sh, wt * dt.sh), floorDb);
+        l.demandStage2 = std::min (mixLink (wm * dm.stage2, wt * dt.stage2), floorDb);
+        l.demandBroadband = std::min (mixLink (wm * dm.broadband, wt * dt.broadband), c.dynamics.maxReductionDb);
+        l.requestS = std::min (mixLink (wm * dm.requestS, wt * dt.requestS), floorDb);
+        l.requestSh = std::min (mixLink (wm * dm.requestSh, wt * dt.requestSh), floorDb);
 
         const bool otherDominates = link > 0.5 && std::max (dt.s, dt.sh) > std::max (dm.s, dm.sh);
         const Analysis& lead = otherDominates ? other : own;
@@ -591,6 +681,17 @@ void ZydaProcessor::controlStep() noexcept
         l.confidence = l.presence;
         l.eventActive = lead.tracker.isActive() ? 1.0 : 0.0;
         l.severity = std::max (dm.severity, link * dt.severity);
+        if (c.neural)
+        {
+            l.presence = std::max (wm, link * wt);
+            l.trans = std::max (own.alignedVector.trans, link * other.alignedVector.trans);
+            if (lead.alignedProbs[kClassSibilant] > 0.2)
+            {
+                l.peakHz = expectedPeakHz (lead.neural.aligned(), lead.features.filterbank());
+                l.centreS = lead.centreS;
+                l.centreSh = lead.centreSh;
+            }
+        }
 
         // Adaptive release: faster into the next vowel, slower inside long sibilants.
         double r = 1.0;
@@ -611,6 +712,8 @@ void ZydaProcessor::controlStep() noexcept
         // not touched; the reduction no longer spills into the vowel that follows.
         l.hfDrop = std::max (0.0, t.peakLevel() - lead.features.current().hfDb);
         r *= 1.0 - 0.97 * smoothstep (l.dropDelay.read (c.lookahead), 4.0, 10.0);
+        if (c.neural) // the network knows when the sibilant is over
+            r = 1.0 - 0.97 * smoothstep (1.0 - l.presence, 0.3, 0.7);
         l.releaseScale = r;
         // One exponential for the six shapers, and only when the scale moves.
         if (l.shapeS.setReleaseScale (r))
@@ -625,7 +728,8 @@ void ZydaProcessor::controlStep() noexcept
 
         // Filter geometry follows the event, aligned with the output. A wide cut sits on the energy
         // centroid of its region; a narrow one (high Q) on the event peak when that is in its region.
-        const double peakAligned = l.peakDelay.read (c.lookahead);
+        const int toOutput = c.lookahead - c.aligned; // Neural: the lanes are told about the instant c.aligned samples ago
+        const double peakAligned = l.peakDelay.read (toOutput);
         const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz, split = c.dynamics.splitHz;
         const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
         const double narrow = smoothstep (qS, 1.4, 2.4);
@@ -635,14 +739,14 @@ void ZydaProcessor::controlStep() noexcept
             const double target = peakInside ? peakAligned : centroid;
             return std::clamp (centroid * std::pow (target / centroid, narrow), lo, hi);
         };
-        l.cutHzS = centre (l.centreSDelay.read (c.lookahead), peakAligned >= split);
-        l.cutHzSh = centre (l.centreShDelay.read (c.lookahead), peakAligned < split);
+        l.cutHzS = centre (l.centreSDelay.read (toOutput), peakAligned >= split);
+        l.cutHzSh = centre (l.centreShDelay.read (toOutput), peakAligned < split);
         l.cutS.setBand (l.cutHzS, qS);
         l.cutSh.setBand (l.cutHzSh, 0.8 * qS);
         l.cutStage2.setBand (std::clamp (peakAligned, lo, hi), 4.0);
         l.split.setFrequency (std::max (lo, std::min (peakAligned, typicalS) * c.splitShelfRatio));
         // Monitor probes listen to the output, which the STFT modes delay by N/2 more than the gains.
-        const double peakOut = std::clamp (l.peakDelay.read (c.latency), lo, hi);
+        const double peakOut = std::clamp (l.peakDelay.read (c.latency - c.aligned), lo, hi);
         l.probeIn.setParameters (peakOut, 1.4, fs);
         l.probeOut.setParameters (peakOut, 1.4, fs);
 
@@ -892,7 +996,20 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     // what they remember are zero too, they rest (restartThresholdStages() when the leveler goes off).
     double grS = 0.0, grSh = 0.0, gr2 = 0.0, grBb = 0.0, reqS = 0.0, reqSh = 0.0;
     const bool thresholdRests = c.leveler && l.thresholdQuiet > c.thresholdMemory;
-    if (! thresholdRests)
+    if (c.neural && ! thresholdRests)
+    {
+        grS = l.shapeS.processAligned (l.demandS);
+        grSh = l.shapeSh.processAligned (l.demandSh);
+        gr2 = c.dynamics.stage2 ? l.shapeStage2.processAligned (l.demandStage2) : 0.0;
+        grBb = c.processing == Processing::WideBand ? l.shapeBroadband.processAligned (l.demandBroadband) : 0.0;
+        if (c.p.listen == ListenMode::Preserved)
+        {
+            reqS = l.shapeReqS.processAligned (l.requestS);
+            reqSh = l.shapeReqSh.processAligned (l.requestSh);
+        }
+        l.thresholdQuiet = c.leveler && std::max ({ grS, grSh, gr2, grBb, reqS, reqSh }) == 0.0 ? l.thresholdQuiet + 1 : 0;
+    }
+    else if (! thresholdRests)
     {
         l.anticipation.process (l.confidence, l.eventActive);
         const ShaperAnticipation& ahead = l.anticipation;
@@ -916,9 +1033,9 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
     l.dropDelay.push (l.hfDrop);
     l.severityDelay.push (l.severity);
     l.voicingDelay.push (l.voicing);
-    const double transA = l.transDelay.read (c.lookahead);
+    const double transA = l.transDelay.read (c.lookahead - c.aligned);
     // Read where they are used: severity by the Hybrid assist, presence by the monitors (aligned with the output).
-    const auto severityNow = [&] { return l.severityDelay.read (c.lookahead); };
+    const auto severityNow = [&] { return l.severityDelay.read (c.lookahead - c.aligned); };
 
     // Transient protection: a burst aligned with the output passes even under a lookahead ramp.
     const double gate = 1.0 - c.transientGate * clamp01 (transA);
@@ -953,7 +1070,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
             // own whistles and resonances, exactly what must be reduced.
             mask.harmonicProtection = c.harmonicProtection * l.voicingDelay.read (c.lookahead);
             mask.floorGain = c.floorGain;
-            const double peakA = l.peakDelay.read (c.lookahead);
+            const double peakA = l.peakDelay.read (c.lookahead - c.aligned);
             const double qS = std::clamp (c.strategy.cutQ * c.characterQScale, 0.3, 8.0);
             const double widthS = 2.0 * bandwidthOctaves (qS), widthSh = 2.0 * bandwidthOctaves (0.8 * qS);
             const double lo = c.dynamics.lowHz, hi = c.dynamics.highHz;
@@ -1045,7 +1162,7 @@ double ZydaProcessor::processLane (Lane& l, double x, double dryAligned, double&
         const double bandOut = l.probeOut.process (y).bpNormalised;
         const double gGuard = reductionToGain (std::max (grS, grSh));
         const double gReq = reductionToGain (std::max (reqS * gate, reqSh * gate));
-        const double presA = l.presenceDelay.read (c.latency);
+        const double presA = l.presenceDelay.read (c.latency - c.aligned);
         switch (lm)
         {
             case ListenMode::Preserved:
@@ -1099,6 +1216,9 @@ void ZydaProcessor::writeTelemetry (double input, double output) noexcept
     r[kTelLevelerVoice] = (float) powerToDb (a.leveler.voicePowerMean());
     r[kTelWhistleHz] = (float) deeper.hz;
     r[kTelWhistleDepth] = (float) deeper.depthDb;
+    r[kTelAlignedP] = (float) (config.neural ? a.alignedProbs[kClassSibilant] : 0.0);
+    r[kTelExpectedDb] = (float) (config.neural ? a.neural.aligned().levelDb : kFloorDb);
+    r[kTelExpectedScale] = (float) (config.neural ? a.neural.aligned().scaleDb : 0.0);
     ++telRows;
 }
 
@@ -1132,7 +1252,7 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         const ZydaParameters& p = pending;
         const bool topology = latencyFor (p, fs) != config.latency + config.levelerDelay || spectralFor (p) != config.spectral
                               || effectiveProcessing (p) != config.processing || p.performance != config.p.performance
-                              || p.stereo != config.p.stereo;
+                              || p.stereo != config.p.stereo || p.engine != config.p.engine;
         if (topology)
         {
             switchTarget = p;
@@ -1223,6 +1343,8 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
             if (highCut)
                 det = an.scHighCut.process (det).lp;
             refreshed = an.features.process (det) || refreshed;
+            if (config.neural)
+                an.neural.process (an.features.filterbank());
             an.detectorDelay.push (det);
             if (needCoherence)
             {

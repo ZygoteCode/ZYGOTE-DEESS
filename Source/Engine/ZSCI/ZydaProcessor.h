@@ -9,6 +9,7 @@
 #include "Engine/ZDCE/DynamicControl.h"
 #include "Engine/ZIG/IntelligibilityGuard.h"
 #include "Engine/ZLPE/GainShaper.h"
+#include "Engine/ZNSE/NeuralEstimator.h"
 #include "Engine/ZSCE/SibilanceClassifier.h"
 #include "Engine/ZSCI/SibilanceProfile.h"
 #include "Engine/ZSCI/Telemetry.h"
@@ -107,6 +108,9 @@ private:
     {
         FeatureExtractor features;
         SibilanceClassifier classifier;
+        NeuralEstimator neural;    // runs only with the Neural engine
+        ClassProbabilities alignedProbs {}; // Neural: about the instant whose audio meets the gains computed now
+        ConsonantVector alignedVector;
         EventTracker tracker;
         ConsonantFidelityMatrix zcfm;
         DynamicControl dynamics;
@@ -185,6 +189,10 @@ private:
         int holdSamples = 0;
         int rampSamples = 0;
         bool autoLookahead = false;
+        bool neural = false;      // 0.6.0: the ZNSE network finds the sibilants
+        int aligned = 0;          // Neural: how many samples after an instant the network speaks about it (0 with Classic)
+        int neuralLag = 0;        // index of the output it does that with
+        double neuralShift = 0.0; // logit added by Sensitivity and Confidence Threshold
         EventTracker::Config tracker;
         DynamicControl::Config dynamics;
         double attackS = 0.001, releaseS = 0.04;
@@ -210,6 +218,8 @@ private:
 
     void applyConfig (const ZydaParameters& p) noexcept;
     void controlStep() noexcept;
+    void listenClassic (Analysis& a) noexcept;
+    void listenNeural (Analysis& a) noexcept;
     void configureShapers (Lane& lane) noexcept;
     double processLane (Lane& lane, double x, double dryAligned, double& probeIn, double& probeOut) noexcept;
     void writeTelemetry (double input, double output) noexcept;

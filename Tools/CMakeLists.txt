@@ -13,6 +13,12 @@ target_link_libraries(zygote_perf PRIVATE zygote_dsp)
 zygote_apply_compiler_options(zygote_perf)
 set_target_properties(zygote_perf PROPERTIES FOLDER "ZYGOTE")
 
+# zygote_features: the input of the ZNSE networks, for the training scripts (the code of the plug-in, so no second version).
+add_executable(zygote_features FeatureTool/Main.cpp)
+target_link_libraries(zygote_features PRIVATE zygote_dsp)
+zygote_apply_compiler_options(zygote_features)
+set_target_properties(zygote_features PROPERTIES FOLDER "ZYGOTE")
+
 # zygote_host: any VST3 offline on a WAV file (measurements against other de-essers).
 if (ZYGOTE_BUILD_PLUGIN)
     add_executable(zygote_host HostTool/Main.cpp)

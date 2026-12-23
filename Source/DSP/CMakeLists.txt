@@ -8,6 +8,9 @@ add_library(zygote_dsp STATIC
     ../Engine/ZSCI/ZydaParameters.cpp
     ../Engine/ZSCI/ParameterSpecs.cpp
     ../Engine/ZSCI/ZydaProcessor.cpp
+    ../Engine/ZNSE/Models/NeuralModels.cpp
+    ../Engine/ZNSE/Models/LiveNet.cpp
+    ../Engine/ZNSE/Models/StudioNet.cpp
 )
 
 target_include_directories(zygote_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

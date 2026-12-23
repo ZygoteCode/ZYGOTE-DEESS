@@ -4,6 +4,7 @@
 #include "DSP/Core/MathUtils.h"
 #include "Engine/ZCFM/ConsonantFidelityMatrix.h"
 #include "Engine/ZIG/IntelligibilityGuard.h"
+#include "Engine/ZNSE/NeuralEstimator.h"
 #include "Engine/ZSCE/SibilanceClassifier.h"
 
 #include <array>
@@ -158,6 +159,69 @@ public:
             d.guardStage2 = IntelligibilityGuard::solve (request, headroom, c, cfg.weights);
             const double primary = std::max (d.s, d.sh);
             d.stage2 = std::clamp (std::min (d.guardStage2.reductionDb, cfg.maxReductionDb - primary), 0.0, cfg.stage2RangeDb);
+        }
+        d.broadband = std::min (std::max (d.s, d.sh), cfg.rangeDb);
+        return d;
+    }
+
+    /** The same decision from what a ZNSE network expects of the whole sibilant (0.6.0): its level, with how sure the
+        network is of it, instead of the level of this instant. One reduction per sibilant, from its first sample; the doubt
+        widens the knee (expectedExcess). The result still has to be multiplied by the probability of a sibilant. */
+    RegionDemands computeExpected (const SibilanceEstimate& e, double pSibilant, double pVoiced, double eventPeakHz, const ConsonantVector& c,
+                                   double typicalRelDb, double voiceDb, double levelNowDb, const Config& cfg) const noexcept
+    {
+        RegionDemands d;
+        constexpr int kFirst = NeuralFrontEnd::kFirstHigh;
+        double s = 0.0, sh = 0.0, momentS = 0.0, momentSh = 0.0, whole = 0.0;
+        for (int b = 0; b < SibilanceEstimate::kBands; ++b)
+        {
+            const double p = dbToPower (e.bandDb[(std::size_t) b]);
+            const int band = kFirst + b;
+            whole += p;
+            if (band >= shFrom && band < sFrom)
+            {
+                sh += p;
+                momentSh += p * logCentre[(std::size_t) band];
+            }
+            else if (band >= sFrom && band < sTo)
+            {
+                s += p;
+                momentS += p * logCentre[(std::size_t) band];
+            }
+        }
+        d.centreSHz = std::exp2 (s > kMinPower ? momentS / s : logCentre[(std::size_t) sFrom]);
+        d.centreShHz = std::exp2 (sh > kMinPower ? momentSh / sh : logCentre[(std::size_t) shFrom]);
+
+        const double voice = voiceDb > kFloorDb + 1.0 ? voiceDb : levelNowDb;
+        const double reference = cfg.relative ? voice : 0.0;
+        d.sRelDb = powerToDb (s) - voice;
+        d.shRelDb = powerToDb (sh) - voice;
+        const double sLevel = powerToDb (s) - reference, shLevel = powerToDb (sh) - reference;
+        const double slope = 1.0 - 1.0 / std::max (cfg.ratio, 1.0);
+        const double tS = cfg.thresholdDb - 4.0 * cfg.focus, tSh = cfg.thresholdDb + 4.0 * cfg.focus;
+        double grS = slope * expectedExcess (sLevel - tS, e.scaleDb, cfg.kneeDb);
+        double grSh = slope * expectedExcess (shLevel - tSh, e.scaleDb, cfg.kneeDb);
+
+        d.severity = smoothstep (powerToDb (whole) - voice - typicalRelDb, 0.0, 6.0);
+        const double adapt = 1.0 - clamp01 (cfg.adaptiveReduction) * (1.0 - d.severity);
+        grS *= adapt;
+        grSh *= adapt;
+        const double balance = powerToDb (s) - powerToDb (sh);
+        d.requestS = grS * (0.25 + 0.75 * smoothstep (balance, -12.0, -3.0));
+        d.requestSh = grSh * (0.25 + 0.75 * smoothstep (-balance, -12.0, -3.0));
+        d.guardS = IntelligibilityGuard::solve (d.requestS, d.sRelDb - cfg.naturalDb, c, cfg.weights);
+        d.guardSh = IntelligibilityGuard::solve (d.requestSh, d.shRelDb - cfg.naturalDb, c, cfg.weights);
+        const double vowelGuard = 1.0 - clamp01 (cfg.brightness) * pVoiced * (1.0 - pSibilant);
+        d.s = std::min (d.guardS.reductionDb * vowelGuard, cfg.rangeDb);
+        d.sh = std::min (d.guardSh.reductionDb * vowelGuard, cfg.rangeDb);
+        if (cfg.stage2)
+        {
+            const bool sDominant = eventPeakHz >= cfg.splitHz;
+            const double over = (sDominant ? sLevel - d.s : shLevel - d.sh) - ((sDominant ? tS : tSh) + cfg.stage2OffsetDb);
+            const double request = (1.0 - 1.0 / 8.0) * expectedExcess (over, e.scaleDb, 3.0) * vowelGuard;
+            const double headroom = (sDominant ? d.sRelDb - d.s : d.shRelDb - d.sh) - cfg.naturalDb;
+            d.guardStage2 = IntelligibilityGuard::solve (request, headroom, c, cfg.weights);
+            d.stage2 = std::clamp (std::min (d.guardStage2.reductionDb, cfg.maxReductionDb - std::max (d.s, d.sh)), 0.0, cfg.stage2RangeDb);
         }
         d.broadband = std::min (std::max (d.s, d.sh), cfg.rangeDb);
         return d;

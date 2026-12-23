@@ -198,6 +198,22 @@ public:
         return state;
     }
 
+    /** Neural engine (0.6.0): the reduction already belongs to the sample that leaves the plug-in rampLength samples from
+        now, nothing is left to anticipate. The ramp reaches it in full on that sample; without lookahead, the attack. */
+    double processAligned (double reductionDb) noexcept
+    {
+        double v = hold.process (std::max (0.0, reductionDb));
+        if (rampLength > 0)
+            v = ramp.process (v);
+        if (v > state)
+            state = rampLength > 0 ? v : v + aAttack * (state - v);
+        else
+            state = v + aRelease * (state - v);
+        if (v < 1.0e-6 && state < 1.0e-6)
+            state = 0.0;
+        return state;
+    }
+
     [[nodiscard]] double value() const noexcept { return state; }
 
 private:
