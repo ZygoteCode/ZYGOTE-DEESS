@@ -144,13 +144,14 @@ addestrarle, una per traccia, 12 frasi ciascuna, audio elaborato dal motore vero
 | Classic, High Quality | −0,96 | −0,065 | −0,065 | −0,045 | 6,6 |
 | Neural, High Quality | −2,13 | −0,053 | −0,030 | −0,051 | 5,4 |
 | Classic, S Leveler + De-Whistle | −1,41 | −0,098 | −0,050 | −0,075 | 5,1 |
-| Neural, S Leveler + De-Whistle | −2,52 | +0,003 | −0,027 | −0,064 | 4,7 |
-| Studio, S Leveler + De-Whistle | −2,57 | −0,009 | +0,032 | −0,067 | 5,3 |
+| Neural, S Leveler + De-Whistle | −2,48 | 0,000 | −0,018 | −0,063 | 4,7 |
+| Studio, S Leveler + De-Whistle | −2,52 | −0,003 | +0,053 | −0,064 | 5,3 |
 | Classic, Listen Ahead | −1,60 | −0,112 | −0,056 | −0,074 | 5,0 |
-| Neural, Listen Ahead | −2,02 | −0,030 | −0,014 | −0,079 | 4,6 |
+| Neural, Listen Ahead | −2,04 | −0,027 | +0,004 | −0,080 | 4,6 |
 
-Su 81 misure in 9 modi, contro Classic: 46 migliori, 32 uguali entro il rumore, 3 peggiori di poco oltre il margine (distanza tra le voci con Listen Ahead 1,6 contro
-1,3 dB; fischi con Studio 44 contro 41 %; S forti e deboli con Studio e S Leveler 5,3 contro 5,2 dB).
+Su 81 misure in 9 modi, contro Classic: 46 migliori, 31 uguali entro il rumore, 4 peggiori di poco oltre il margine, nessuna a 5 ms, 15 ms, High Quality e Zero Latency:
+distanza tra le voci con Listen Ahead 1,6 contro 1,3 dB; fischi con Studio 44 contro 41 % e con Studio e S Leveler 14 contro 11 % (4 sibilanti su 132 ciascuno); S forti e deboli con
+Studio e S Leveler 5,3 contro 5,2 dB.
 
 Tutto il resto della catena è quella di sempre: adattività, guardia dell'intelligibilità in forma chiusa (ZIG), limiti.
 
