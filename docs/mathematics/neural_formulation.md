@@ -129,24 +129,28 @@ si possono aspettare. Con la rete Studio, che le sente finire, il problema non e
 De-Whistle cerca picchi stretti, e ne trovano anche le /f/ e le /t/ soffiate. Con Neural i tagli si aprono solo quanto la rete sente una sibilante nell'istante che li
 incontra.
 
-**Verifica prima dell'addestramento vero**, con reti di prova da pochi minuti di processore: 4 voci mai usate per addestrarle, una per
-traccia, 12 frasi ciascuna, audio elaborato dal motore vero, soglia cercata perché le sibilanti perdano 3 dB in ogni caso.
+**Verifica prima dell'addestramento vero**, con reti di prova da pochi minuti di processore ([`neural_modes.py`](../../Research/Python/neural_modes.py)): 4 voci mai usate per
+addestrarle, una per traccia, 12 frasi ciascuna, audio elaborato dal motore vero, soglia cercata perché le sibilanti perdano 3 dB in ogni caso.
 
 | | primi 10 ms | /t/ | /f th/ | vocali | S forti e deboli |
 |---|---|---|---|---|---|
-| Classic, 5 ms | −0,97 dB | −0,066 dB | −0,075 dB | −0,045 dB | 6,8 dB |
-| Neural, 5 ms | −1,83 | −0,031 | −0,079 | −0,039 | 6,1 |
-| Classic, Zero Latency | −0,55 | −0,058 | −0,073 | −0,042 | 6,8 |
-| Neural, Zero Latency | −1,47 | −0,030 | −0,090 | −0,035 | 6,4 |
-| Classic, 15 ms | −1,49 | −0,070 | −0,075 | −0,053 | 6,9 |
-| Neural, 15 ms | −1,59 | −0,026 | −0,041 | −0,032 | 6,2 |
-| Classic, High Quality | −0,97 | −0,066 | −0,066 | −0,045 | 6,6 |
-| Neural, High Quality | −1,75 | −0,032 | −0,074 | −0,042 | 5,7 |
+| Classic, 5 ms | −0,96 dB | −0,065 dB | −0,074 dB | −0,045 dB | 6,8 dB |
+| Neural, 5 ms | −2,23 | −0,061 | −0,035 | −0,050 | 5,6 |
+| Classic, Zero Latency | −0,55 | −0,058 | −0,074 | −0,042 | 6,8 |
+| Neural, Zero Latency | −1,80 | −0,059 | −0,039 | −0,048 | 5,8 |
+| Classic, 15 ms | −1,47 | −0,069 | −0,074 | −0,052 | 6,9 |
+| Neural, 15 ms | −2,29 | −0,036 | −0,028 | −0,051 | 5,4 |
+| Studio | −2,54 | −0,015 | −0,024 | −0,059 | 5,3 |
+| Classic, High Quality | −0,96 | −0,065 | −0,065 | −0,045 | 6,6 |
+| Neural, High Quality | −2,13 | −0,053 | −0,030 | −0,051 | 5,4 |
 | Classic, S Leveler + De-Whistle | −1,41 | −0,098 | −0,050 | −0,075 | 5,1 |
-| Neural, S Leveler + De-Whistle | −2,34 | −0,003 | −0,089 | −0,063 | 4,8 |
+| Neural, S Leveler + De-Whistle | −2,52 | +0,003 | −0,027 | −0,064 | 4,7 |
+| Studio, S Leveler + De-Whistle | −2,57 | −0,009 | +0,032 | −0,067 | 5,3 |
+| Classic, Listen Ahead | −1,60 | −0,112 | −0,056 | −0,074 | 5,0 |
+| Neural, Listen Ahead | −2,02 | −0,030 | −0,014 | −0,079 | 4,6 |
 
-Il margine di rumore di queste misure è 0,02 dB sulle consonanti e sulle vocali e 0,1 dB sull'uniformità: fuori margine resta solo /f th/ con
-S Leveler (0,04 dB).
+Su 81 misure in 9 modi, contro Classic: 46 migliori, 32 uguali entro il rumore, 3 peggiori di poco oltre il margine (distanza tra le voci con Listen Ahead 1,6 contro
+1,3 dB; fischi con Studio 44 contro 41 %; S forti e deboli con Studio e S Leveler 5,3 contro 5,2 dB).
 
 Tutto il resto della catena è quella di sempre: adattività, guardia dell'intelligibilità in forma chiusa (ZIG), limiti.
 
@@ -263,6 +267,11 @@ la banda da 3 kHz in su passa a metà strada, in dB, tra il corpo della sibilant
 ([`sharpen_labels.py`](../../Research/Python/sharpen_labels.py)); vicino a un altro rumore (uno scoppio, una /f/) si sposta al massimo di 8 ms.
 
 ## 9. Limiti
+
+- **Affricate.** Una /ch/ o una /j/ comincia come una /t/ soffiata: le reti di prova ne riconoscono metà o poco più (Classic quattro quinti), ma a pari lavoro le riducono
+  quanto o più di Classic (−1,1 e −1,4 dB con Neural e Studio contro −0,9).
+- **Fischi dentro una S.** Con un guadagno solo per tutta la S lo spettro resta com'era: fischia il 44 % delle S lunghe (46 % nell'originale, 38 % con Classic, che segue il
+  livello istante per istante e ne attenua qualcuno). De-Whistle le porta al 17,5 % con entrambi. Provato senza effetto: centro dei tagli sullo spettro misurato.
 
 - Prove d'ascolto non fatte: qui si parla di misure.
 - Le etichette vengono da un allineamento automatico, rimesso sul suono. Dopo una vocale nove inizi su dieci cadono entro 10 ms da quello acustico; dentro un

@@ -29,6 +29,7 @@ from zd.render import render  # noqa: E402
 VOICES = ("F05", "M05", "F08", "M08")
 MODES = {"5 ms": {}, "Zero Latency": {"performance": 0}, "S Leveler + De-Whistle": {"leveler": 1, "whistle": 1}, "Studio": {"engine": 2}}
 HARM = ("/t/", "/k p/", "/f th/", "vowels")
+INFO = ("/ch j/",)      # affricates: sibilants that begin like a stop, the first to be left out by too much caution
 
 
 def job(args):
@@ -49,7 +50,7 @@ def job(args):
         t = float(np.clip(t + (B.TARGET - d) / np.clip(slope, 0.25, 1.5), -19.9 if knob == "levelerTarget" else -50.0, -0.1 if knob == "levelerTarget" else 10.0))
     _, t, d, ys = min(seen, key=lambda q: q[0])
     ms = [B.measure(x, y, p, l) for (x, p, l), y in zip(data, ys)]
-    return mode, engine, caution, doubt, t, d, {k: float(np.mean([m[k] for m in ms])) for k in ("onset", "spread", *HARM)}
+    return mode, engine, caution, doubt, t, d, {k: float(np.mean([m[k] for m in ms])) for k in ("onset", "spread", *HARM, *INFO)}
 
 
 def main():
@@ -67,13 +68,13 @@ def main():
         rows = list(pool.map(job, jobs))
     for m in a.modes:
         classic = next(r for r in rows if r[0] == m and r[1] == 0)[-1]
-        print(f"\n{m}: Classic first 10 ms {classic['onset']:+.2f}, spread {classic['spread']:.1f}, " + ", ".join(f"{k} {classic[k]:+.3f}" for k in HARM))
+        print(f"\n{m}: Classic first 10 ms {classic['onset']:+.2f}, spread {classic['spread']:.1f}, " + ", ".join(f"{k} {classic[k]:+.3f}" for k in HARM + INFO))
         good = []
         for _, _, c, d, t, reached, o in [r for r in rows if r[0] == m and r[1]]:
             worse = [k for k in HARM if abs(o[k]) - abs(classic[k]) > 0.02]
             if not worse:
                 good.append((o["onset"], c, d))
-            print(f"   caution {c:+.1f} doubt {d:.0f}: threshold {t:6.2f} ({reached:+.2f}) first 10 ms {o['onset']:+.2f} spread {o['spread']:.2f} " + " ".join(f"{k} {o[k]:+.3f}" for k in HARM)
+            print(f"   caution {c:+.1f} doubt {d:.0f}: threshold {t:6.2f} ({reached:+.2f}) first 10 ms {o['onset']:+.2f} spread {o['spread']:.2f} " + " ".join(f"{k} {o[k]:+.3f}" for k in HARM + INFO)
                   + (f"   worse than Classic: {', '.join(worse)}" if worse else ""))
         print("   take: " + ("caution {1:+.1f}, doubt {2:.0f} (first 10 ms {0:+.2f})".format(*min(good)) if good else "none of these harms as little as Classic"))
     print(f"{time.time() - t0:.0f} s")

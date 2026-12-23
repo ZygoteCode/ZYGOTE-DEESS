@@ -73,7 +73,7 @@ class Store:
         self.names = list(pools)
         self.frames = at
         self.teacher = None
-        self.early, self.spare = EARLY, True
+        self.early = EARLY
 
     def bytes(self):
         return sum(getattr(self, k).numel() * getattr(self, k).element_size() for k in KEYS)
@@ -118,7 +118,7 @@ class Store:
             # doubt about the instant falls before the start and only the doubt about what it is remains. Not so after a stop or
             # an /f/ ("cats", "books"): what sounds there is their noise, loud and to be left alone.
             since, left, inside = out["since"], out["left"], out["since"] >= 0
-            own = ((out["cls"] == PLOSIVE) | (out["cls"] == NONSIB)) & self.spare
+            own = (out["cls"] == PLOSIVE) | (out["cls"] == NONSIB)
             front, begins = since == 0, torch.zeros_like(inside)      # the first millisecond of every sibilant, moving back
             since = torch.where(inside, since + self.early, since)
             for j in range(1, self.early + 1):

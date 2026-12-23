@@ -68,10 +68,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=12)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--skip", nargs="*", default=[])
     ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
     t0 = time.time()
-    modes = [m for m in MODES if not a.only or any(o.lower() in m.lower() for o in a.only)]
+    modes = [m for m in MODES if not a.only or any(o.lower() in m.lower() for o in a.only) and not any(o.lower() in m.lower() for o in a.skip)]
     with ProcessPoolExecutor(a.workers) as pool:
         res = {(m, e): (d, t, o) for m, e, d, t, o in pool.map(job, [(m, e, a.count) for m in modes for e in (0, 1)])}
     print("| | sibilants | " + " | ".join(t for _, t, _, _ in MEASURES) + " |")

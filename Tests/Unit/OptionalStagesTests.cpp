@@ -653,3 +653,45 @@ TEST_CASE ("Optional stages: every parameter at random while playing, both stage
     REQUIRE (changes > 2000);
     REQUIRE (highest < 60.0); // full scale, +24 dB of Output, +6 dB of Lift
 }
+
+TEST_CASE ("Meters: an event is shown while its sound leaves, whatever the latency", "[processor][meters]")
+{
+    constexpr double fs = 48000.0;
+    constexpr int start = 72000, length = 7200, block = 64;
+    // A voice-like tone, 150 ms of bright noise, the tone again.
+    std::vector<float> in (start * 2 + length, 0.0f);
+    std::mt19937 rng (5);
+    std::normal_distribution<double> gauss;
+    double hp = 0.0, last = 0.0;
+    for (int i = 0; i < (int) in.size(); ++i)
+    {
+        double v = 0.0;
+        for (int k = 1; k <= 12; ++k)
+            v += 0.08 / k * std::sin (2.0 * 3.14159265358979 * 160.0 * k * i / fs);
+        const double n = gauss (rng);
+        hp = 0.7 * (hp + n - last);
+        last = n;
+        in[(std::size_t) i] = (float) (i >= start && i < start + length ? 0.06 * hp : v);
+    }
+    ZydaParameters p;
+    const bool ahead = GENERATE (false, true);
+    p.leveler = ahead;
+    p.levelerLookahead = ahead ? LevelerLookahead::Ms300 : LevelerLookahead::Off;
+    ZydaProcessor proc;
+    proc.setParameters (p);
+    proc.prepare (fs, block, 1);
+    int shown = -1;
+    for (int i = 0; i + block <= (int) in.size(); i += block)
+    {
+        std::vector<float> x (in.begin() + i, in.begin() + i + block);
+        float* io[] = { x.data() };
+        proc.process (io, 1, block);
+        if (shown < 0 && proc.meters().eventActive)
+            shown = i + block;
+    }
+    INFO ("latency " << proc.latencySamples() << ", shown at " << shown);
+    REQUIRE (shown > 0);
+    const double lateMs = (shown - (start + proc.latencySamples())) / 48.0;
+    CHECK (lateMs > -3.0);
+    CHECK (lateMs < 20.0);
+}

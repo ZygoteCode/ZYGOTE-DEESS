@@ -19,6 +19,10 @@ Neural networks of its own find the sibilants. In development: the networks in t
 ### Changed
 - With Neural and Studio, **De-Whistle** cuts only while a sibilant sounds: the peaks of an /f/ or of a breathy /t/ are left alone.
 
+### Fixed
+- The timeline and the analysis panel show an S while it leaves the plug-in. With a long latency (Listen Ahead) they showed it as soon
+  as it came in, 300 ms before its reduction.
+
 ## [0.5.0] — 2026-12-22
 
 Every S heard to its end, cleaner first milliseconds, surround, undo and A/B.

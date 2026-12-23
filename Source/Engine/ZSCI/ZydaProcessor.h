@@ -113,7 +113,7 @@ private:
         bool studioDue = false;    // a new millisecond has been heard
         ClassProbabilities alignedProbs {}; // Neural: about the instant whose audio meets the gains computed now
         ConsonantVector alignedVector;
-        DelayLine harmonicDelay;   // control rate: how harmonic the voice was at that instant
+        DelayLine harmonicDelay, compactDelay; // control rate: what was measured at that instant
         EventTracker tracker;
         ConsonantFidelityMatrix zcfm;
         DynamicControl dynamics;
@@ -245,6 +245,21 @@ private:
     void whistleSample (Lane& lane, double x) noexcept;
     [[nodiscard]] bool levelerRuns (const Lane& l) const noexcept { return config.leveler || ! l.levelShaper.idle(); }
     [[nodiscard]] bool whistleRuns (const Lane& l) const noexcept { return config.whistle || l.notchesOpen(); }
+
+    /** What the analysis said at the last control steps, for the interface: it shows what was heard about the sound that is
+        leaving, not about the one that has just come in (0.6.0: with Studio or Listen Ahead they are a syllable apart). */
+    struct Heard
+    {
+        ClassProbabilities classes {};
+        ConsonantVector vector;
+        double sibilant = 0.0, confidence = 0.0, peakHz = 0.0;
+        int phase = 0;
+        bool active = false;
+    };
+    static constexpr int kHeard = 2048; // control steps of a quarter of a millisecond: 500 ms
+    std::array<Heard, kHeard> heard {};
+    int heardAt = 0;
+    void remember() noexcept;
 
     double fs = 48000.0;
     int channels = 2, maxBlock = 512;

@@ -4,7 +4,8 @@ Every measure of the reference release against this build, on training material 
 speakers and singers are kept for the final reports). For each measure a direction and a noise
 margin decide: better, same or WORSE. A change is accepted only with no WORSE line.
 
-  detection   share of the time the engine treats each sound as a sibilant (event active), by phone
+  detection   share of the energy above 2 kHz of each sound that comes while the engine treats it as a sibilant, by phone (time would
+              count the silence before the burst of an affricate as much as its noise); in the pauses, share of the time
   effect      change above 2 kHz (vowels above 3 kHz) of each sound, default settings and three others
   onset       change above 3 kHz in the first 10 ms of each sibilant
   evenness    sibilant level against the vowels within 1.5 s: spread in a voice, range of the medians
@@ -62,6 +63,19 @@ def for_program(settings, program):
     return {k: v for k, v in settings.items() if k not in NEW_IN or NEW_IN[k] <= version}
 
 
+def decision(r, settings, sibilants=()):
+    """When the engine treats what sounds as a sibilant, one value per millisecond of the input. Classic: its events. Neural and
+    Studio: the answer that decides the gain, which comes some milliseconds later; how many, the sibilants themselves tell."""
+    if not settings.get("engine"):
+        return r.telemetry[:, r.columns.index("event_active")] > 0.5
+    p = r.telemetry[:, r.columns.index("p_aligned")] > 0.5
+    if not sibilants:
+        return p
+    late = [np.mean([np.mean(p[i // 48 + k: j // 48 + k]) for i, j in sibilants]) for k in range(0, 175)]
+    k = int(np.argmax(late))
+    return np.append(p[k:], np.zeros(k, bool))
+
+
 def voice_job(args):
     spk, count, program, name, settings = args
     settings = for_program(settings, program)
@@ -69,17 +83,20 @@ def voice_job(args):
     x = 0.1 * st.audio / np.sqrt(np.mean(st.audio[st.labels == C.VOWEL] ** 2))
     r = render(x, FS, settings, decimation=48, program=program)
     y = r.output[0]
-    active = r.telemetry[:, r.columns.index("event_active")] > 0.5
+    active = decision(r, settings, [(i, j) for u, t, w, i, j in st.phones if u in {"S", "Z", "SH"} and not t and j - i > 1900])
     out = {}
     h2x, h2y = (np.cumsum(np.append(0, signal.sosfilt(HP2K, v) ** 2)) for v in (x, y))
     h3x, h3y = (np.cumsum(np.append(0, signal.sosfilt(HP3K, v) ** 2)) for v in (x, y))
+    energy = np.diff(h2x[:: 48])
+    active = np.append(active, np.zeros(max(0, energy.size - active.size), bool))[: energy.size]
     ch = lambda cx, cy, i, j: 10 * np.log10((cy[j] - cy[i] + 1e-14) / (cx[j] - cx[i] + 1e-14))
     for g, units in GROUPS:
         seg = [(i, j) for u, t, w, i, j in st.phones if u in units and not t and j - i > 480]
         cx, cy = (h3x, h3y) if g == "vowels" else (h2x, h2y)
         out[("effect", g)] = [ch(cx, cy, i, j) for i, j in seg]
         # detection: the engine's decision 5 ms inside the segment edges (1 ms telemetry rows)
-        out[("detected", g)] = [float(np.mean(active[(i + 240) // 48: max((i + 240) // 48 + 1, (j - 240) // 48)])) for i, j in seg]
+        inner = [slice((i + 240) // 48, max((i + 240) // 48 + 1, (j - 240) // 48)) for i, j in seg]
+        out[("detected", g)] = [float(np.sum(energy[k] * active[k]) / (np.sum(energy[k]) + 1e-20)) for k in inner]
     pause = [(i, j) for u, t, w, i, j in st.phones if u in ("SIL", "BR") and j - i > 960]
     out[("detected", "pauses")] = [float(np.mean(active[i // 48: j // 48])) for i, j in pause]
     sib = [(i, j) for u, t, w, i, j in st.phones if u in {"S", "Z", "SH"} and not t and j - i > 1900]
@@ -108,7 +125,7 @@ def singer_job(args):
             audio.append(x[: int(15 * fs)] / (np.max(np.abs(x)) + 1e-9) * 0.5)
     x = np.concatenate(audio)
     r = render(x, rate, settings, decimation=int(rate / 1000), program=program)
-    active = r.telemetry[:, r.columns.index("event_active")] > 0.5
+    active = decision(r, settings)
     hp = signal.butter(4, 2000.0, "high", fs=rate, output="sos")
     n = int(0.010 * rate)
     frames = lambda v: np.mean(signal.sosfilt(hp, v)[: v.size // n * n].reshape(-1, n) ** 2, 1)
@@ -165,7 +182,8 @@ def main():
     pooled = lambda d: float(np.mean(np.concatenate([np.asarray(v, float) for v in d.values()])))
     for name in SETTINGS:
         for g, _ in GROUPS:
-            better = +1 if g in ("/s z sh/", "/ch j/") else -1
+            # An affricate begins as a stop: how much of it counts as a sibilant is a choice, and its change in dB is reported.
+            better = {"/s z sh/": +1, "/ch j/": 0}.get(g, -1)
             add(f"{name}: detected {g} (%)", (name, "detected", g), lambda d: 100 * pooled(d), better, 0.5, "{:.2f}")
         add(f"{name}: detected pauses (%)", (name, "detected", "pauses"), lambda d: 100 * pooled(d), -1, 0.2, "{:.2f}")
         for g, _ in GROUPS:

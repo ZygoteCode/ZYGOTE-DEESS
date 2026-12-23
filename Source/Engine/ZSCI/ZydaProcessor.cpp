@@ -160,7 +160,8 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
         a.leveler.prepare (controlRate);
         a.neural.prepare (fs, a.features.filterbank(), models::liveWeights());
         a.studio.prepare (models::studioWeights());
-        a.harmonicDelay.prepare (maxLook / a.features.controlInterval() + 2);
+        for (auto* d : { &a.harmonicDelay, &a.compactDelay })
+            d->prepare (maxLook / a.features.controlInterval() + 2);
     }
     for (auto& l : lanes)
     {
@@ -227,7 +228,8 @@ void ZydaProcessor::reset() noexcept
         a.neural.reset();
         a.studio.reset();
         a.studioDue = false;
-        a.harmonicDelay.reset();
+        for (auto* d : { &a.harmonicDelay, &a.compactDelay })
+            d->reset();
         a.alignedProbs = {};
         a.alignedVector = {};
         a.tracker.reset();
@@ -295,6 +297,8 @@ void ZydaProcessor::reset() noexcept
     switching = false;
     telCounter = 0;
     blockMeters = {};
+    heard.fill ({});
+    heardAt = 0;
 }
 
 void ZydaProcessor::setParameters (const ZydaParameters& p) noexcept
@@ -614,6 +618,20 @@ void ZydaProcessor::listenClassic (Analysis& a) noexcept
     a.zcfm.update (probs, f);
 }
 
+void ZydaProcessor::remember() noexcept
+{
+    const Analysis& a = analyses[0];
+    heardAt = (heardAt + 1) % kHeard;
+    Heard& h = heard[(std::size_t) heardAt];
+    h.classes = config.neural ? a.alignedProbs : a.probs;
+    h.vector = config.neural ? a.alignedVector : a.zcfm.vector();
+    h.sibilant = config.neural ? a.alignedProbs[kClassSibilant] : a.target;
+    h.active = config.neural ? h.sibilant > 0.5 : a.tracker.isActive();
+    h.confidence = config.neural ? h.sibilant : a.tracker.confidence();
+    h.phase = (int) a.tracker.currentPhase();
+    h.peakHz = a.tracker.eventPeakHz();
+}
+
 /** Neural engine: the network's answers take the place of the classifier. `probs` speaks about the newest millisecond and
     feeds events, display and profile; `alignedProbs` about the instant that meets the gains computed now. */
 void ZydaProcessor::listenNeural (Analysis& a) noexcept
@@ -621,9 +639,10 @@ void ZydaProcessor::listenNeural (Analysis& a) noexcept
     const Config& c = config;
     const SibilanceFeatures& f = a.features.current();
     // Spectral Selectivity: neutral in the middle; above it only compact spectra count, below it any frication does.
-    const double loose = 1.0 - smoothstep (f.average8ms[1], 10.0, 22.0);
+    const int ago = std::max (0, a.neural.alignedMilliseconds() * a.neural.frameSamples() / a.features.controlInterval()); // control steps
+    a.compactDelay.push (1.0 - smoothstep (f.average8ms[1], 10.0, 22.0));
     const double strict = std::max (0.0, 2.0 * c.selectivity - 1.0), open = std::max (0.0, 0.5 - c.selectivity);
-    const auto classes = [&] (const SibilanceEstimate& e, double shift)
+    const auto classes = [&] (const SibilanceEstimate& e, double shift, double loose)
     {
         ClassProbabilities q {};
         const double p = e.presence (shift);
@@ -633,14 +652,15 @@ void ZydaProcessor::listenNeural (Analysis& a) noexcept
         return q;
     };
     const AttackDetector& attack = a.neural.frontEnd().attack();
-    a.probs = classes (a.neural.now(), c.sensitivityBias - c.attackDoubt * attack.doubt (0));
-    a.alignedProbs = classes (a.neural.aligned(), c.neuralShift + ZD_KNOB ("ZD_CAUTION", SibilanceEstimate::kCaution) - c.attackDoubt * attack.doubt (a.neural.alignedMilliseconds()));
+    const double caution = ZD_KNOB ("ZD_CAUTION", SibilanceEstimate::kCaution);
+    a.probs = classes (a.neural.now(), c.sensitivityBias + caution - c.attackDoubt * attack.doubt (0), a.compactDelay.read (0));
+    a.alignedProbs = classes (a.neural.aligned(), c.neuralShift + caution - c.attackDoubt * attack.doubt (a.neural.alignedMilliseconds()), a.compactDelay.read (ago));
     a.target = a.probs[kClassSibilant];
     a.tracker.update (a.probs, f, c.tracker);
     a.zcfm.update (a.probs, f);
     a.alignedVector = a.zcfm.vector();
     a.harmonicDelay.push (a.alignedVector.harm);
-    a.alignedVector.harm = a.harmonicDelay.read (std::max (0, a.neural.alignedMilliseconds() * a.neural.frameSamples() / a.features.controlInterval()));
+    a.alignedVector.harm = a.harmonicDelay.read (ago);
     a.alignedVector.sib = a.alignedProbs[kClassSibilant];
     a.alignedVector.fric = a.alignedProbs[kClassNonSibilant];
     a.alignedVector.trans = a.alignedProbs[kClassPlosive];
@@ -823,6 +843,8 @@ void ZydaProcessor::controlStep() noexcept
         if (c.levelerLong && c.whistle) // what the cuts take from a sibilant needs no levelling
             analyses[(std::size_t) std::min (li, numAnalyses - 1)].leveler.addWhistleLoss (l.whistleLoss);
     }
+
+    remember();
 
     if (learning)
     {
@@ -1613,7 +1635,9 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
     // Block meters.
     const Analysis& a0 = analyses[0];
     const SibilanceFeatures& f = a0.features.current();
-    const ConsonantVector& cv = a0.zcfm.vector();
+    const int late = (c.latency + c.levelerDelay - c.aligned) / a0.features.controlInterval();
+    const Heard& h = heard[(std::size_t) ((heardAt - std::clamp (late, 0, kHeard - 1) + kHeard) % kHeard)];
+    const ConsonantVector& cv = h.vector;
     const Lane& l0 = lanes[0];
     double total = std::max (m.grSDb, m.grShDb);
     if (c.processing == Processing::WideBand)
@@ -1631,16 +1655,16 @@ void ZydaProcessor::process (float* const* io, int numChannels, int numSamples, 
         m.levelerHz = (float) l0.levelShelf.frequency();
     }
     m.grTotalDb = (float) std::min (total + m.grStage2Db, c.dynamics.maxReductionDb);
-    m.sibilanceProbability = (float) a0.target;
-    m.confidence = (float) a0.tracker.confidence();
-    m.eventActive = a0.tracker.isActive();
-    m.eventPhase = (int) a0.tracker.currentPhase();
-    m.eventPeakHz = (float) a0.tracker.eventPeakHz();
+    m.sibilanceProbability = (float) h.sibilant;
+    m.confidence = (float) h.confidence;
+    m.eventActive = h.active;
+    m.eventPhase = h.phase;
+    m.eventPeakHz = (float) h.peakHz;
     m.cutHzS = (float) l0.cutS.centreHz();
     m.cutHzSh = (float) l0.cutSh.centreHz();
     m.splitHz = (float) splitHz;
     for (int k = 0; k < kNumEventClasses; ++k)
-        m.classes[(std::size_t) k] = (float) a0.probs[(std::size_t) k];
+        m.classes[(std::size_t) k] = (float) h.classes[(std::size_t) k];
     m.cSib = (float) cv.sib;
     m.cFric = (float) cv.fric;
     m.cTrans = (float) cv.trans;

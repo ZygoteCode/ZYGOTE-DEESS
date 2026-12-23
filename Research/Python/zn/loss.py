@@ -33,7 +33,6 @@ from .data import EARLY, NONSIB, PLOSIVE, SILENCE
 LOW, SPAN, POINTS = -28.0, 32.0, 6   # thresholds from -28 to 4 dB re the voice
 Q = 4.0 / 3.0  # SibilanceEstimate::kCostExponent
 CAUTION = -1.5  # on the raw logit, where the calibrated one (judge.calibration) meets SibilanceEstimate::kCaution
-EQUAL = 1  # 1: every lag counts the same, 0: as often as it is read
 TOP = 12.0  # dB: reductions flatten towards this value (Range, and the guard that keeps a sibilant natural)
 WEIGHTS = {"decision": 1.5, "presence": 3.0, "excess": 0.03, "level": 0.25, "spectrum": 0.5, "kind": 0.15, "share": 0.4}
 
@@ -75,7 +74,8 @@ def losses(answers, target):
     """answers: for every lag (k, first, every, out): out, batch x n x OUTPUTS, was read at the newest instants m = first,
     first + every, ... and speaks about m - k. Neighbouring milliseconds teach nearly the same, so reading every few of them
     lets all the lags learn in every step for the price of three. All of them are judged together, in one operation: thirteen
-    small ones would keep the card waiting for orders. A lag that is read more often counts more.
+    small ones would keep the card waiting for orders. Every lag counts the same, however often it is read: with the most used
+    ones weighing more, a pilot network lost 0.25 dB of the first 10 ms at every latency (the others teach the common part well).
 
     target["soft"], if there: presence as a probability (label and studio network), instead of the label alone."""
     w_all = audibility(target)
@@ -88,9 +88,8 @@ def losses(answers, target):
     logit, a, b, spec_o, kind_o, share_o = o.split([1, 1, 1, nets.HIGH, 5, nets.HIGH], -1)
     logit, mu, s = logit[..., 0], 10.0 * a[..., 0] - 10.0, 0.35 + 3.0 * F.softplus(b[..., 0])
     judged = g("judged") & exists
-    w = w_all[:, about] * judged
-    if EQUAL:
-        w = w * torch.cat([torch.full((out.shape[1],), float(every), device=o.device) for _, _, every, out in answers])
+    fair = torch.cat([torch.full((out.shape[1],), float(every), device=o.device) for _, _, every, out in answers])
+    w = w_all[:, about] * judged * fair
     norm = w.sum().clamp(min=1.0)
     on, level = g("on"), g("level")
     presence = g("soft") if "soft" in target else on.float()

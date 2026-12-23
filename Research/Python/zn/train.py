@@ -66,7 +66,7 @@ class Trainer:
         self.mean.load_state_dict(self.net.state_dict())
         self.mean.eval()
         self.store = Store(LABELLED + (PLAIN if a.teacher else []) + NEVER, self.dev, a.limit)
-        self.store.early, self.store.spare = a.early, bool(a.spare)
+        self.store.early = a.early
         if a.teacher:
             load_teacher(self.store, a.teacher)
         self.scenes = Scenes(self.store, a.seed)
@@ -322,7 +322,6 @@ def parser():
     p.add_argument("--limit", type=int, default=None, help="milliseconds of every pool (dry runs)")
     p.add_argument("--valid-seconds", type=int, default=600)
     p.add_argument("--early", type=int, default=EARLY, help="a sibilant counts from this many ms before its label")
-    p.add_argument("--spare", type=int, default=1, help="0: also over a stop or an /f/ before it")
     p.add_argument("--loss", nargs="*", default=[], help="name=value: another weight, caution or q (trials)")
     p.add_argument("--teacher", default="")
     p.add_argument("--init", default="")
