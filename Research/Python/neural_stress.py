@@ -16,6 +16,7 @@ import argparse  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
 from concurrent.futures import ProcessPoolExecutor  # noqa: E402
+from fractions import Fraction  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import numpy as np  # noqa: E402
@@ -109,7 +110,25 @@ CONDITIONS = {
     "DC offset": lambda x, s: x + 0.1,
     "another voice, 10 dB below": lambda x, s: other_voice(x, s, 0.316),
     "music, 12 dB below": lambda x, s: song_bed(x, s, 0.25),
+    # The same voice at the other sample rates of a session. The networks learn at 48 kHz only.
+    "32 kHz": 32000,
+    "44.1 kHz": 44100,
+    "88.2 kHz": 88200,
+    "96 kHz": 96000,
+    "176.4 kHz": 176400,
+    "192 kHz": 192000,
 }
+
+
+def at_rate(x, hz):
+    """The recording at another sample rate, and the way back to 48 kHz for the measures."""
+    r = Fraction(hz, FS)
+
+    def back(v):
+        v = signal.resample_poly(v, r.denominator, r.numerator)[: x.size]
+        return np.pad(v, (0, x.size - v.size))
+
+    return signal.resample_poly(x, r.numerator, r.denominator), back
 
 
 def balance(args):
@@ -127,12 +146,17 @@ def balance(args):
 def job(args):
     cond, spk, count, engines = args
     x, phones, labels = B.material((spk,), count)
-    z = CONDITIONS[cond](x, spk).astype(np.float64)
+    what, fs, back = CONDITIONS[cond], FS, lambda v: v
+    if isinstance(what, int):
+        fs = what
+        z, back = at_rate(x, fs)
+    else:
+        z = what(x, spk).astype(np.float64)
     out = {}
     for name, sets in engines.items():
-        y = render(z, FS, sets, telemetry=False).output[0]
+        y = render(z, fs, sets, telemetry=False).output[0]
         # What the engine did to the band, measured where the clean recording says the sounds are.
-        out[name] = B.measure(z, y, phones, labels)
+        out[name] = B.measure(back(z), back(y), phones, labels)
     return cond, spk, out
 
 

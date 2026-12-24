@@ -107,6 +107,11 @@ private:
 
     The level of the voice is an average of its own, from the bands alone (no pitch tracker): sounds dominated by the
     low band and close to the loudest level heard. Everything is in dB differences, so the input gain cancels out.
+
+    The networks learned at 48 kHz. The trapezoidal filters of the bank narrow a band as it comes near half the sample
+    rate, so the same hiss would reach them softer at 44.1 kHz and louder at 96 kHz (band of 16 kHz: -0.9 and +3.0 dB).
+    What a band keeps of its analogue width is sin a / a with a = 2 pi f / fs, within 0.1 dB of the integral, and
+    every band is weighted by the ratio of the two rates: the networks hear at any rate what they heard in training.
     Runs on the band signals the filterbank has already computed. No allocation, no latency beyond the millisecond. */
 class NeuralFrontEnd
 {
@@ -117,6 +122,7 @@ public:
     static constexpr int kLowEnd = 11;                     // low band: 125 Hz .. 1.25 kHz
     static constexpr int kInputs = kBands + kHigh + 1;
     static constexpr double kFrameSeconds = 0.001;
+    static constexpr double kLearnedRate = 48000.0;
     static constexpr double kOffsetDb = 25.0, kScaleDb = 20.0; // input = (dB re voice + offset) / scale
 
     static constexpr double kVoicePriorDb = -25.0, kVoicePriorMs = 30.0, kVoiceMemoryMs = 1000.0;
@@ -128,6 +134,8 @@ public:
     {
         hop = std::max (1, (int) std::lround (sampleRate * kFrameSeconds));
         available = std::min (kBands, bank.size());
+        for (int b = 0; b < available; ++b)
+            weight[(std::size_t) b] = widthKept (bank.centreHz (b), kLearnedRate) / widthKept (bank.centreHz (b), sampleRate);
         reset();
     }
 
@@ -178,13 +186,19 @@ public:
 
 private:
     static double logistic (double x) noexcept { return 1.0 / (1.0 + std::exp (-x)); }
+    /** Part of its analogue width that a band around f keeps at this sample rate. */
+    static double widthKept (double f, double sampleRate) noexcept
+    {
+        const double a = 2.0 * kPi * f / sampleRate;
+        return std::sin (a) / a;
+    }
 
     void finishFrame() noexcept
     {
         double low = 0.0, high = 0.0, total = 0.0;
         for (int b = 0; b < available; ++b)
         {
-            const double e = sum[(std::size_t) b] / count;
+            const double e = sum[(std::size_t) b] / count * weight[(std::size_t) b];
             total += e;
             if (b < kLowEnd)
                 low += e;
@@ -213,8 +227,8 @@ private:
         voiceKnown = voiceKnown || voicedWeight > kVoicedEnough;
         attacks.process (total, high, dbToPower (voicePowerDb()));
 
-        const double weight = totalDb > -80.0 ? logistic (0.5 * (highDb - lowDb - 3.0)) * logistic (0.5 * (highDb - voice.value + 22.0)) : 0.0;
-        const double a = BayesianMean::step (memoryMs, weight, kSibilantPriorMs, kSibilantMemoryMs);
+        const double sibilant = totalDb > -80.0 ? logistic (0.5 * (highDb - lowDb - 3.0)) * logistic (0.5 * (highDb - voice.value + 22.0)) : 0.0;
+        const double a = BayesianMean::step (memoryMs, sibilant, kSibilantPriorMs, kSibilantMemoryMs);
         for (int k = 0; k < kHigh; ++k)
         {
             double& m = memory[(std::size_t) k];
@@ -236,7 +250,7 @@ private:
     bool voiceKnown = false;
     AttackDetector attacks;
     int hop = 48, available = kBands, count = 0;
-    std::array<double, kBands> sum {}, levels {};
+    std::array<double, kBands> sum {}, levels {}, weight {};
     double loudest = kFloorDb, highDb = kFloorDb;
     BayesianMean voice;
     std::array<double, kHigh> memory = kSibilantPrior;

@@ -37,6 +37,31 @@ dagli acuti e abbastanza forte. Tutto è differenza di dB: il guadagno d'ingress
 voci: da −5,5 a −16,8 dB rispetto alla voce). Senza sapere di chi è la S, nel primo millisecondo il suo livello non si
 può prevedere.
 
+**La stessa S a ogni frequenza di campionamento.** Le reti imparano a 48 kHz. I filtri trapezoidali del banco stringono una banda
+quando si avvicina a metà della frequenza di campionamento $f_s$: della sua larghezza analogica resta $\sin a/a$, con
+$a=2\pi f_b/f_s$ (entro 0,1 dB dall'integrale). Lo stesso fruscio arrivava quindi alle reti 0,9 dB più debole a 44,1 kHz e 3,0 dB
+più forte a 96 kHz nella banda di 16 kHz. Ogni energia di banda è ora moltiplicata per
+
+$$w_b=\frac{\sin a_b/a_b\ \text{ a 48 kHz}}{\sin a_b/a_b\ \text{ a } f_s}$$
+
+che a 48 kHz vale 1 (uscita identica al bit). Quanto perdono le S di quattro voci di controllo, alla soglia che a 48 kHz toglie 3 dB
+(`neural_stress.py --only clean kHz`, reti di prova, prima → dopo):
+
+| Frequenza | Classic | Neural | Studio |
+|---|---|---|---|
+| 32 kHz | −2,45 | −2,47 → −2,65 | −2,49 → −2,73 |
+| 44,1 kHz | −3,16 | −2,84 → −2,87 | −2,98 → −3,00 |
+| 48 kHz | −3,01 | −2,99 | −3,01 |
+| 88,2 kHz | −3,18 | −3,20 → −3,08 | −3,31 → −3,19 |
+| 96 kHz | −3,18 | −3,30 → −3,17 | −3,30 → −3,17 |
+| 176,4 kHz | −3,23 | −3,28 → −3,12 | −3,39 → −3,23 |
+| 192 kHz | −3,22 | −3,39 → −3,21 | −3,36 → −3,21 |
+
+Lo scarto che resta alle frequenze alte è lo stesso di Classic. Il decimo di dB che manca a Neural a 44,1 kHz non viene dalla
+frequenza: sono 2 sibilanti al limite su 44, che cambiano allo stesso modo a 48 kHz se l'audio si sposta di 2 ms rispetto ai passi da
+4 ms degli strati lenti. Su 602 sibilanti di controllo quello spostamento muove la quota in media dell'1,1–2,3 %, e la media delle
+quattro posizioni non migliora nessuna misura.
+
 ## 3. Che cosa risponde
 
 Per l'istante $\tau$, dato tutto ciò che è stato sentito fino a $m\ge\tau$:

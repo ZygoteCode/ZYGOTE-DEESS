@@ -283,6 +283,44 @@ TEST_CASE ("ZNSE: the voice is measured as mean power", "[neural]")
     CHECK (front.voicePowerDb() == Catch::Approx (mean + 0.9).margin (0.4)); // + 0.9: the skirts of the bands beside the tone
 }
 
+TEST_CASE ("ZNSE: the networks hear the same noise at every sample rate as at the one they learned at", "[neural]")
+{
+    // Noise of one spectral density: its variance grows with the rate, what a band of the ear gets of it does not.
+    const auto levels = [] (double fs)
+    {
+        std::mt19937 rng (11);
+        std::normal_distribution<double> noise (0.0, 0.01 * std::sqrt (fs / 48000.0));
+        AnalysisFilterbank bank;
+        bank.prepare (fs);
+        NeuralFrontEnd front;
+        front.prepare (fs, bank);
+        std::array<double, NeuralFrontEnd::kHigh> power {};
+        int frames = 0;
+        for (int i = 0; i < (int) (3.0 * fs); ++i)
+        {
+            bank.process (noise (rng));
+            if (! front.process (bank))
+                continue;
+            ++frames;
+            for (int k = 0; k < NeuralFrontEnd::kHigh; ++k)
+                power[(std::size_t) k] += dbToPower (front.bandDb (NeuralFrontEnd::kFirstHigh + k));
+        }
+        for (double& v : power)
+            v = powerToDb (v / frames);
+        return power;
+    };
+    const auto learned = levels (48000.0);
+    for (const double fs : { 44100.0, 88200.0, 96000.0, 176400.0, 192000.0 })
+    {
+        const auto heard = levels (fs);
+        for (std::size_t k = 0; k < heard.size(); ++k)
+        {
+            INFO ("rate " << fs << ", band " << k << " of the high ones");
+            CHECK (heard[k] == Catch::Approx (learned[k]).margin (0.35));
+        }
+    }
+}
+
 TEST_CASE ("ZNSE: a long pause does not move the level of the voice", "[neural]")
 {
     constexpr double fs = 48000.0;

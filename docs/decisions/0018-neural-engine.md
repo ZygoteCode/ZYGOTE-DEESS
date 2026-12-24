@@ -35,6 +35,9 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
 13. **La rete Studio insegna solo dove mancano le etichette e solo ciò di cui è certa**, con la probabilità già tarata. Prima parlava anche
    sopra le etichette e scriveva come sibilante ogni soffio di 15 ms: la rete dal vivo di prova peggiorava su /t/ e primi 10 ms
    ([`neural_formulation.md` §7](../mathematics/neural_formulation.md)).
+14. **Le reti sentono a ogni frequenza di campionamento ciò che sentivano a 48 kHz**: un peso per banda, in forma chiusa, toglie la
+   strettoia dei filtri vicino a metà frequenza. Prima a 192 kHz toglievano 0,4 dB in più
+   ([`neural_formulation.md` §2](../mathematics/neural_formulation.md)). Classic resta com'era, al bit.
 
 **Realizzazione.** Tutto in C++ dentro il plugin, SSE2, nessuna libreria, nessuna rete, nessuna allocazione durante l'ascolto. I pesi
 sono due file di numeri a 16 bit. Un test confronta l'uscita con quella dell'addestramento.
