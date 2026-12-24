@@ -8,6 +8,7 @@ A third-octave level is the logarithm of a power, so what happens to a recording
     two sounds together         add powers (the cross term averages out within a band and a millisecond)
     room                        convolve powers with exponential decays, one per band
     background noise            add powers that fluctuate like noise in a band of that width
+    noise gate                  add one number per instant once more, down to nothing in the pauses
 
 The labels follow by the same arithmetic: how loud each sibilant is after all this, and which share of every band is its."""
 from __future__ import annotations
@@ -30,6 +31,7 @@ OTHER = 6               # not a sibilant, kind unknown: singing on vowels, envir
 IGNORE, UNLABELLED = -1, -2
 NEVER = ("sung", "noise", "sounds")  # pools without a single sibilant
 EARLY = 4               # ms: a sibilant counts from this long before its labelled start (Store.windows)
+GATE = 0.06             # share of the scenes behind a noise gate, and as many with a pause cut out by hand (Scenes.gate)
 DOUBT = (25, 230)       # between these (of 255) the studio network does not know whether a sibilant sounds
 KEYS = {"bands": torch.uint8, "voice": torch.uint8, "memory": torch.uint8, "trust": torch.uint8, "cls": torch.int8, "since": torch.int16, "left": torch.int16}
 
@@ -146,8 +148,8 @@ def exponential(p, a):
 
 
 class Scenes:
-    def __init__(self, store, seed=0, strength=1.0):
-        self.store, self.dev, self.strength = store, store.device, strength
+    def __init__(self, store, seed=0, strength=1.0, gate=GATE):
+        self.store, self.dev, self.strength, self.gated = store, store.device, strength, gate
         self.rng = torch.Generator(self.dev)
         self.rng.manual_seed(seed)
         self.choice = torch.Generator()     # for what the computer has to know: asking the card would make it wait
@@ -220,6 +222,47 @@ class Scenes:
         M = M + (-on * ratio * torch.relu(sibilant - knee) - moved[:, None])[..., None]
         return dict(w, L=L, r=r, M=M)
 
+    def gate(self, level, starts):
+        """A noise gate behind the microphone in some scenes, a pause cut out by hand in as many. level: batch x time, dB of the whole
+        sound against the voice; starts: how often a cut ends at an instant, against the others. Returns the gain (a power) and
+        where nothing is left.
+
+        The gate opens within a millisecond when 5 ms are above the threshold, up to 5 ms early if it looks ahead, holds, and closes.
+        The cut ends where a sound begins, mostly some milliseconds before. A sibilant behind either starts as abruptly as a stop: a
+        network that never heard that took it for one and left its beginning alone. Stops, /f/ and vowels start there as well, or it
+        would learn that after silence there is always an S."""
+        B, T = level.shape
+        t = torch.arange(T, device=self.dev)
+        kind = self.u(B, 1)
+        threshold, hold = self.u(B, 1, lo=-36.0, hi=-10.0), torch.exp(self.u(B, 1, lo=math.log(5.0), hi=math.log(150.0)))
+        release = torch.exp(self.u(B, 1, lo=math.log(3.0), hi=math.log(150.0)))
+        depth = torch.where(self.u(B, 1) < 0.6, 90.0, self.u(B, 1, lo=10.0, hi=40.0))
+        look = int(torch.randint(0, 6, (1,), generator=self.choice))
+        over = db(F.avg_pool1d(F.pad(power(level)[:, None], (4, 0)), 5, 1)[:, 0]) > threshold
+        over = torch.cat([over[:, look:], over[:, -1:].expand(-1, look)], 1)
+        age = t - torch.cummax(torch.where(over, t, -10 ** 6), 1).values       # milliseconds since it was last above
+        gate = power(-depth * ((age - hold) / release).clamp(0, 1))
+        opens = over & F.pad(age[:, :-1] > hold, (1, 0))
+        end = torch.log(starts / -torch.log(self.u(B, T).clamp(1e-9, 1 - 1e-7))).argmax(1, keepdim=True)     # drawn in proportion to starts
+        end = end + self.u(B, 1, lo=-20.0, hi=8.0).long()
+        hand = ((t >= end) | (t < end - self.u(B, 1, lo=80.0, hi=1500.0))).float()
+        part = self.u(B, T)                                                     # it opens somewhere within a millisecond
+        k = self.gated * self.strength
+        gain = torch.where(kind < k, torch.where(opens, part, gate), torch.where(kind < 2 * k, torch.where(t == end, part, hand), 1.0))
+        return gain, gain < 0.01
+
+    @staticmethod
+    def cut(inside, since, left, closed):
+        """The sibilants a gate leaves: one that was cut starts where the gate opens and ends where it closes."""
+        T = inside.shape[1]
+        t = torch.arange(T, device=inside.device)
+        still = inside & ~closed
+        begins, ends = still & ((since == 0) | F.pad(~still[:, :-1], (1, 0))), still & ((left == 0) | F.pad(~still[:, 1:], (0, 1)))
+        first = torch.cummax(torch.where(begins, t, -1), 1).values
+        last = T - 1 - torch.cummax(torch.where(ends.flip(1), t, -1), 1).values.flip(1)       # T: it does not end in here
+        touched = (closed & inside).any(1, keepdim=True)
+        return still, torch.where(touched & still & (first >= 0), t - first, since), torch.where(touched & still & (last < T), last - t, left)
+
     # ---------------------------------------------------------------- a scene
     def make(self, a, b=None):
         """a: windows of voices with labels; b: windows of a second sound, or None."""
@@ -268,6 +311,13 @@ class Scenes:
         noise = power(level + self.n(B, 1, 1) * 2.0 * self.octave - 4.0)
         noise = noise * torch.exp(self.n(B, T, 22) * (1.0 / torch.sqrt(1.0 + self.width)))
         P = P + noise
+        begin = F.pad(cls[:, 1:] != cls[:, :-1], (1, 0)).float() + 1e-4         # where a hand would cut: at the start of a sound
+        for inside, s, _, _ in events:
+            begin = begin + 4.0 * (inside & (s == 0))
+        gain, closed = self.gate(db(P.sum(-1)), begin)
+        P, S, tail = P * gain[..., None], S * (gain * ~closed)[..., None], tail * gain[..., None]
+        events = [(*self.cut(inside, s, l, closed), pw * gain[..., None]) for inside, s, l, pw in events]
+        cls, known = torch.where(closed, torch.full_like(cls, SILENCE), cls), known | closed
         scale = (r - a["r"])[..., None]
         L = db(P) - scale                      # against the level of the mixed voice, if the plug-in measured it perfectly
         S, tail = (db(v) - scale for v in (S, tail))
@@ -307,7 +357,7 @@ class Scenes:
             loud = (db(extra.sum(-1)) - db(direct.sum(-1)) > -12.0) & (on[..., 0] > 0)
             cls = torch.where(loud & ~sounding, torch.full_like(cls, IGNORE), cls)
         target = {"on": sounding, "level": db(power(lam).sum(-1)), "spectrum": lam, "share": share, "complete": complete,
-                  "since": since, "left": left, "cls": cls, "high": db(high.sum(-1)), "alone": alone}
+                  "since": since, "left": left, "cls": cls, "high": db(high.sum(-1)), "alone": alone, "closed": closed}
         # Not judged: unlabelled instants, sibilants buried under something else, the ring of a sibilant in the room.
         buried = sounding & (heard < 0.20) & (heard > 0.04)
         target["on"] = sounding & (heard >= 0.04)

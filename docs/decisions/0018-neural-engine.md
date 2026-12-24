@@ -38,9 +38,23 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
 14. **Le reti sentono a ogni frequenza di campionamento ciò che sentivano a 48 kHz**: un peso per banda, in forma chiusa, toglie la
    strettoia dei filtri vicino a metà frequenza. Prima a 192 kHz toglievano 0,4 dB in più
    ([`neural_formulation.md` §2](../mathematics/neural_formulation.md)). Classic resta com'era, al bit.
+15. **Il ronzio di una pausa non diventa la voce.** Un suono conta per il livello della voce se spicca dalla stanza o se le è vicino. Prima, dopo 15 s
+   di pausa strumentale, la prima S della strofa perdeva più di 5 dB invece di 2 (con S Leveler più di 10 invece di 3), e la rete sentiva una voce fino a 40 dB
+   più debole del vero. Vale solo con Neural e Studio: Classic resta com'era, al bit
+   ([`neural_formulation.md` §2](../mathematics/neural_formulation.md)). Il materiale di addestramento è stato estratto di nuovo.
+16. **Il 6 % delle scene di addestramento passa da un gate e un altro 6 % ha una pausa tagliata a mano** fino all'inizio di un suono qualsiasi: dopo il nulla una S
+   comincia di colpo come una /t/, e le reti di prova, che non ne avevano mai sentite, la lasciavano quasi intatta
+   ([`neural_formulation.md` §7](../mathematics/neural_formulation.md)). Con il doppio di queste scene le S tagliate si riconoscono un po' meglio, ma dopo un taglio la rete
+   Studio scambia per S il doppio delle /t/.
+17. **Una S appena cominciata parte 2 dB sopra il livello solito della voce**: finché è un po' in dubbio ne arriva solo una quota. Il margine si sceglie S per S: la sola
+   media dei primi 10 ms ne vorrebbe di più, e schiaccerebbe l'inizio delle S deboli ([`neural_formulation.md` §4.1](../mathematics/neural_formulation.md)).
+18. **Il giudice misura il livello di una S quando il motore ne parla**, non quando la S suona: con Studio tra i due passa un sesto di secondo, e dopo una pausa la
+   voce può essere rientrata. Prima scarto di 12,8 dB rms sul motore vero nelle registrazioni corte, ora di 0,01.
 
 **Realizzazione.** Tutto in C++ dentro il plugin, SSE2, nessuna libreria, nessuna rete, nessuna allocazione durante l'ascolto. I pesi
-sono due file di numeri a 16 bit. Un test confronta l'uscita con quella dell'addestramento.
+sono due file di numeri a 16 bit. Un test confronta l'uscita con quella dell'addestramento; [`neural_same.py`](../../Research/Python/neural_same.py) confronta plugin e
+PyTorch su 200 registrazioni vere, a ogni millisecondo e per ogni ritardo (differenza massima 0,00002, anche con reti a grandezza definitiva), e le decisioni del motore
+con le regole del giudice.
 
 **Alternative scartate.**
 - *Rete che emette il guadagno*: toglierebbe senso ai controlli e andrebbe riaddestrata per ogni impostazione.

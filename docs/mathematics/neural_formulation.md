@@ -37,6 +37,33 @@ dagli acuti e abbastanza forte. Tutto è differenza di dB: il guadagno d'ingress
 voci: da −5,5 a −16,8 dB rispetto alla voce). Senza sapere di chi è la S, nel primo millisecondo il suo livello non si
 può prevedere.
 
+**La voce non è ciò che suona sempre.** $r$ è una media dei suoni vicini al livello più alto sentito, e quel livello calava di 4 dB al
+secondo anche mentre nessuno cantava: in una pausa lunga il ronzio della stanza diventava "la voce", e la prima S della strofa seguente
+sembrava enorme. Ora ogni suono conta quanto è credibile che sia la voce. Con $n$ il livello totale lisciato su 20 ms e $q$ quello della
+stanza, che scende subito al livello più basso sentito e risale di 2 dB al secondo (−60 dBFS finché non si sa nulla):
+
+$$c=\max\big(\sigma(n-q-10),\ \sigma(n-r+18)\big)\cdot\max\big(0{,}05,\ \sigma(\tfrac12(n-r+15+6u))\big),\qquad u=\frac{T_0}{c_\text{sentito}+T_0}$$
+
+Il primo fattore chiede che il suono spicchi di 10 dB dalla stanza, oppure che non sia molto più debole della voce (un mix non ha pause); il secondo dà un
+ventesimo del peso a ciò che sta oltre 15 dB sotto la voce nota, 21 finché se ne è sentita poca: rumori di bocca, rientro delle cuffie. Se nessuna voce è mai stata
+sentita e un suono debole insiste per un quarto di secondo, quello è la voce, anche a −70 dBFS. Il livello più alto cala solo mentre qualcosa conta, e una media
+rimasta 25 dB sotto il suono più forte si dimentica, perché non era una voce. Quanto perde la prima S dopo una pausa (8 voci VCTK, "Six spoons of fresh snow peas",
+motore e reti di prova di prima → di adesso):
+
+| Pausa, ronzio | Neural | Studio | Neural, S Leveler | Studio, S Leveler |
+|---|---|---|---|---|
+| 0,5 s, −60 dBFS | −2,3 → −2,5 dB | −1,9 → −1,9 dB | −2,0 → −3,5 dB | −2,1 → −3,1 dB |
+| 15 s, −50 dBFS | −6,3 → −2,3 | −5,8 → −1,4 | −13,9 → −3,0 | −10,4 → −2,2 |
+| 15 s, −60 dBFS | −5,2 → −2,4 | −5,7 → −1,8 | −11,0 → −3,3 | −11,4 → −3,0 |
+| 40 s, −60 dBFS | −4,9 → −2,5 | −5,7 → −1,8 | −10,2 → −3,5 | −12,5 → −3,0 |
+
+Dopo 15 s di canto in cuffia a −60 dBFS il livello della voce sbaglia di 5,6 dB invece di 38; dopo 15 s di rumori veri, di 1,3 invece di 27. All'inizio
+di una registrazione è giusto entro 3 dB dopo 0,6 s invece di 3,6. Il prezzo: una voce che cala di colpo di 20 dB viene seguita in 7 s invece di 6, una
+che cala di 30 dB in oltre 15 invece di 9; dal rientro delle cuffie non si distingue.
+
+Il materiale di addestramento è stato estratto di nuovo con questa regola: bande ed etichette identiche al byte, ma il 2–5 % delle sibilanti
+etichettate aveva il livello della voce sbagliato di oltre 10 dB.
+
 **La stessa S a ogni frequenza di campionamento.** Le reti imparano a 48 kHz. I filtri trapezoidali del banco stringono una banda
 quando si avvicina a metà della frequenza di campionamento $f_s$: della sua larghezza analogica resta $\sin a/a$, con
 $a=2\pi f_b/f_s$ (entro 0,1 dB dall'integrale). Lo stesso fruscio arrivava quindi alle reti 0,9 dB più debole a 44,1 kHz e 3,0 dB
@@ -132,13 +159,18 @@ dovrebbe. Con $u$ = livello solito delle S di questa voce (media bayesiana, §2)
 $$\mu'=u+\min\!\Big(2,\ \frac{1}{1-\sigma_e^2/\sigma_v^2}\Big)\,(\mu-u),\qquad \sigma_e=\frac{\pi}{\sqrt3}\,s,\quad\sigma_v=3{,}9\ \text{dB}$$
 
 Il fattore dipende dall'incertezza dichiarata dalla rete: una rete più sicura viene corretta meno, da sola. Nei primi 12–30 ms, se la
-presenza è netta, il livello non scende sotto $u$: una S appena cominciata vale almeno quanto una S solita di quella voce.
+presenza è netta, il livello non scende sotto $u+2$ dB: una S appena cominciata vale almeno quanto una S solita di quella voce, e un po' di più, perché finché la
+presenza è ancora in dubbio della riduzione ne arriva solo una quota. Il margine si sceglie **S per S**, non sulla media: con le reti di prova 3 dB porterebbero la media dei
+primi 10 ms pari al resto (nel giudizio sui livelli di banda da −2,15 a −2,90 dB), ma le S deboli, che nel resto perdono 0,3 dB, all'inizio ne perderebbero 1,8. La misura è lo scarto rms tra
+primi 10 ms e resto della stessa S: sull'audio 2,32 dB senza margine, 2,23 con 2 dB (primi 10 ms da −2,05 a −2,24; a latenza zero da −1,75 a −1,99); Classic 3,23.
+`neural_tune.py` lo sceglie di nuovo per ogni rete, insieme a prudenza e dubbio.
 
 ### 4.2 Il riferimento di voce
 
 "Quanto è forte una S" si misura contro le vocali attorno. Su 1136 sibilanti di 10 voci di validazione (`zn/judge.py --voice`) la media in dB se
 ne discosta di 2,8 dB (PTDB) e 3,1 dB (VCTK) rms; la media di **potenza** dell'ultimo secondo di 1,8 e 2,4 dB. Una pausa non dice nulla sulla voce: il
-livello sentito per ultimo resta, con il peso di 30 ms, finché la voce non torna.
+livello sentito per ultimo resta, con il peso di 30 ms, finché la voce non torna. Prima che si senta una voce vale la media in dB più 1,5 dB, di quanto le due medie
+differiscono sulle stesse voci. S Leveler ha una misura sua; con Neural e Studio, dopo 300 ms in cui nulla arriva a 22 dB sotto la voce, smette di ascoltare (numeri in §2).
 
 ### 4.3 Gli attacchi secchi
 
@@ -146,8 +178,9 @@ Una /t/ lunga e soffiata assomiglia a una S per spettro e livello. Ciò che la t
 18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Non è una prova, quindi vale un **dubbio**: il logit perde $D\,a\,e^{-t/30\,\text{ms}}$, con
 $a\in[0,1]$ la forza dell'attacco, $t$ il tempo trascorso e $D$ regolato da Transient Protection (3 al valore di serie, 60 %; 0 a zero). La rete distingue da sola
 quasi tutte le /t/; il danno che resta viene da poche /t/ lunghe e soffiate (6 su 58 fanno il 99 % del totale), che cominciano come una S più a lungo dei 5 ms che
-si possono aspettare. Con la rete Studio, che le sente finire, il problema non esiste. Prudenza e dubbio si scelgono **sull'audio** dopo ogni nuova rete
-([`neural_tune.py`](../../Research/Python/neural_tune.py)): i primi 10 ms più ridotti tra le coppie che non toccano nient'altro più di Classic.
+si possono aspettare. Con la rete Studio, che le sente finire, il problema non esiste. Se prima dell'attacco c'è il nulla digitale (oltre 70–85 dB sotto la voce) il suono è
+stato tagliato lì, e l'attacco non dice niente: nessun dubbio. Prudenza e dubbio si scelgono **sull'audio** dopo ogni nuova rete
+([`neural_tune.py`](../../Research/Python/neural_tune.py)): l'inizio più simile al resto, S per S, tra le scelte che non toccano nient'altro più di Classic.
 
 ### 4.4 I fischi
 
@@ -160,23 +193,23 @@ addestrarle, una per traccia, 12 frasi ciascuna, audio elaborato dal motore vero
 | | primi 10 ms | /t/ | /f th/ | vocali | S forti e deboli |
 |---|---|---|---|---|---|
 | Classic, 5 ms | −0,96 dB | −0,065 dB | −0,074 dB | −0,045 dB | 6,8 dB |
-| Neural, 5 ms | −2,23 | −0,061 | −0,035 | −0,050 | 5,6 |
+| Neural, 5 ms | −2,34 | −0,032 | −0,065 | −0,053 | 5,7 |
 | Classic, Zero Latency | −0,55 | −0,058 | −0,074 | −0,042 | 6,8 |
-| Neural, Zero Latency | −1,80 | −0,059 | −0,039 | −0,048 | 5,8 |
+| Neural, Zero Latency | −2,06 | −0,039 | −0,067 | −0,050 | 6,2 |
 | Classic, 15 ms | −1,47 | −0,069 | −0,074 | −0,052 | 6,9 |
-| Neural, 15 ms | −2,29 | −0,036 | −0,028 | −0,051 | 5,4 |
-| Studio | −2,54 | −0,015 | −0,024 | −0,059 | 5,3 |
+| Neural, 15 ms | −2,16 | −0,029 | −0,030 | −0,053 | 5,4 |
+| Studio | −2,62 | −0,025 | −0,031 | −0,059 | 5,1 |
 | Classic, High Quality | −0,96 | −0,065 | −0,065 | −0,045 | 6,6 |
-| Neural, High Quality | −2,13 | −0,053 | −0,030 | −0,051 | 5,4 |
+| Neural, High Quality | −2,20 | −0,032 | −0,053 | −0,054 | 5,7 |
 | Classic, S Leveler + De-Whistle | −1,41 | −0,098 | −0,050 | −0,075 | 5,1 |
-| Neural, S Leveler + De-Whistle | −2,48 | 0,000 | −0,018 | −0,063 | 4,7 |
-| Studio, S Leveler + De-Whistle | −2,52 | −0,003 | +0,053 | −0,064 | 5,3 |
+| Neural, S Leveler + De-Whistle | −2,76 | −0,006 | −0,067 | −0,078 | 4,7 |
+| Studio, S Leveler + De-Whistle | −2,50 | −0,002 | −0,003 | −0,072 | 4,3 |
 | Classic, Listen Ahead | −1,60 | −0,112 | −0,056 | −0,074 | 5,0 |
-| Neural, Listen Ahead | −2,04 | −0,027 | +0,004 | −0,080 | 4,6 |
+| Neural, Listen Ahead | −2,00 | −0,034 | −0,015 | −0,080 | 4,6 |
 
-Su 81 misure in 9 modi, contro Classic: 46 migliori, 31 uguali entro il rumore, 4 peggiori di poco oltre il margine, nessuna a 5 ms, 15 ms, High Quality e Zero Latency:
-distanza tra le voci con Listen Ahead 1,6 contro 1,3 dB; fischi con Studio 44 contro 41 % e con Studio e S Leveler 14 contro 11 % (4 sibilanti su 132 ciascuno); S forti e deboli con
-Studio e S Leveler 5,3 contro 5,2 dB.
+Su 81 misure in 9 modi, contro Classic: 41 migliori, 36 uguali entro il rumore, 4 peggiori, nessuna a 5 ms, 15 ms, High Quality e Zero Latency senza S Leveler. Con S Leveler a
+latenza zero: /f th/ −0,090 contro −0,067 dB, distanza tra le voci 2,4 contro 1,6 dB, 1,4 % delle S troppo piano contro nessuna. Con Studio e S Leveler fischia il 15 contro l'11 % delle S
+lunghe (6 sibilanti su 132).
 
 Tutto il resto della catena è quella di sempre: adattività, guardia dell'intelligibilità in forma chiusa (ZIG), limiti.
 
@@ -259,7 +292,7 @@ Listen Ahead e fa da insegnante alla rete dal vivo.
 | Scelta | Effetto |
 |---|---|
 | Il suono entra una volta sola nel front-end del plugin (il C++ stesso) e resta come 22 livelli da un byte per millisecondo | un'ora di voce = 109 MB; tutto il materiale (18 ore) in 2 GB, dentro la scheda video; nessuna lettura, decodifica o trasformata durante l'addestramento |
-| Un livello in dB è il logaritmo di una potenza: equalizzare = sommare una curva, comprimere = sommare un numero, mescolare = sommare potenze, riverberare = convolvere con esponenziali | ogni scena è nuova e costa pochi millisecondi di scheda video |
+| Un livello in dB è il logaritmo di una potenza: equalizzare = sommare una curva, comprimere = sommare un numero, chiudere un gate = sottrarne uno grande, mescolare = sommare potenze, riverberare = convolvere con esponenziali | ogni scena è nuova e costa pochi millisecondi di scheda video |
 | Nessuna ricorrenza: solo convoluzioni | un'intera scena in parallelo; le ricorrenze del riverbero si calcolano in $\log_2T$ raddoppi |
 | Ogni convoluzione è un prodotto di matrici: i tre istanti della finestra affiancati, per i pesi | le unità tensoriali della scheda, che una convoluzione stretta a una dimensione non usa |
 | Porta e finestra sono operazioni uniche, con la derivata scritta a mano | in una rete stretta il tempo va in letture e scritture di memoria, non in moltiplicazioni: metà dei passaggi |
@@ -269,9 +302,10 @@ Listen Ahead e fa da insegnante alla rete dal vivo.
 | Le finestre si scelgono attorno a sibilanti, scoppi e fricative | quasi ogni millisecondo visto insegna qualcosa |
 | La rete Studio, che sente il futuro, dice che cosa ha sentito nelle voci senza trascrizione, dubbi compresi | un migliaio di voci in 17 lingue |
 
-**Misurato sulla RTX 2060** (24 dicembre 2026, 60 passi per rete a grandezza vera): 76 ms a passo la rete Studio, 114 ms quella dal vivo (prima delle tre righe sul calcolo
-erano 172 e 229). In 21 minuti fanno circa 7000 e 6400 passi, 120 e 260 ore di scene. Attorno, 56 secondi: caricamento 6, ascolto delle voci senza etichette 10, otto
-giudizi 40. In tutto 21,9 minuti, più i 41 secondi della prova generale che li precede. Al massimo 4,0 GB di memoria della scheda.
+**Misurato sulla RTX 2060** (24 dicembre 2026, codice definitivo): 68 ms a passo la rete Studio, 110 ms quella dal vivo (prima delle tre righe sul calcolo
+erano 172 e 229; i gate delle scene non costano nulla di misurabile). In 21 minuti fanno circa 7800 e 6600 passi, 130 e 270 ore di scene. Attorno, 58 secondi: caricamento 6,
+ascolto delle voci senza etichette 10, quattro giudizi per rete 42. In tutto 21 minuti e 58 secondi, più i 42 della prova generale che li precede: **22 minuti e 40 secondi**. Al massimo
+4,1 GB di memoria della scheda.
 
 **Contro le sorprese.** Un solo giudice ([`zn/judge.py`](../../Research/Python/zn/judge.py)) applica le regole del motore e sceglie i pesi durante l'addestramento; l'ultimo giudizio
 cade sempre sull'ultimo passo. Prima di ogni giudizio le statistiche delle normalizzazioni si rimisurano per i pesi mediati. Un gradiente corrotto salta un
@@ -288,6 +322,18 @@ passo e non rovina nulla. L'addestramento non parte se la scheda è occupata. La
 Senza queste regole una rete dal vivo di prova peggiorava (punteggio 0,859 contro 0,795 di quella senza insegnante; il minore è il migliore), proprio su /t/ e primi 10 ms. Con
 le regole è alla pari sulle voci note (0,812, dentro il rumore tra una prova e l'altra) e sente meglio quelle di altre raccolte: nelle letture LibriVox, a latenza zero, 5 ms
 dopo l'inizio agisce per 0,65 invece di 0,61 e perde il 2,2 % delle sibilanti invece del 2,7 %. Quest'ultimo confronto è giudicato dalla rete Studio stessa.
+
+**Dietro un gate.** Una voce passata da un noise gate, o montata a mano, ha pause a zero e suoni che partono di colpo. Nel parlato naturale ciò che parte di colpo dal
+silenzio è una /t/, e le reti di prova l'avevano imparato troppo bene. Ora il 6 % delle scene passa da un gate con soglia, tenuta, chiusura e profondità a caso, e un altro 6 %
+ha una pausa azzerata fino a −20…+8 ms dall'inizio di un suono: S, /t/, /f/ o vocale, altrimenti la rete imparerebbe che dopo il nulla c'è sempre una S. Quota della
+riduzione sulle S e sulle /t k p/ di validazione, con i 400 ms prima azzerati fino al loro inizio, reti di prova di uguale grandezza:
+
+| | S com'è | S dopo il taglio | scoppi com'è | scoppi dopo il taglio |
+|---|---|---|---|---|
+| dal vivo, senza queste scene | 0,80 | 0,09 | 0,0135 | 0,0003 |
+| dal vivo, con | 0,81 | 0,64 | 0,0120 | 0,0095 |
+| Studio, senza | 0,85 | 0,56 | 0,0161 | 0,0056 |
+| Studio, con | 0,84 | 0,81 | 0,0157 | 0,0162 |
 
 I termini d'incrocio tra due suoni mescolati si annullano in media dentro una banda e un millisecondo; il rumore di fondo e la coda della stanza
 fluttuano come un rumore in bande così strette. Il giudizio finale è sempre sull'audio, con il plugin vero.
@@ -322,5 +368,6 @@ la banda da 3 kHz in su passa a metà strada, in dB, tra il corpo della sibilant
 - Le etichette vengono da un allineamento automatico, rimesso sul suono. Dopo una vocale nove inizi su dieci cadono entro 10 ms da quello acustico; dentro un
   gruppo come /ts/ o /ks/ l'inizio della S non è un istante preciso.
 - Con 5 ms di latenza il livello finale di una S che comincia è una previsione: l'errore residuo è fisico, non della rete.
+- Una voce che cala di colpo di oltre 25 dB viene presa a lungo per un rumore di fondo (§2): per una quindicina di secondi le sue S restano come sono.
 - Non ho trovato in letteratura un de-esser che usi il valore atteso della curva di compressione sotto una distribuzione prevista
   dalla rete. È l'esito di una ricerca limitata, non una prova di novità.

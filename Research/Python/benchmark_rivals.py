@@ -159,6 +159,9 @@ def measure(x, y, phones, labels):
     vow = labels == C.VOWEL
     out["vowels"] = 10 * np.log10(np.sum(signal.sosfilt(HP3K, y)[vow] ** 2) / np.sum(signal.sosfilt(HP3K, x)[vow] ** 2))
     out["onset"] = float(np.mean([ch(h3x, h3y, i, i + 480) for i, j, s in sib if j - i > 1900]))
+    # The same, sibilant by sibilant, against what the rest of it loses: a mean hides starts that lose too much behind others that
+    # lose too little.
+    out["start"] = float(np.sqrt(np.mean([(ch(h3x, h3y, i, i + 480) - ch(h3x, h3y, i + 960, j)) ** 2 for i, j, s in sib if j - i > 1900])))
     # levels against the vowels within 1.5 s
     vp, vn = np.cumsum(np.append(0, np.where(vow, y * y, 0))), np.cumsum(np.append(0, vow))
     vp0 = np.cumsum(np.append(0, np.where(vow, x * x, 0)))

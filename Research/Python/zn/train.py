@@ -20,7 +20,7 @@ import time
 import torch
 
 from . import evaluate, judge, loss as Z, nets
-from .data import DOUBT, EARLY, IGNORE, OTHER, ROOT, SIB, STORE, Scenes, Store
+from .data import DOUBT, EARLY, GATE, IGNORE, OTHER, ROOT, SIB, STORE, Scenes, Store
 from .muon import optimisers
 
 RUNS = ROOT / "Research" / "Generated" / "neural" / "runs"
@@ -108,7 +108,7 @@ class Trainer:
         self.store.early = a.early
         if a.teacher:
             load_teacher(self.store, a.teacher)
-        self.scenes = Scenes(self.store, a.seed)
+        self.scenes = Scenes(self.store, a.seed, gate=a.gate)
         self.quality = 0.0
         self.dice = torch.Generator()
         self.dice.manual_seed(a.seed + 2)
@@ -150,7 +150,8 @@ class Trainer:
             # In a recording without labels, with nothing mixed in, the presence is what the studio network heard, doubts
             # included. A recording with labels keeps them as they are: averaged with what was heard there, every stop the studio
             # network takes for a sibilant would be taught as half a one.
-            drowned = (target["since"] < 10 ** 6) & ~target["on"]       # under the noise or the room of this scene: not there any more
+            # Under the noise or the room of this scene, or behind its gate: not there any more.
+            drowned = ((target["since"] < 10 ** 6) & ~target["on"]) | target["closed"]
             target["soft"] = torch.where(first["pseudo"] & target["alone"][:, None] & ~drowned, first["heard"].float() / 255, target["on"].float())
         return x, target
 
@@ -377,6 +378,7 @@ def parser():
     p.add_argument("--limit", type=int, default=None, help="milliseconds of every pool (dry runs)")
     p.add_argument("--valid-seconds", type=int, default=600)
     p.add_argument("--early", type=int, default=EARLY, help="a sibilant counts from this many ms before its label")
+    p.add_argument("--gate", type=float, default=GATE, help="share of the scenes behind a noise gate, and of those with a pause cut out by hand")
     p.add_argument("--loss", nargs="*", default=[], help="name=value: another weight, caution or q (trials)")
     p.add_argument("--teacher", default="")
     p.add_argument("--init", default="")

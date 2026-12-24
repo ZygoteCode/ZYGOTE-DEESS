@@ -929,11 +929,12 @@ void ZydaProcessor::restartOptionalStages (bool levelerStarts, bool whistleStart
 void ZydaProcessor::levelerControl() noexcept
 {
     const Config& c = config;
+    constexpr double kVoiceRangeDb = 22.0; // speech does not stay softer than this, against its mean power, for long
     double shared = 0.0;
     for (int ai = 0; ai < numAnalyses; ++ai)
     {
         Analysis& a = analyses[(std::size_t) ai];
-        a.leveler.trackVoice (a.features.current());
+        a.leveler.trackVoice (a.features.current(), c.neural ? a.neural.frontEnd().voicePowerDb() - kVoiceRangeDb : -1.0e9);
         shared = std::max (shared, a.leveler.voicePowerMean());
     }
     for (int ai = 0; ai < numAnalyses; ++ai)

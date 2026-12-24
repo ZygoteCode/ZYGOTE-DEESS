@@ -60,6 +60,7 @@ public:
 
     static constexpr double kTypicalPriorDb = -8.5; // median of real read speech, until three sibilants are heard
     static constexpr int kHistory = 20;
+    static constexpr double kPauseMs = 300.0;
 
     void prepare (double controlRateHz) noexcept
     {
@@ -78,7 +79,7 @@ public:
         studioOpen = false;
         studioPower = studioMs = studioProbability = studioLoss = 0.0;
         startedStep = finishedStep = finishedValid = sibilantStep = false;
-        voicedStepPower = 0.0;
+        voicedStepPower = quietMs = 0.0;
         voicePower = shortPower = 0.0;
         voiceValid = inEvent = false;
         historyCount = historyWrite = 0;
@@ -90,13 +91,16 @@ public:
         lastLevel = lastGain = 0.0;
     }
 
-    /** Follows the voice level; call once per control step, before update(). */
-    void trackVoice (const SibilanceFeatures& f) noexcept
+    /** Follows the voice level; call once per control step, before update(). pauseDb: when nothing louder than this has sounded
+        for kPauseMs it is a pause, and what is heard in it is nobody's voice (Neural engine: the hum of a room is periodic too,
+        and in a long break it would become the reference). */
+    void trackVoice (const SibilanceFeatures& f, double pauseDb = -1.0e9) noexcept
     {
+        quietMs = f.levelDb > pauseDb ? 0.0 : quietMs + dtMs;
         const double hf = dbToPower (f.hfDb);
         shortPower = hf + aShort * (shortPower - hf);
         voicedStepPower = 0.0;
-        if (f.periodicity > 0.6 && f.levelDb > f.hfFloorDb + 10.0)
+        if (f.periodicity > 0.6 && f.levelDb > f.hfFloorDb + 10.0 && quietMs < kPauseMs)
         {
             const double p = dbToPower (f.levelDb);
             voicedStepPower = p;
@@ -539,7 +543,7 @@ private:
     double voicedStepPower = 0.0, finishedLevelDb = kFloorDb, lastProbability = 0.0;
 
     double dtMs = 0.25, aVoice = 0.0, aShort = 0.0;
-    double voicePower = 0.0, shortPower = 0.0;
+    double voicePower = 0.0, shortPower = 0.0, quietMs = 0.0;
     bool voiceValid = false, inEvent = false;
     std::array<double, kHistory> history {};
     int historyCount = 0, historyWrite = 0;

@@ -211,14 +211,14 @@ TEST_CASE ("ZNSE: the front end does not hear the input gain, and nothing alloca
 
 TEST_CASE ("ZNSE: an abrupt attack out of quiet raises a doubt that fades, a sibilant after a vowel does not", "[neural]")
 {
-    const auto play = [] (double beforeDb, double riseMs, int lag)
+    const auto play = [] (double beforeDb, double riseMs, int lag, double floorDb = -60.0)
     {
         AttackDetector d;
         d.reset();
         std::vector<double> doubt;
         for (int t = 0; t < 300; ++t)
         {
-            const double noise = t < 100 ? -60.0 : -8.0 - 30.0 * std::max (0.0, 1.0 - (t - 100 + 1) / riseMs);
+            const double noise = t < 100 ? floorDb : -8.0 - 30.0 * std::max (0.0, 1.0 - (t - 100 + 1) / riseMs);
             const double body = t < 100 ? beforeDb : -60.0;
             const double high = dbToPower (noise);
             d.process (high + dbToPower (body), high, 1.0);
@@ -239,6 +239,8 @@ TEST_CASE ("ZNSE: an abrupt attack out of quiet raises a doubt that fades, a sib
         CHECK (v < 0.05);
     for (const double v : play (-50.0, 40.0, 0)) // out of quiet, but growing the way a sibilant grows
         CHECK (v < 0.35);
+    for (const double v : play (-120.0, 1.0, 0, -120.0)) // out of nothing at all: the sound was cut there
+        CHECK (v == 0.0);
 }
 
 TEST_CASE ("ZNSE: an aligned reduction is complete on its sample and ends with the sibilant", "[neural][zlpe]")
@@ -346,4 +348,45 @@ TEST_CASE ("ZNSE: a long pause does not move the level of the voice", "[neural]"
     // And another voice is learnt soon after it.
     play (1.0, 0.04);
     CHECK (front.voicePowerDb() == Catch::Approx (before - 8.0).margin (1.5));
+}
+
+TEST_CASE ("ZNSE: the noise of the room is not taken for the voice", "[neural]")
+{
+    constexpr double fs = 48000.0;
+    AnalysisFilterbank bank;
+    bank.prepare (fs);
+    NeuralFrontEnd front;
+    front.prepare (fs, bank);
+    std::mt19937 rng (11);
+    std::normal_distribution<double> gauss (0.0, 1.0);
+    double phase = 0.0, low = 0.0;
+    // A voice: a tone whose syllables are 10 dB apart. The room: noise that falls with the frequency.
+    const auto play = [&] (double seconds, double voice, double room)
+    {
+        for (int i = 0; i < (int) (seconds * fs); ++i)
+        {
+            phase += 2.0 * kPi * 500.0 / fs;
+            const double a = (i / 9600) % 2 == 0 ? voice : voice * std::pow (10.0, -0.5);
+            low += 0.05 * (gauss (rng) - low); // about 700 Hz, -16 dB
+            bank.process (a * std::sin (phase) + room * 6.3 * low);
+            front.process (bank);
+        }
+    };
+    const double prior = front.voiceDb();
+    play (3.0, 0.0, 0.001); // -60 dBFS before anybody speaks
+    CHECK (front.voiceDb() == Catch::Approx (prior).margin (2.0));
+    play (4.0, 0.1, 0.001);
+    const double mean = front.voiceDb(), power = front.voicePowerDb();
+    CHECK (power == Catch::Approx (-24.0).margin (3.0));
+    play (30.0, 0.0, 0.002); // a break of half a minute, and the room 6 dB louder than before
+    CHECK (front.voiceDb() == Catch::Approx (mean).margin (1.0));
+    CHECK (front.voicePowerDb() == Catch::Approx (power).margin (1.0));
+    // The same voice 12 dB softer is learnt within some seconds.
+    play (6.0, 0.025, 0.001);
+    CHECK (front.voicePowerDb() == Catch::Approx (power - 12.0).margin (1.5));
+    // And one recorded 46 dB too soft, when no other was heard before.
+    front.reset();
+    bank.reset();
+    play (6.0, 0.0005, 0.0);
+    CHECK (front.voicePowerDb() == Catch::Approx (power - 46.0).margin (3.0));
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import re
 import struct
 
 import numpy as np
@@ -71,14 +72,55 @@ def words(net):
     return np.frombuffer(data, "<u4")
 
 
+def unpacked(data):
+    """The counterpart of words(): configuration and matrices of a network, as the plug-in reads them."""
+    v = data.astype("<i4")
+    if v[0] != 0x334E535A:
+        raise ValueError("not a ZSN3 network")
+    inputs, width, kernel, ahead, hidden, outputs, layers, lags, rate, slow, slows, after, maps = (int(i) for i in v[1:14])
+    at = 14
+
+    def numbers(count):
+        nonlocal at
+        at += count
+        return [int(i) for i in v[at - count: at]]
+
+    c = dict(width=width, kernel=kernel, ahead=ahead, hidden=hidden, maps=maps, dilations=numbers(layers), lags=numbers(lags))
+    if rate:
+        c.update(slow={"rate": rate, "width": slow, "dilations": numbers(slows)}, after=numbers(after))
+    shapes = [(2 * maps, nets.Stem.BANDS * nets.Stem.STEPS)] * (nets.BANDS if maps else 0) + [(width, inputs + maps * nets.BANDS)] + [(2 * width, kernel * width)] * layers
+    if rate:
+        shapes += [(2 * slow, rate * width)] + [(2 * slow, kernel * slow)] * slows + [(rate * 2 * width, slow)] + [(2 * width, kernel * width)] * after
+    out = []
+    for rows, columns in shapes + [(2 * hidden, width)] + [(outputs, hidden)] * lags:
+        row = 2 + (columns + 1) // 2
+        block = data[at: at + rows * row].reshape(rows, row)
+        at += rows * row
+        head = block[:, :2].copy().view("<f4")
+        out.append((block[:, 2:].copy().view("<i2")[:, :columns], head[:, 1].copy(), head[:, 0].copy()))
+    if at != data.size:
+        raise ValueError("the file is longer or shorter than its network")
+    return c, out
+
+
+def shipped(role):
+    """Configuration and matrices of the network the plug-in holds now (role: live or studio), from its source file."""
+    text = (MODELS / f"{role.capitalize()}Net.cpp").read_text(encoding="ascii")
+    return unpacked(np.array([int(h, 16) for h in re.findall(r"0x([0-9a-f]+)", text.split("] = {")[1])], "<u4"))
+
+
 def with_exported_weights(net):
-    """The same network computing with the weights as they are written, in 32-bit floats, one long pass."""
-    c = net.config
-    m = [(torch.from_numpy((q.astype(np.float32) * s[:, None])), torch.from_numpy(b)) for q, s, b in matrices(net)]
+    """The same network computing with the weights as they are written."""
+    return computing(net.config, matrices(net))
+
+
+def computing(c, weights):
+    """The network of configuration c with written weights, in 32-bit floats, one long pass."""
+    m = [(torch.from_numpy((q.astype(np.float32) * s[:, None])), torch.from_numpy(b)) for q, s, b in weights]
     past = lambda h, n: torch.nn.functional.pad(h, (0, 0, n, 0))[: h.shape[0]]
 
-    def run(x, lag):
-        """x: time x inputs -> time x outputs; row t speaks about t - net.future - lag."""
+    def run(x, lag=None):
+        """x: time x inputs -> time x outputs, or time x lags x outputs; row t speaks about t - net.future - lag."""
         at = 0
 
         def dense(v):
@@ -114,7 +156,8 @@ def with_exported_weights(net):
             wait = r * sum(c["ahead"] * d for d in c["slow"]["dilations"]) + r - 1 if c["ahead"] else 0
             h = stack(past(h, wait) * (1.0 + torch.nn.functional.softsign(scale)) + add, c["after"])
         a, b = dense(h).chunk(2, 1)
-        return (a * nets.gate(b)) @ m[at + lag][0].T + m[at + lag][1]
+        h, heads = a * nets.gate(b), m[at:]
+        return torch.stack([h @ w.T + b for w, b in heads], 1) if lag is None else h @ heads[lag][0].T + heads[lag][1]
     return run
 
 

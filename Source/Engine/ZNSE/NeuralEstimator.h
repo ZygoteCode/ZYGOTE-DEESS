@@ -223,7 +223,9 @@ private:
         guesses spread only by sigma_v^2 - sigma_e^2: loud sibilants come out too soft and soft ones too loud, and the
         reduction evens them less than it should. Dividing the distance from the usual level of this voice by
         1 - sigma_e^2 / sigma_v^2 undoes that; a network that is sure is left as it is. And a sibilant that has only just
-        begun counts as a usual one at least, until it has been heard for some 30 ms. */
+        begun counts as a usual one at least, until it has been heard for some 30 ms, and as one kStartMarginDb louder: while
+        its presence is still a little in doubt, less than the whole reduction arrives. More than some dB would crush the starts of
+        soft sibilants: Research/Python/neural_tune.py chooses it sibilant by sibilant, not by the mean of the first 10 ms. */
     void settleLevel() noexcept
     {
         const double p = ahead.probability(), voice = front.voicePowerDb();
@@ -245,7 +247,7 @@ private:
         const double stretch = std::min (ZD_KNOB ("ZD_STRETCH", 2.0), 1.0 / std::max (1.0e-3, 1.0 - doubt * doubt));
         double settled = usual.value + stretch * (relative - usual.value);
         const double early = silentMs <= 4.0 ? 1.0 - smoothstep (soundingMs, ZD_KNOB ("ZD_FROM", 12.0), ZD_KNOB ("ZD_TO", 30.0)) : 0.0;
-        settled += early * clamp01 ((p - 0.6) / 0.35) * std::max (0.0, usual.value - settled);
+        settled += early * clamp01 ((p - 0.6) / 0.35) * std::max (0.0, usual.value + ZD_KNOB ("ZD_START", kStartMarginDb) - settled);
         const double shift = settled - relative;
         ahead.levelDb += shift;
         for (auto& v : ahead.bandDb)
@@ -255,7 +257,7 @@ private:
 #if defined(ZYGOTE_EXPERIMENTS) && ZYGOTE_EXPERIMENTS
     long long heard = 0;
 #endif
-    static constexpr double kUsualPriorDb = -8.0;
+    static constexpr double kUsualPriorDb = -8.0, kStartMarginDb = 2.0;
     BayesianMean usual;
     double soundingMs = 0.0, silentMs = 1.0e6;
     NeuralFrontEnd front;

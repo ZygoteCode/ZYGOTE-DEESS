@@ -92,6 +92,40 @@ def song_bed(x, spk, gain):
     return x + y * gain * np.sqrt(np.mean(x ** 2) / np.mean(y ** 2))
 
 
+def gate(x, open_db=-34.0, hold_ms=60, close_ms=20):
+    """A noise gate without lookahead: opens within 1 ms when 5 ms are above open_db against the loudest ones, holds, closes."""
+    p = np.sqrt(signal.lfilter(np.ones(240) / 240, 1, x ** 2))[47::48]
+    over = p > 10 ** (open_db / 20) * np.percentile(p, 99.5)
+    i = np.arange(p.size)
+    age = i - np.maximum.accumulate(np.where(over, i, -10 ** 6))
+    g = np.clip(1.0 - (age - hold_ms) / close_ms, 0.0, 1.0)
+    return x * np.interp(np.arange(x.size), 48.0 * (i + 1), g, left=0.0)
+
+
+def breaks(x, seconds=12.0, level=-60.0):
+    """The track of a song: a break with the hum of the room (dBFS) in every pause. And the way back without the breaks."""
+    p = signal.lfilter(np.ones(2400) / 2400, 1, x ** 2)
+    quiet = np.concatenate([[0], (p < 1e-4 * np.percentile(p, 99)).astype(np.int8), [0]])
+    a, b = np.flatnonzero(np.diff(quiet) == 1), np.flatnonzero(np.diff(quiet) == -1)
+    cuts = [int(q) for i, j in zip(a, b) if j - i > 0.1 * FS and 0.5 * FS < (q := (i + j) // 2) < x.size - 0.5 * FS]
+    cuts = [q for k, q in enumerate(cuts) if k == 0 or q - cuts[k - 1] > FS]
+    n, edges = int(seconds * FS), [0, *cuts, x.size]
+    z = np.concatenate([np.append(x[i:j], np.zeros(n)) for i, j in zip(edges[:-1], edges[1:])])
+    hum = signal.sosfilt(signal.butter(1, [60, 500], "bandpass", fs=FS, output="sos"), np.random.default_rng(3).normal(size=z.size))
+    z += hum / np.sqrt(np.mean(hum ** 2)) * 10 ** (level / 20)
+    starts = [i + k * n for k, i in enumerate(edges[:-1])]
+    return z, lambda v: np.concatenate([v[s: s + j - i] for s, i, j in zip(starts, edges[:-1], edges[1:])])
+
+
+def cut(x, phones, seconds=0.25):
+    """Every sibilant after a pause cut out by hand: nothing at all before it, and then it is there."""
+    z = x.copy()
+    for u, tag, _, i, _ in phones:
+        if u in B.SIB and not tag:
+            z[max(0, i - int(seconds * FS)): i] = 0.0
+    return z
+
+
 CONDITIONS = {
     "clean": lambda x, s: x,
     "band ends at 12 kHz": lambda x, s: lowpass(x, 12000),
@@ -110,6 +144,9 @@ CONDITIONS = {
     "DC offset": lambda x, s: x + 0.1,
     "another voice, 10 dB below": lambda x, s: other_voice(x, s, 0.316),
     "music, 12 dB below": lambda x, s: song_bed(x, s, 0.25),
+    "behind a noise gate": lambda x, s: gate(x),
+    "nothing for 250 ms before every S": cut,
+    "breaks of 12 s, hum at -60 dBFS": lambda x, s: breaks(x),
     # The same voice at the other sample rates of a session. The networks learn at 48 kHz only.
     "32 kHz": 32000,
     "44.1 kHz": 44100,
@@ -150,8 +187,12 @@ def job(args):
     if isinstance(what, int):
         fs = what
         z, back = at_rate(x, fs)
+    elif what is cut:
+        z = cut(x, phones)
     else:
-        z = what(x, spk).astype(np.float64)
+        z = what(x, spk)
+        z, back = z if isinstance(z, tuple) else (z, back)
+        z = z.astype(np.float64)
     out = {}
     for name, sets in engines.items():
         y = render(z, fs, sets, telemetry=False).output[0]
