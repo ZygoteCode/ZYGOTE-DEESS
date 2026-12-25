@@ -277,3 +277,32 @@ era arrivata.
 
 **Uso.** Surround fino a 9.1.6 ([0016](decisions/0016-surround-and-silence.md)); undo, redo e A/B;
 bordi della banda trascinabili nel display di frequenza.
+
+## 2026-12-25 · v0.6.0 · Le reti neurali
+
+**Richiesta del proprietario:** battere i rivali anche sui primi 10 ms delle S, con reti neurali proprie, matematica originale e un addestramento breve sulla sua RTX 2060; prima
+sistemare tutto, poi un solo addestramento vero, e solo al suo ordine.
+
+**L'idea.** I rivali tolgono subito perché reagiscono a ogni scoppio di acuti, e pagano su /t/ e /f/. Togliere subito *solo* dalle S chiede di sapere, dal primo millisecondo, che arriva una S e
+quanto sarà forte. La rete non dà un guadagno: dà una probabilità e una distribuzione, e la curva dell'utente fa il resto in forma chiusa
+([0018](decisions/0018-neural-engine.md), [formulazione](mathematics/neural_formulation.md)).
+
+**Prima dell'addestramento.** Reti di prova da pochi minuti hanno trovato quasi tutti i difetti a costo quasi nullo:
+- il fronte del parlato imparava il ronzio delle pause come voce: dopo 15 s di pausa strumentale la prima S perdeva 5 dB invece di 2;
+- dopo il silenzio digitale ogni S sembrava una /t/: la riduzione restava al 9 % invece dell'80: ora il 12 % delle scene ha un gate o una pausa tagliata;
+- il giudice misurava il livello di Studio un sesto di secondo prima del motore;
+- a 192 kHz le reti toglievano 0,4 dB in più, per la forma dei filtri vicino a metà frequenza;
+- la rete Studio, quando insegnava, scriveva come sibilante ogni soffio di 15 ms.
+
+**L'addestramento.** 25 dicembre, al via del proprietario: 22 minuti e 36 secondi, quanto annunciato (22:40). Studio 7443 passi da 71 ms, dal vivo 6631 da 110 ms.
+
+**Due errori scoperti dopo.** Il punteggio dei controlli premiava la media dei primi 10 ms senza limite e aveva scelto la rete dal vivo del passo 4976 invece dell'ultima, migliore in tutto il resto:
+corretto il punteggio, presa l'ultima, nessun nuovo addestramento. E una regola fatta per reti timide, che allargava il livello atteso, con le reti vere lo peggiorava di 1–1,5 dB: tolta.
+
+**Taratura sull'audio.** Prudenza, dubbio sugli attacchi e margine d'inizio scelti di nuovo (`neural_tune.py`), sulle voci di validazione. Provati e scartati: meno prudenza su una S già certa (sporca le /t/)
+e seguire i picchi dentro una S (nessun effetto sui fischi).
+
+**Sulle voci di prova**, una volta sola: 55 misure migliori e 5 peggiori con Neural, 59 e 6 con Studio. Per questo Classic resta di serie.
+
+**Un difetto vecchio.** Il test che confronta un motore usato con uno nuovo ha trovato lo shelf di S Leveler che, dopo un riavvio, partiva dalla frequenza dell'ultima S: 2·10⁻⁵ di differenza, corretta
+anche per Classic.

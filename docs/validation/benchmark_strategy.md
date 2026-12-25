@@ -118,7 +118,7 @@ di allocazioni, robustezza, comportamento sui segnali di prova, preset e caricam
 host. I report di misura si rigenerano con gli script indicati in testa a ciascun report.
 
 **Confronto con la versione precedente.** Quando una versione promette di non cambiare il suono, la
-promessa si prova: `regression_check.py` elabora centinaia di casi (939 nella 0.5.0) con il renderer pubblicato e con quello nuovo e
+promessa si prova: `regression_check.py` elabora centinaia di casi (940 nella 0.6.0) con il renderer pubblicato e con quello nuovo e
 pretende campioni, latenza e telemetria identici, bit per bit. La prova è sensibile: spostare l'uscita di
 0,0001 dB la fa fallire. Il renderer di riferimento si compila dal tag della versione.
 
@@ -172,3 +172,13 @@ su una macchina condivisa oscilla di 2–5 volte.
 
 `measure_aliasing.py`: il guadagno letto dal motore, applicato a 48 kHz e a 384 kHz; la differenza riportata a 48 kHz è
 l'aliasing ([decisione 0015](../decisions/0015-no-oversampling.md)).
+
+## 15. Motori Neural e Studio (dalla 0.6.0)
+
+- **Classic non cambia:** `regression_check.py` confronta i renderer 0.5.0 e 0.6.0, bit per bit, in 940 casi.
+- **Il plugin è la rete addestrata:** `neural_same.py` confronta plugin e PyTorch su 200 registrazioni, ogni millisecondo, per ogni ritardo, e le decisioni del motore con quelle del giudice.
+- **Contro la 0.5.0:** `quality_gate.py --test` con `--set engine=1` e `2`. Due misure nuove. *Energia ridotta*: quota dell'energia delle S che perde almeno 1 dB; dice quanta S viene trattata,
+  non quanto forte. *Rilevamento*: tra motori diversi è solo informativo, perché gli eventi non nascono allo stesso modo.
+- **L'inizio di una S** (`start`, giudice e `neural_tune.py`): scarto rms, S per S, tra primi 10 ms e resto. La media dei primi 10 ms da sola inganna: cresce anche se si schiaccia l'inizio delle S deboli.
+- **Resistenza** (`neural_modes.py`): modalità, prestazioni, frequenze, livelli, rumore, stanza, filtri, codec, gate, pause tagliate, batteria, altre voci, canto.
+- **Cose da studio vere:** PLAY premuto su una S, S dopo un secondo di nulla, voce che cala di colpo, pause lunghe.

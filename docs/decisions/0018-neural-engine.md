@@ -1,6 +1,6 @@
 # 0018 — Motore Neural: la rete dice che cosa sa, il DSP decide
 
-Data: 2026-12-23. Stato: struttura decisa e collaudata; pesi definitivi da addestrare.
+Data: 2026-12-23, completata il 2026-12-25 con le reti definitive. Stato: nella 0.6.0. **Motore di serie: Classic** (punto 21).
 
 **Contesto.** Nella 0.5.0 l'unica misura in cui quasi tutti i rivali facevano meglio era la riduzione nei primi 10 ms delle
 sibilanti. La forma del guadagno ([`neural_research.md` §2](../research/neural_research.md)) dice perché: ZYGOTE aspetta di essere
@@ -23,8 +23,8 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
    (`sharedReduction`).
 6. **Il gate degli scoppi di Classic non si applica** in Neural: toglierebbe riduzione all'inizio di ogni S. La rete distingue da sola quasi
    sempre; Transient Protection aggiunge un dubbio dopo gli attacchi secchi dal silenzio (`AttackDetector`), scelto sull'audio (`neural_tune.py`).
-7. **Riferimento di voce**: media di potenza di un secondo invece della media in dB; **livello allargato** attorno alla S solita di quella voce
-   quanto la rete è incerta. Insieme rendono Neural più uniforme di Classic già con una rete di prova.
+7. **Riferimento di voce**: media di potenza di un secondo invece della media in dB. Con le reti di prova il livello atteso si allargava anche attorno alla S solita di
+   quella voce, quanto la rete era incerta; le reti vere sbagliano di 1,9–2,7 dB invece di 3–4, e allargarle peggiorava tutto: regola tolta.
 8. **Il livello della voce resta dopo una pausa.** Prima, dopo tre secondi di silenzio, il riferimento tornava alla media in dB, più bassa di 1,5 dB: la prima
    S dopo la pausa perdeva quasi un dB di troppo.
 9. **La probabilità è tarata**: una retta per ritardo sul logit, adattata su voci ordinarie, entra nei pesi all'esportazione.
@@ -50,11 +50,18 @@ millisecondo, *che* arriva una sibilante e *quanto* sarà forte.
    media dei primi 10 ms ne vorrebbe di più, e schiaccerebbe l'inizio delle S deboli ([`neural_formulation.md` §4.1](../mathematics/neural_formulation.md)).
 18. **Il giudice misura il livello di una S quando il motore ne parla**, non quando la S suona: con Studio tra i due passa un sesto di secondo, e dopo una pausa la
    voce può essere rientrata. Prima scarto di 12,8 dB rms sul motore vero nelle registrazioni corte, ora di 0,01.
+19. **Due prudenze.** Per togliere, spegnere altro costa 11 volte più che lasciare un po' di S ($e^{-2{,}4}$); per sapere *dove* suona una S (eventi, De-Whistle, S Leveler)
+   2,2 volte ($e^{-0{,}8}$). Con una prudenza sola un attimo di dubbio spezzava la S in due eventi.
+20. **La soglia vuol dire lo stesso con ogni motore**: il riferimento di Neural e Studio è spostato di 9,2 e 10,5 dB, e con le impostazioni di serie le sibilanti perdono quanto con
+   Classic sulle voci di taratura.
+21. **Classic resta il motore di serie.** La regola era: Neural di serie solo se nessuna misura peggiora. Sulle voci di prova 55 misure migliorano e 5 peggiorano
+   ([`neural_formulation.md` §9](../mathematics/neural_formulation.md)): con le impostazioni di serie nessuna, ma a latenza zero la /t/ passa da −0,034 a −0,059 dB. In più il costo di calcolo non è
+   stato misurato e nessuno ha ancora ascoltato. Neural e Studio si scelgono con Engine o con dieci preset.
+22. **Il punteggio dei controlli guarda l'inizio di ogni S contro il resto della stessa S**, non la media dei primi 10 ms: quella media premiava una rete più rozza, che toglieva di più dappertutto.
 
 **Realizzazione.** Tutto in C++ dentro il plugin, SSE2, nessuna libreria, nessuna rete, nessuna allocazione durante l'ascolto. I pesi
 sono due file di numeri a 16 bit. Un test confronta l'uscita con quella dell'addestramento; [`neural_same.py`](../../Research/Python/neural_same.py) confronta plugin e
-PyTorch su 200 registrazioni vere, a ogni millisecondo e per ogni ritardo (differenza massima 0,00002, anche con reti a grandezza definitiva), e le decisioni del motore
-con le regole del giudice.
+PyTorch su 200 registrazioni vere, a ogni millisecondo e per ogni ritardo (differenza massima 0,00003), e le decisioni del motore con le regole del giudice.
 
 **Alternative scartate.**
 - *Rete che emette il guadagno*: toglierebbe senso ai controlli e andrebbe riaddestrata per ogni impostazione.

@@ -48,6 +48,9 @@ JOBS = {
     "S Leveler + De-Whistle": {"S Leveler": (1.0, ("leveler", 1)), "De-Whistle": (1.0, ("whistle", 1))},
     "High Quality, Intelligent Hybrid": {"Performance": (0.75, ("performance", 3)), "Mode": (5 / 9, ("mode", 5))},
     "Listen Ahead": {"S Leveler": (1.0, ("leveler", 1)), "Listen Ahead": (1.0, ("levelerLookahead", 1))},
+    "Neural": {"Engine": (0.5, ("engine", 1))},
+    "Neural, Zero Latency": {"Engine": (0.5, ("engine", 1)), "Performance": (0.0, ("performance", 0))},
+    "Studio": {"Engine": (1.0, ("engine", 2))},
     "automazione": {"automate": "S Leveler"},
 }
 

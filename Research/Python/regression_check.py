@@ -12,7 +12,7 @@ and every telemetry column of the reference. No tolerance: one different bit is 
   rates      44.1, 88.2, 96, 176.4 and 192 kHz, mono and stereo, block sizes 1 to 4096
   learning   LEARN PROFILE during playback
 
-    .venv\\Scripts\\python.exe Research\\Python\\regression_check.py [--reference 0.2.0] [--set id=value ...]
+    .venv\\Scripts\\python.exe Research\\Python\\regression_check.py [--reference 0.5.0] [--set id=value ...]
 
 `--set` applies a setting to the CURRENT renderer only: it must make the check fail (used to prove
 that the check can see a difference). Report: Research/Reports/regression_check.md
@@ -153,7 +153,7 @@ def compare_known(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reference", default="0.2.0")
+    ap.add_argument("--reference", default="0.5.0")
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--no-report", action="store_true")

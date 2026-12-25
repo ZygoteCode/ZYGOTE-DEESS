@@ -2,7 +2,7 @@
 
 Questo documento descrive come è costruito ZYDA, il motore che decide e applica la riduzione delle
 sibilanti in ZYGOTE DEESS. È scritto a partire dal codice in `Source/DSP/**` e `Source/Engine/**`
-(motore DSP 0.3.0, `Source/DSP/Core/DspInfo.h`). Il codice è l'unica fonte di verità: se testo e
+(motore DSP 0.6.0, `Source/DSP/Core/DspInfo.h`). Il codice è l'unica fonte di verità: se testo e
 codice divergono vale il codice, e questo documento va corretto.
 
 | Documento collegato | Contenuto |
@@ -12,6 +12,7 @@ codice divergono vale il codice, e questo documento va corretto.
 | [`sibilance_leveler.md`](sibilance_leveler.md) | ZSLE, S Leveler (facoltativo): un guadagno per sibilante al posto della soglia |
 | [`whistle_suppressor.md`](whistle_suppressor.md) | ZWSE, De-Whistle (facoltativo): tagli stretti che seguono il fischio dentro la S |
 | [`../mathematics/dsp_formulation.md`](../mathematics/dsp_formulation.md) | formulazione matematica completa: filterbank, descrittori, classificatore, filtri, STFT |
+| [`../mathematics/neural_formulation.md`](../mathematics/neural_formulation.md) | ZNSE, motori Neural e Studio (facoltativi): che cosa stimano le reti, come decide il DSP, addestramento, risultati |
 
 ## 1. Convenzioni
 
@@ -81,6 +82,11 @@ le richieste a soglia e dà a ogni sibilante un solo guadagno; ZWSE (De-Whistle)
 stretti prima degli altri filtri. Con *Listen Ahead* (0.5.0) il guadagno di ZSLE si applica dopo il passo 4, in
 un post-stadio che ritarda l'uscita fino a 300 ms ([`sibilance_leveler.md` §10](sibilance_leveler.md#10-listen-ahead-050)).
 Da spenti non eseguono codice. Il resto di questo documento descrive il motore senza di loro.
+
+**Tre motori** (dalla 0.6.0, controllo *Engine*). Quello descritto qui è *Classic*, di serie. Con *Neural* e *Studio* al passo 3 ZNSE prende il posto di ZSCE, ZTPE e ZCFM:
+ogni millisecondo una rete dà la probabilità di una sibilante e la distribuzione del livello dell'intera sibilante, e la riduzione è il valore atteso della curva dell'utente, in forma
+chiusa. Soglia, ratio, knee, range, guardia, modalità, filtri e stadi facoltativi restano questi
+([`neural_formulation.md`](../mathematics/neural_formulation.md), [decisione 0018](../decisions/0018-neural-engine.md)).
 
 Il percorso di rilevamento non tocca mai l'audio: attraversa il confine solo come valori di
 controllo, ritardati per allinearsi all'audio
@@ -829,6 +835,12 @@ dai valori predefiniti, cioè spenti.
 | `whistle` (De-Whistle) | Off, On (Off) | attiva ZWSE |
 | `whistleAmount` (Whistle Amount) | 0–100 % (100) | $A$: quota della sporgenza tolta |
 | `levelerLookahead` (Listen Ahead) | Off, 300 ms (Off) | Listen Ahead: un guadagno esatto per S, sentita fino alla fine |
+
+**Engine** (dalla 0.6.0, in fondo all'elenco; chi non lo contiene si apre con Classic):
+
+| ID (nome) | Scelte (predefinita) | Effetto nel motore |
+|---|---|---|
+| `engine` (Engine) | Classic, Neural, Studio (Classic) | chi trova le sibilanti: ZSCE e ZTPE; la rete dal vivo, a qualunque latenza; la rete Studio, circa 170 ms (in Zero e Low Latency quella dal vivo) |
 
 Con S Leveler acceso 19 controlli non hanno effetto ([`sibilance_leveler.md` §7](sibilance_leveler.md#7-che-cosa-sostituisce)).
 

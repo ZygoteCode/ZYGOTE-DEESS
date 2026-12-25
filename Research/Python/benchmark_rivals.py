@@ -10,7 +10,7 @@ stereo at 48 kHz with blocks of 512 samples, every other control at its default 
              (10th-90th percentile) and range of the medians of the voices
   lisp risk  sibilants pushed below -17 dB re the voice that were above it
   whistles   long sibilants with a narrow peak (Research/Python/validate_leveler.py)
-  onset      change above 3 kHz in the first 10 ms of each sibilant
+  onset      change above 3 kHz in the first 10 ms of each sibilant; and, sibilant by sibilant, against the rest of it (rms)
   latency    measured on the audio
 
 Material: PTDB-TUG as recorded (vowels at -20 dBFS). Calibration on 4 training speakers; the
@@ -55,7 +55,6 @@ HP3K = signal.butter(4, 3000.0, "high", fs=FS, output="sos")
 SIB = {"S", "Z", "SH"}
 GROUPS = [("/t/", {"T"}), ("/k p/", {"K", "P"}), ("/f th/", {"F", "TH"}), ("/ch j/", {"CH", "JH"})]
 CURRENT = ROOT / "build" / "release" / "Source" / "ZygoteDeess_artefacts" / "Release" / "VST3" / "ZYGOTE DEESS.vst3"
-BASELINE = ROOT / "build" / "baseline_v0.5.0" / "pkg" / "ZYGOTE DEESS.vst3"
 NEURAL, STUDIO = {"Engine": 0.5}, {"Engine": 1.0}     # normalised: Classic, Neural, Studio
 EASY = {"S Leveler": 1.0, "De-Whistle": 1.0}
 
@@ -69,17 +68,16 @@ def airwindows(intense):
 
 # name: plug-in, the control searched for equal work (normalised 0..1), fixed settings, notes
 RIVALS = {
-    "ZYGOTE DEESS 0.6.0": dict(path=CURRENT, knob="Threshold", sets=NEURAL, note="defaults: Neural engine, Natural Vocal, Balanced, lookahead 5 ms"),
-    "ZYGOTE DEESS 0.6.0, Zero Latency": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Performance=0.0), note="as above, no latency at all"),
-    "ZYGOTE DEESS 0.6.0, lookahead 15 ms": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Lookahead=5 / 9),
-                                                note="as above, with the latency of FabFilter Pro-DS and iZotope RX"),
-    "ZYGOTE DEESS 0.6.0, Studio": dict(path=CURRENT, knob="Threshold", sets=STUDIO, note="Studio engine (170 ms), everything else at its default: for mixing and mastering"),
-    "ZYGOTE DEESS 0.6.0, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL), note="EASY page, everything else at its default"),
-    "ZYGOTE DEESS 0.6.0, S Leveler + De-Whistle, Listen Ahead": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL, **{"Listen Ahead": 1.0}),
-                                                                      note="EASY page with Listen Ahead (300 ms), for mixing and post-production"),
-    "ZYGOTE DEESS 0.5.0": dict(path=BASELINE, knob="Threshold", note="previous release, defaults"),
-    "ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle, Listen Ahead": dict(path=BASELINE, knob="S Level", sets=dict(EASY, **{"Listen Ahead": 1.0}),
-                                                                      note="previous release, EASY page with Listen Ahead"),
+    "ZYGOTE DEESS 0.6.0, Classic": dict(path=CURRENT, knob="Threshold", note="all defaults: Classic engine (the one of 0.5.0), Natural Vocal, Balanced, lookahead 5 ms"),
+    "ZYGOTE DEESS 0.6.0, Neural": dict(path=CURRENT, knob="Threshold", sets=NEURAL, note="Neural engine, everything else at its default: lookahead 5 ms"),
+    "ZYGOTE DEESS 0.6.0, Neural, Zero Latency": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Performance=0.0), note="as above, no latency at all"),
+    "ZYGOTE DEESS 0.6.0, Neural, lookahead 15 ms": dict(path=CURRENT, knob="Threshold", sets=dict(NEURAL, Lookahead=5 / 9),
+                                                        note="as above, with the latency of FabFilter Pro-DS and iZotope RX"),
+    "ZYGOTE DEESS 0.6.0, Studio": dict(path=CURRENT, knob="Threshold", sets=STUDIO, note="Studio engine, everything else at its default: for mixing and mastering"),
+    "ZYGOTE DEESS 0.6.0, Neural, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **NEURAL), note="EASY page, everything else at its default"),
+    "ZYGOTE DEESS 0.6.0, Studio, S Leveler + De-Whistle": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **STUDIO), note="EASY page with the Studio engine"),
+    "ZYGOTE DEESS 0.6.0, Classic, S Leveler + De-Whistle, Listen Ahead": dict(path=CURRENT, knob="S Level", sets=dict(EASY, **{"Listen Ahead": 1.0}),
+                                                                               note="EASY page with Listen Ahead (300 ms), Classic engine: the best of 0.5.0"),
     "FabFilter Pro-DS": dict(path=VST3 / "FabFilter/FabFilter Pro-DS.vst3", knob="Threshold", note="defaults: Single Vocal, Wide Band, lookahead 12 ms"),
     "iZotope RX 12 De-ess": dict(path=VST3 / "iZotope/RX 12 De-ess.vst3", knob="Threshold", note="defaults: Classic, cutoff 2.5 kHz, Fast"),
     "iZotope RX 12 De-ess, Spectral": dict(path=VST3 / "iZotope/RX 12 De-ess.vst3", knob="Threshold", sets={"Algorithm": 1.0},
@@ -208,15 +206,16 @@ def main():
          f"Ogni processore è regolato perché tolga in media **3 dB alle sibilanti** /s z sh/ di {len(CALIBRATION)} voci di taratura; poi è misurato su "
          f"{'6 altre voci di addestramento (sviluppo)' if a.dev else '6 voci di prova mai usate per progettare né per tarare (' + ', '.join(speakers) + ')'}, "
          f"{sum(1 for p in phones if p[0] in SIB and not p[1])} sibilanti. Tutti girano come VST3 nello stesso host, in stereo a 48 kHz, blocchi da 512. "
-         "Valori in dB; per le consonanti sopra 2 kHz, per le vocali sopra 3 kHz. **Non è un ascolto.**\n",
-         "| Processore | Sibilanti | /t/ | /k p/ | /f th/ | vocali | /ch j/ | S forti e deboli (dentro una voce) | Mediane delle voci | S spinte sotto −17 dB | S lunghe che fischiano | Primi 10 ms | Latenza |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "Valori in dB; per le consonanti sopra 2 kHz, per le vocali sopra 3 kHz. *Inizio contro resto*: scarto rms, S per S, tra la riduzione dei primi 10 ms e quella del resto. "
+         "**Non è un ascolto.**\n",
+         "| Processore | Sibilanti | /t/ | /k p/ | /f th/ | vocali | /ch j/ | S forti e deboli (dentro una voce) | Mediane delle voci | S spinte sotto −17 dB | S lunghe che fischiano | Primi 10 ms | Inizio contro resto, rms | Latenza |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     w0 = whistling({"o": orig}, "o", limit)[1]
-    L.append(f"| originale | 0 | 0 | 0 | 0 | 0 | 0 | {orig['spread']:.1f} | {orig['medians'][0]:.1f} … {orig['medians'][1]:.1f} | 0 % | {w0:.0f} % | 0 | — |")
+    L.append(f"| originale | 0 | 0 | 0 | 0 | 0 | 0 | {orig['spread']:.1f} | {orig['medians'][0]:.1f} … {orig['medians'][1]:.1f} | 0 % | {w0:.0f} % | 0 | 0 | — |")
     for n in names:
         m = res[n]
         L.append(f"| {n} | {m['sibilants']:+.2f} | {m['/t/']:+.2f} | {m['/k p/']:+.2f} | {m['/f th/']:+.2f} | {m['vowels']:+.2f} | {m['/ch j/']:+.2f} | "
-                 f"{m['spread']:.1f} | {m['medians'][0]:.1f} … {m['medians'][1]:.1f} | {m['lisp']:.1f} % | {whistling(res, n, limit)[0]:.0f} % | {m['onset']:+.2f} | "
+                 f"{m['spread']:.1f} | {m['medians'][0]:.1f} … {m['medians'][1]:.1f} | {m['lisp']:.1f} % | {whistling(res, n, limit)[0]:.0f} % | {m['onset']:+.2f} | {m['start']:.2f} | "
                  f"{1000 * rendered[n].latency / FS:.1f} ms{'' if abs(rendered[n].latency - rendered[n].reported) <= 1 else ' (dichiara ' + format(1000 * rendered[n].reported / FS, '.1f') + ')'} |")
     L += ["", "## Impostazioni\n", "| Processore | Controllo cercato | Valore (0–1) | Riduzione raggiunta in taratura | Note |", "|---|---|---|---|---|"]
     for n in names:

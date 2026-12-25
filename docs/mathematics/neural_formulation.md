@@ -84,7 +84,7 @@ che a 48 kHz vale 1 (uscita identica al bit). Quanto perdono le S di quattro voc
 | 176,4 kHz | −3,23 | −3,28 → −3,12 | −3,39 → −3,23 |
 | 192 kHz | −3,22 | −3,39 → −3,21 | −3,36 → −3,21 |
 
-Lo scarto che resta alle frequenze alte è lo stesso di Classic. Il decimo di dB che manca a Neural a 44,1 kHz non viene dalla
+Con le reti definitive: Neural da −2,71 (32 kHz) a −3,18 (192 kHz), Studio da −2,69 a −3,23. Lo scarto che resta alle frequenze alte è lo stesso di Classic. Il decimo di dB che manca a Neural a 44,1 kHz non viene dalla
 frequenza: sono 2 sibilanti al limite su 44, che cambiano allo stesso modo a 48 kHz se l'audio si sposta di 2 ms rispetto ai passi da
 4 ms degli strati lenti. Su 602 sibilanti di controllo quello spostamento muove la quota in media dell'1,1–2,3 %, e la media delle
 quattro posizioni non migliora nessuna misura.
@@ -367,7 +367,29 @@ Su 109 misure che possono migliorare o peggiorare, in sei impostazioni: Neural 5
 peggiori: /t/ a latenza zero (−0,059 contro −0,034 dB), S Leveler a 5 ms e a latenza zero tra voci diverse (1 dB in più), fischi in High Quality (+2 punti); con Studio, vocali (−0,088
 contro −0,062) e fischi (+2 punti). Per questo il motore di serie resta Classic.
 
-Batteria da sola: tempo cambiato di oltre 1 dB 0,00 % con Neural e 0,01 con Studio (Classic 2,3).
+**Contro altri otto de-esser, a pari lavoro** (3 dB tolti alle S di quattro voci di taratura, misurato su sei voci di prova, [`rivals.md`](../../Research/Reports/rivals.md)):
+
+| | Primi 10 ms | Inizio contro resto, S per S | /t/ | /f th/ | S forti e deboli | Latenza |
+|---|---|---|---|---|---|---|
+| Classic | −0,56 | 2,60 | −0,07 | −0,04 | 7,9 | 5 ms |
+| Neural | −1,83 | 1,70 | −0,09 | −0,01 | 7,4 | 5 ms |
+| Neural, latenza zero | −1,41 | 1,96 | −0,09 | −0,01 | 7,8 | 0 |
+| Neural, 15 ms | −1,88 | 1,54 | −0,09 | −0,01 | 7,0 | 15 ms |
+| Studio | **−2,12** | **1,24** | −0,08 | **0,00** | **6,8** | 166 ms |
+| Il migliore degli altri | −1,87 (ERA 6, 43 ms) | 1,70 (soothe2, 43 ms) | −0,23 (Airwindows) | −0,07 (Airwindows) | 7,3 (RX 12 Spectral) | |
+
+**A pari lavoro esatto in ogni modalità** (−3 dB sulle stesse S, quattro voci di validazione, nove modalità, [`neural_modes.py`](../../Research/Python/neural_modes.py)): su 81 misure contro
+Classic 43 migliori, 35 uguali, 3 peggiori (/f th/ con S Leveler e De-Whistle dal vivo, fischi con Studio e S Leveler). Primi 10 ms: 5 ms −2,57 dB (Classic −0,96), latenza zero −2,19 (−0,55), 15 ms
+−2,53 (−1,47), Studio −2,84.
+
+Nessuno degli altri è vicino in più di una colonna: chi toglie di più all'inizio toglie 0,8–1,6 dB anche alle /t/.
+
+**Resistenza** (quattro voci di validazione, 25 condizioni, soglia che toglie 3 dB alle voci pulite, [`neural_stress.py`](../../Research/Python/neural_stress.py)): con rumore rosa 20 dB sotto la voce
+Classic toglie 1,3 dB, Neural e Studio 2,6; con una registrazione 50 dB più bassa 0,9 contro 2,8 e 2,7; con una componente continua 0,7 contro 3,0. /t/ mai oltre −0,09 dB con Neural (Classic fino
+a −0,41). Batteria da sola: tempo cambiato di oltre 1 dB 0,00 % con Neural, 0,01 con Studio, 2,3 con Classic.
+
+**Canzoni e cori** ([`music.md`](../../Research/Reports/music.md), [`ensembles.md`](../../Research/Reports/ensembles.md)): su 50 canzoni vere la batteria da sola è presa per sibilanza lo 0,8 % del tempo
+(Classic 11,4) e nel mix le S del cantante perdono il doppio (0,83–0,90 dB contro 0,42), con falsi rari come prima (0,10–0,17 % del tempo contro 0,13). Nelle voci doppie *Choir Balanced* con Neural tratta il 60 % del tempo con una S (Classic 23).
 
 ## 10. Limiti
 

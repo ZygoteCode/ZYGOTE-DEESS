@@ -8,6 +8,9 @@ REAPER con un profilo suo (`-cfgfile`), senza scheda audio; 15 s di voce reale s
 | S Leveler + De-Whistle | sì | 0 | 1.5e-08 | 1.5e-08 |
 | High Quality, Intelligent Hybrid | sì | 0 | 3.0e-08 | 3.0e-08 |
 | Listen Ahead | sì | 0 | 7.5e-09 | 7.5e-09 |
+| Neural | sì | 0 | 1.5e-08 | 1.5e-08 |
+| Neural, Zero Latency | sì | 0 | 1.5e-08 | 1.5e-08 |
+| Studio | sì | 0 | 7.5e-09 | 7.5e-09 |
 | automazione | sì | 0 | 3.0e-08 | 0.0e+00 |
 
 *Automazione*: S Leveler acceso da un inviluppo di REAPER a 4 s. Prima di quel punto il suono è quello delle impostazioni di serie (colonna della differenza), dopo cambia: la differenza dal suono di serie sale a -23 dB rispetto al segnale. La colonna del progetto riaperto lo confronta qui con il primo render.

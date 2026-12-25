@@ -4,17 +4,24 @@ All notable changes to ZYGOTE DEESS are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-25
 
-Neural networks of its own find the sibilants. In development: the networks in the repository are still small trial ones.
+Neural networks of its own hear every S coming: the first 10 ms are treated like the rest.
+
+> **Upgrading from 0.5.0:** nothing changes until you choose it. The new **Engine** selector opens on *Classic*, the engine of
+> 0.5.0, bit for bit (940 cases out of 940); sessions and presets made with an earlier version open with it.
 
 ### Added
-- **Engine** (top row): *Classic* is the engine of 0.5.0, bit for bit. *Neural* uses a small network trained by this project,
-  which also expects how loud each S will be and treats it evenly from its first millisecond, at any latency, Zero Latency
-  included. *Studio* uses a larger one that hears every S to its end before it is treated, with about 170 ms of latency, for
-  mixing and mastering. Sessions and presets made with an earlier version open with Classic and sound as they did.
-- With Neural and Studio the threshold, ratio, knee, range, modes and protections keep their meaning: the network only says what
-  it hears, and the reduction follows from it in closed form.
+- **Engine** (top row). *Classic*: the engine of 0.5.0. *Neural*: a small network trained by this project on real voices, which also
+  expects how loud each S will be and treats it evenly from its first millisecond, at any latency, Zero Latency included. *Studio*: a
+  larger one that hears every S to its end before it is treated, with about 170 ms of latency, for mixing, post-production and
+  mastering (in Zero and Low Latency it works as Neural).
+- With Neural and Studio the threshold, ratio, knee, range, modes and protections keep their meaning, and the threshold means the same
+  with every engine: the network only says what it hears and how sure it is, and the reduction follows from it in closed form. The sound
+  passes only through the filters it always did.
+- **Listen Ahead** with Neural or Studio uses the larger network too.
+- Ten presets: *Neural Vocal Gentle, Natural, Firm*, *Neural Live*, *Neural Podcast*, *Neural S Leveler*, *Studio Vocal Natural, Firm*,
+  *Studio Dialogue*, *Studio S Leveler*.
 
 ### Changed
 - With Neural and Studio, **De-Whistle** cuts only while a sibilant sounds: the peaks of an /f/ or of a breathy /t/ are left alone.
@@ -22,6 +29,24 @@ Neural networks of its own find the sibilants. In development: the networks in t
 ### Fixed
 - The timeline and the analysis panel show an S while it leaves the plug-in. With a long latency (Listen Ahead) they showed it as soon
   as it came in, 300 ms before its reduction.
+- With the S Leveler, a second offline render without reloading the plug-in could differ from the first in the first milliseconds, by
+  0.00002 of full scale at most: its shelf kept the corner frequency of the last S.
+
+### Measured
+- On six voices and six singers never used to train, choose or tune anything ([Neural](Research/Reports/engine_neural.md),
+  [Studio](Research/Reports/engine_studio.md)): of the 109 measures that can get better or worse against 0.5.0, Neural makes 55 better, 49 the
+  same, 5 worse; Studio 59, 44 and 6. With the default settings the first 10 ms of an S go from −0.97 to −3.01 dB (Studio −3.48), /f/ /th/ from
+  −0.055 to −0.021 (−0.001), /t/ from −0.058 to −0.067 (−0.050).
+- Worse than Classic: /t/ at Zero Latency (−0.059 dB instead of −0.034), whistling S in High Quality with Neural (39 % instead of 37), vowels with
+  Studio (−0.088 instead of −0.062), and the level of different voices with the S Leveler at 0 and 5 ms (1 dB further apart).
+  Classic stays the default for this reason.
+- Drums alone ([50 songs](Research/Reports/music.md)): taken for sibilance 0.8 % of the time by Neural and Studio, 11.4 % by Classic.
+- Against eight other de-essers and resonance suppressors at equal work, on six unseen voices ([report](Research/Reports/rivals.md)): in the first
+  10 ms of an S, where 0.5.0 lost, Studio takes more than any of them (−2.12 dB; the best of the others −1.87), Neural −1.83 with 5 ms of
+  latency and −1.41 with none. /t/ stays at −0.09 dB against −0.23 to −1.56, /f/ /th/ at −0.01 against −0.07 to −0.94.
+- In REAPER, eight set-ups, the new engines, Zero Latency and automation included: equal to the offline renderer within rounding, latency
+  compensated, also after saving and reopening the project ([report](Research/Reports/reaper.md)).
+- The CPU cost of the new engines was not measured; it is higher than that of Classic.
 
 ## [0.5.0] — 2026-12-22
 

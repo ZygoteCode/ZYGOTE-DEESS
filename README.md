@@ -13,12 +13,23 @@ against the voice and it brings every S there, up or down, with one gain each. *
 whistle inside an S and follows it with a narrow cut. Both live on the **EASY** page, with three knobs. For
 mixing and post-production, **Listen Ahead** hears every S to its end before deciding its gain.
 
+New in 0.6.0, the **Engine** selector decides who finds the sibilants:
+
+| Engine | What it is | Latency | For |
+|---|---|---|---|
+| **Classic** (default) | the engine of 0.5.0, unchanged to the last bit | from 0 | existing sessions and presets |
+| **Neural** | a small neural network of our own, trained on real voices. It knows within milliseconds that an S has begun and how loud all of it will be, so the first 10 ms are treated like the rest | the same as Classic, 0 included | live use, recording, mixing |
+| **Studio** | a larger network that hears every S to its end before it is treated | about 170 ms | mixing, post-production, mastering |
+
+The networks never touch the sound. They say *what* they hear and *how sure* they are; the reduction follows from your threshold,
+ratio, range and protections in closed form ([formulation](docs/mathematics/neural_formulation.md), in Italian). They run inside
+the plug-in on the CPU: nothing to install, nothing sent anywhere.
+
 ![ZYGOTE DEESS user interface: the EASY page](docs/images/zygote_deess_ui.png)
 
-> **Status: v0.5.0 (early development).** The detector is trained and tested on real voices; the engine is
-> verified by automated tests, by measurements on real speech, singing, songs and choirs, against eight other
-> de-essers and resonance suppressors at equal work, and inside REAPER. It has **not yet** been validated with
-> listening tests.
+> **Status: v0.6.0 (early development).** Every engine is verified by automated tests, by measurements on real speech,
+> singing, songs and choirs, and against eight other de-essers and resonance suppressors at equal work. It has **not yet** been
+> validated with listening tests, and the CPU cost of the Neural and Studio engines has not been measured.
 > Every number below says what material it comes from.
 
 ---
@@ -40,9 +51,13 @@ pushed. ZYDA addresses them by design:
 | Short events | **Lookahead** that anticipates the event's confidence (0–30 ms, reported to the host) and keeps stop bursts out of the ramp |
 | A threshold to set again for every voice; loud and soft S in the same take | **S Leveler** (optional): a wanted level instead of a threshold, one gain per S |
 | S that whistle | **De-Whistle** (optional): narrow cuts that follow the whistle, only while the S lasts |
+| The first milliseconds of an S pass before the de-esser reacts | **Neural** and **Studio** engines (optional): the level of the whole S is expected from its first milliseconds |
 
 ## Features
 
+- **Engine**: *Classic*, *Neural* or *Studio*, see above. **ZNSE** holds the two networks (dilated convolutions, 286,000 and
+  749,000 parameters, one answer per millisecond), trained by this project in 22 minutes 36 seconds on one RTX 2060. Every
+  answer is a probability and a distribution of the level of the whole sibilant, with one output for each latency.
 - **ZYDA engine** (JUCE-independent C++20):
   - **ZSCE**: zero-latency 4th-order third-octave analysis and a six-class classifier trained
     offline on real speech, synthetic voices and real singing (734 coefficients, with deterministic
@@ -78,8 +93,8 @@ pushed. ZYDA addresses them by design:
   the session.
 - **Sibilance Profile**: adaptive statistics of the voice, Bright / Dark / Strong / Soft / Long /
   Short priors, and a 20-second **LEARN** that stores a Custom profile in the session.
-- **215 factory presets**: 200 in 50 categories, calibrated on real voices and verified on others, and
-  15 for the S Leveler, Listen Ahead and De-Whistle.
+- **225 factory presets**: 200 in 50 categories, calibrated on real voices and verified on others,
+  15 for the S Leveler, Listen Ahead and De-Whistle, and 10 for the Neural and Studio engines.
 - **GUI** in the ZYGOTE family style:
   - sibilance timeline (events, probability, per-region reduction, protected consonants, lookahead
     window);
@@ -89,7 +104,7 @@ pushed. ZYDA addresses them by design:
     plug-in;
   - six more pages with every control; the ones that do nothing with the current switches are dimmed.
 
-![The full set of controls: the DETECTION page](docs/images/zygote_deess_detection.png)
+![The full set of controls with the Neural engine: the DETECTION page](docs/images/zygote_deess_detection.png)
 
 ## Measured results
 
@@ -99,46 +114,48 @@ Every processor gets the **same job**: its main control is searched until it rem
 of four calibration voices; then everything else is measured on six **other** real voices (198 sibilants).
 All of them run as VST3 plug-ins in the same offline host, in stereo at 48 kHz, every other control at its
 default ([report and settings](Research/Reports/rivals.md)). Values in dB above 2 kHz (vowels above 3 kHz).
-*Median S*: the median level of the sibilants of each of the six voices against its vowels. **Not a
-listening test.**
+*Start against the rest*: rms difference, S by S, between what its first 10 ms lose and what the rest of it loses. *Median S*: the
+median level of the sibilants of each of the six voices against its vowels. **Not a listening test.**
 
-| Processor | Sibilants | /t/ | /f th/ | Vowels | Loud and soft S in a voice, distance | Median S of the six voices | S pushed below −17 dB | Long S that whistle | First 10 ms | Latency |
-|---|---|---|---|---|---|---|---|---|---|---|
-| As recorded | 0 | 0 | 0 | 0 | 10.7 | −13.2 … −5.5 | 0 % | 39 % | 0 | — |
-| **ZYGOTE DEESS 0.5.0** | −2.17 | **−0.07** | −0.04 | −0.05 | 7.9 | −13.6 … −8.9 | **0 %** | 35 % | −0.56 | 5 ms |
-| **ZYGOTE DEESS 0.5.0**, lookahead 15 ms | −2.08 | **−0.06** | −0.03 | −0.06 | 7.7 | −13.5 … −9.1 | **0 %** | 37 % | −0.81 | 15 ms |
-| **ZYGOTE DEESS 0.5.0, S Leveler + De-Whistle** | −1.50 | −0.08 | +0.03 | −0.04 | 7.5 | **−11.8 … −9.8** | 1 % | 14 % | −0.60 | 5 ms |
-| **The same with Listen Ahead** | −1.72 | −0.09 | **−0.01** | −0.05 | **7.0** | −12.7 … −9.7 | 1 % | **10 %** | −0.84 | 300 ms |
-| FabFilter Pro-DS | −2.73 | −0.35 | −0.56 | −0.03 | 10.5 | −17.0 … −7.0 | 10 % | 37 % | −1.27 | 15 ms |
-| iZotope RX 12 De-ess | −2.41 | −0.89 | −0.94 | −0.04 | 10.4 | −15.6 … −6.9 | 6 % | 37 % | −0.95 | 15 ms |
-| iZotope RX 12 De-ess, Spectral | −2.12 | −0.70 | −0.08 | −0.19 | 7.3 | −13.6 … −9.1 | 0 % | 37 % | −0.30 | 0 ms |
-| oeksound soothe2 | −2.78 | −1.56 | −0.48 | −1.40 | 9.0 | −14.1 … −8.0 | 3 % | 18 % | −1.59 | 43 ms |
-| iZotope Nectar 4 DeEsser | −2.38 | −0.87 | −0.92 | −0.03 | 10.4 | −15.6 … −6.9 | 6 % | 37 % | −0.94 | 15 ms |
-| Accusonus ERA 6 De-Esser | −2.77 | −0.78 | −0.73 | −0.05 | 11.4 | −17.5 … −8.4 | 11 % | 30 % | **−1.87** | 43 ms |
-| IK Multimedia De Esser | −1.70 | −0.55 | −0.67 | −0.20 | 9.4 | −16.5 … −5.6 | 4 % | 39 % | −0.82 | 0.3 ms |
-| TDR Nova (band 4 as a de-esser) | −2.13 | −0.60 | −0.24 | −0.59 | 8.3 | −15.0 … −7.5 | 0 % | 39 % | −0.68 | 4 ms |
-| Airwindows DeEss | −1.34 | −0.23 | −0.07 | −0.12 | 8.2 | −13.7 … −5.9 | 0 % | 38 % | −0.37 | 0 ms |
+| Processor | Sibilants | /t/ | /f th/ | Vowels | First 10 ms | Start against the rest | Loud and soft S in a voice, distance | Median S of the six voices | S pushed below −17 dB | Long S that whistle | Latency |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| As recorded | 0 | 0 | 0 | 0 | 0 | 0 | 10.7 | −13.2 … −5.5 | 0 % | 39 % | — |
+| **ZYGOTE DEESS, Classic** (default) | −2.17 | **−0.07** | −0.04 | −0.05 | −0.56 | 2.60 | 7.9 | −13.6 … −8.9 | 0 % | 35 % | 5 ms |
+| **ZYGOTE DEESS, Neural** | −2.50 | −0.09 | **−0.01** | −0.04 | −1.83 | 1.70 | 7.4 | −13.9 … −9.5 | 0 % | 39 % | 5 ms |
+| **ZYGOTE DEESS, Neural**, Zero Latency | −2.49 | −0.09 | **−0.01** | −0.03 | −1.41 | 1.96 | 7.8 | −14.0 … −9.0 | 0 % | 38 % | **0 ms** |
+| **ZYGOTE DEESS, Neural**, lookahead 15 ms | −2.57 | −0.09 | **−0.01** | −0.05 | **−1.88** | **1.54** | 7.0 | −14.1 … −9.9 | 0 % | 38 % | 15 ms |
+| **ZYGOTE DEESS, Studio** | −2.51 | −0.08 | **0.00** | −0.04 | **−2.12** | **1.24** | **6.8** | −13.8 … −10.0 | 0.5 % | 39 % | 166 ms |
+| **ZYGOTE DEESS, Neural, S Leveler + De-Whistle** | −1.44 | **−0.04** | −0.01 | −0.04 | −0.86 | 1.94 | **6.5** | −11.8 … −9.1 | 0.5 % | **13 %** | 5 ms |
+| **ZYGOTE DEESS, Studio, S Leveler + De-Whistle** | −1.18 | **−0.01** | +0.05 | −0.05 | −1.14 | 1.46 | **6.4** | **−11.1 … −9.9** | 0.5 % | **10 %** | 166 ms |
+| FabFilter Pro-DS | −2.73 | −0.35 | −0.56 | −0.03 | −1.27 | 2.71 | 10.5 | −17.0 … −7.0 | 10 % | 37 % | 15 ms |
+| iZotope RX 12 De-ess | −2.41 | −0.89 | −0.94 | −0.04 | −0.95 | 2.17 | 10.4 | −15.6 … −6.9 | 6 % | 37 % | 15 ms |
+| iZotope RX 12 De-ess, Spectral | −2.12 | −0.70 | −0.08 | −0.19 | −0.30 | 3.20 | 7.3 | −13.6 … −9.1 | 0 % | 37 % | 0 ms |
+| oeksound soothe2 | −2.78 | −1.56 | −0.48 | −1.40 | −1.59 | 1.70 | 9.0 | −14.1 … −8.0 | 3 % | 18 % | 43 ms |
+| iZotope Nectar 4 DeEsser | −2.38 | −0.87 | −0.92 | −0.03 | −0.94 | 2.15 | 10.4 | −15.6 … −6.9 | 6 % | 37 % | 15 ms |
+| Accusonus ERA 6 De-Esser | −2.77 | −0.78 | −0.73 | −0.05 | −1.87 | 2.05 | 11.4 | −17.5 … −8.4 | 11 % | 30 % | 43 ms |
+| IK Multimedia De Esser | −1.70 | −0.55 | −0.67 | −0.20 | −0.82 | 1.75 | 9.4 | −16.5 … −5.6 | 4 % | 39 % | 0.3 ms |
+| TDR Nova (band 4 as a de-esser) | −2.13 | −0.60 | −0.24 | −0.59 | −0.68 | 2.13 | 8.3 | −15.0 … −7.5 | 0 % | 39 % | 4 ms |
+| Airwindows DeEss | −1.34 | −0.23 | −0.07 | −0.12 | −0.37 | 2.48 | 8.2 | −13.7 … −5.9 | 0 % | 38 % | 0 ms |
 
-- **The cleanest on consonants:** /t/ −0.07 dB against −0.23 to −1.56 for the other nine settings, /f/ /th/
-  −0.04 against −0.07 to −0.94, /k/ /p/ −0.00 against −0.05 to −0.57. On the vowels −0.05, in line with the
-  best (−0.03).
-- **No lisping:** with the default settings no sibilant is pushed below −17 dB against the vowels (Pro-DS
-  10 %, ERA 11 %); with the S Leveler 1 %.
-- **The most even S.** With the S Leveler the six voices end up within 2.0 dB of each other (3.0 with Listen
-  Ahead, 4.5 to 10.9 for the others). Inside one voice Listen Ahead leaves loud and soft S 7.0 dB apart, the
-  best of the table (RX 12 Spectral 7.3, the others 8.2 to 11.4).
-- **The fewest whistles:** 14 % of the long sibilants with De-Whistle, 10 % with Listen Ahead (18 % with
-  soothe2, 30–39 % with the rest).
-- **Where it still loses:** the first 10 ms of a sibilant. By default −0.56 dB, and seven of the other nine
-  reduce more there; the classic ones react at once to any burst of treble, which is also what costs them on
-  /t/. With the latency of Pro-DS and RX (15 ms) it is −0.81, with Listen Ahead −0.84; soothe2 and ERA reduce
-  about twice as much.
+- **The first 10 ms of an S**, where 0.5.0 lost: with **Studio** −2.12 dB, more than any other processor in the table; with **Neural**
+  −1.83 at 5 ms of latency and −1.41 with none at all. Only ERA 6 (−1.87) goes further than Neural at 5 ms, with 43 ms of latency; at the
+  15 ms of Pro-DS and RX Neural passes it too (−1.88).
+- **One gain for the whole S.** The start of an S differs from the rest of the same S by 1.2 dB with Studio and 1.5–2.0 with Neural (the others
+  1.7 to 3.2).
+- **The cleanest on consonants:** /t/ −0.07 to −0.09 dB against −0.23 to −1.56 for the other nine settings, /f/ /th/ −0.00 to −0.01 with
+  the new engines against −0.07 to −0.94, /k/ /p/ −0.00 against −0.05 to −0.57. On the vowels −0.03 to −0.05, in line with the best (−0.03).
+- **No lisping:** with the default settings no sibilant is pushed below −17 dB against the vowels, with Studio 0.5 % (Pro-DS 10 %, ERA 11 %).
+- **The most even S.** Inside one voice loud and soft S end up 6.8 dB apart with Studio and 6.4 with the S Leveler (RX 12 Spectral 7.3, the
+  others 8.2 to 11.4); the six voices within 1.2 dB of each other with Studio and the S Leveler (4.5 to 10.9 for the others).
+- **The fewest whistles** with De-Whistle: 10–13 % of the long sibilants (soothe2 18 %, the rest 30–39 %).
+- **Where it still loses.** Without De-Whistle a whistling S keeps its whistle: 38–39 % with Neural and Studio, as in the recordings; soothe2, a
+  resonance suppressor, leaves 18 %.
 - sonible smart:deess did not process in this host (licence not active) and the Waves shells could not be
   loaded; they are not in the table.
 
 ### S Leveler and De-Whistle
 
-Same settings for everyone, on six real speakers never used to design the two stages (459 sibilants,
+With the **Classic** engine, same settings for everyone, on six real speakers never used to design the two stages (459 sibilants,
 [report](Research/Reports/leveler_whistle.md)). Levels above 2 kHz against the vowels nearby.
 
 | | Loud and soft S in the same voice (10th–90th percentile) | Median S of the six voices | Long S that whistle |
@@ -160,27 +177,36 @@ Same settings for everyone, on six real speakers never used to design the two st
 - The S do not become identical: about 2 dB of error remains, mostly from how loud "the voice" is at any
   moment.
 
-### No regression against 0.4.0
+### Neural and Studio against Classic
 
-0.5.0 changes the sound of the existing settings on purpose in one place, the first milliseconds of a
-sibilant. Every measure is compared with 0.4.0, each with its direction and noise margin: detection of every
-kind of sound, change on every kind of sound, the first 10 ms of the sibilants, evenness, whistles, singing, in
-five settings, on six voices and six singers never used in the design, 12 sentences per voice
-([report](Research/Reports/no_regression.md)). **Of the 99 measures that can get better or worse, 5 are better,
-94 the same and none is worse**; 10 more only record how much work is done. Listen Ahead, compared with the
-S Leveler and De-Whistle without it: 6 better, 13 the same, none worse.
+Six voices and six singers never used to train, choose or tune anything, 12 sentences per voice, six settings; every measure with
+its direction and noise margin ([Neural](Research/Reports/engine_neural.md), [Studio](Research/Reports/engine_studio.md)). Of the
+109 measures that can get better or worse, **Neural makes 55 better, 49 the same and 5 worse; Studio 59, 44 and 6**.
 
-| dB, except where stated | Default, 0.4.0 | Default, 0.5.0 | S Leveler + De-Whistle | The same with Listen Ahead |
-|---|---|---|---|---|
-| First 10 ms of a sibilant | −0.78 | **−0.97** | −1.79 | **−1.90** |
-| /t/ | −0.049 | −0.058 | −0.153 | −0.163 |
-| /f/ /th/ | −0.054 | −0.055 | −0.121 | **−0.081** |
-| Vowels above 3 kHz | −0.060 | −0.062 | −0.114 | −0.095 |
-| Loud and soft S in the same voice, distance | 7.4 | **7.3** | 6.5 | **6.2** |
-| Long S that whistle | 36 % | 36 % | 19 % | **12 %** |
+| Default settings; dB, except where stated | Classic | Neural | Studio |
+|---|---|---|---|
+| First 10 ms of a sibilant | −0.97 | **−3.01** | **−3.48** |
+| Energy of the sibilants reduced by 1 dB or more | 73 % | 82 % | **87 %** |
+| All of the sibilant | −3.24 | −4.06 | −4.18 |
+| /t/ | −0.058 | −0.067 | −0.050 |
+| /f/ /th/ | −0.055 | −0.021 | **−0.001** |
+| Vowels above 3 kHz | −0.062 | −0.055 | −0.088 |
+| Loud and soft S in the same voice, distance | 7.3 | 7.1 | **6.1** |
+| Median S of the six voices, distance | 6.2 | 5.1 | 5.1 |
+| Long S that whistle | 36 % | 37 % | 38 % |
+| *S Leveler + De-Whistle:* loud and soft S, distance | 6.5 | 5.7 | **5.3** |
+| *S Leveler + De-Whistle:* /t/ | −0.153 | **−0.039** | −0.047 |
+| *S Leveler + De-Whistle:* long S that whistle | 19 % | 15 % | **13 %** |
 
-Zero Latency and the S Leveler without Listen Ahead are bit-identical to 0.4.0. The gate has its own measures, so
-its values differ slightly from the per-phone table further down.
+- **Where they are worse than Classic.** Neural: /t/ at Zero Latency (−0.059 dB instead of −0.034), whistling S in High Quality
+  (39 % instead of 37), and with the S Leveler at 0 and 5 ms the six voices end up 1 dB further apart. At the default settings nothing.
+  Studio: vowels (−0.088 instead of −0.062) and whistling S (38 % instead of 36). That is why **Classic stays the default**; the
+  choice is yours, and each engine has its presets.
+- **Hard conditions** (four other voices: noise, rooms, codecs' cut-offs, compression, clipping, hum, gates, music, 32 to 192 kHz):
+  Neural and Studio keep their grip where Classic loses it. With pink noise 20 dB below the voice the S lose 2.6 dB instead of 3.0;
+  with Classic 1.3.
+- **Classic is bit-identical to 0.5.0** in 940 cases out of 940 ([report](Research/Reports/regression_check.md)). Sessions and presets
+  made with an earlier version open with it.
 
 ### Real voices the plug-in has never seen
 
@@ -193,7 +219,7 @@ which that sound is called a sibilant.
 
 | Detector | Precision | Recall | F1 | False positives on F, V, TH, H | on stop bursts and clicks | on vowels |
 |---|---|---|---|---|---|---|
-| **v0.5.0** (same detector since v0.2.0) | **0.952** | **0.834** | **0.889** | 1.1 % | 3.0 % | **0.2 %** |
+| **Classic engine** (same detector since v0.2.0) | **0.952** | **0.834** | **0.889** | 1.1 % | 3.0 % | **0.2 %** |
 | v0.1.0 | 0.906 | 0.554 | 0.688 | 0.5 % | 3.2 % | 0.5 % |
 | Classic: high band above a threshold re voice (best threshold for this test) | 0.356 | 0.679 | 0.467 | 7.3 % | 22.3 % | 16.2 % |
 
@@ -202,7 +228,7 @@ energy above 2 kHz inside each sound, in dB:
 
 | | /s/ | /z/ | /sh/ | /ch/ /j/ | /t/ | /k/ /p/ | /f/ /th/ | Vowels |
 |---|---|---|---|---|---|---|---|---|
-| **v0.5.0** | **−3.29** | **−2.89** | **−3.78** | −1.13 | −0.20 | **−0.00** | **−0.04** | **−0.03** |
+| **Classic engine**, as in v0.5.0 | **−3.29** | **−2.89** | **−3.78** | −1.13 | −0.20 | **−0.00** | **−0.04** | **−0.03** |
 | v0.4.0 | −3.10 | −2.68 | −3.58 | −1.00 | −0.18 | −0.00 | −0.04 | −0.03 |
 | v0.3.0 (same as v0.2.0) | −3.10 | −2.66 | −3.56 | −1.02 | −0.27 | −0.03 | −0.09 | −0.13 |
 | v0.1.0 | −1.75 | −1.49 | −1.42 | −0.58 | −0.20 | −0.02 | −0.03 | −0.06 |
@@ -241,9 +267,12 @@ The reported latency equals the latency measured with an impulse in every perfor
 | Balanced | 240 samples (5 ms) |
 | High Quality | 512 samples with Hybrid / Spectral processing or linear phase (STFT 512; the lookahead fits in its half window), else 240 |
 | Ultra | 1024 samples with Hybrid / Spectral processing or linear phase (STFT 1024), else 240 |
+| Balanced, High Quality, Ultra with the **Studio** engine | 7968, 8224, 8480 samples (166, 171, 177 ms), whatever the Lookahead |
 | Any, with the S Leveler and Listen Ahead | 14400 samples (300 ms) |
 
-More lookahead also handles the start of a sibilant better. On the unseen real voices, at a fixed
+The Neural engine has the latency of Classic in every mode.
+
+With Classic, more lookahead also handles the start of a sibilant better. On the unseen real voices, at a fixed
 threshold, the reduction above 3 kHz in the first 10 ms of each sibilant grows from −0.6 dB without
 lookahead to −1.1 dB with 5 ms, −1.3 dB with 10 ms and −1.7 dB with 30 ms (0.4.0: −0.6, −0.9 and −1.0 dB up to
 10 ms); over the whole sibilant it goes from −3.2 to about −3.9 dB.
@@ -278,32 +307,40 @@ Present, Podcast, Lead Vocal, Live*, *S Leveler and De-Whistle*, three with List
 Dialogue Post, Vocal Post*), and four for De-Whistle alone or with the default de-esser
 ([measurements](docs/presets/leveler_presets.md)).
 
+**10 presets use the new engines**: *Neural Vocal Gentle, Natural, Firm*, *Neural Live*, *Neural Podcast*, *Neural S Leveler*,
+*Studio Vocal Natural, Firm*, *Studio Dialogue*, *Studio S Leveler* (same measurements). The other 215 keep the Classic engine.
+
 Presets are not verified by listening.
 
 ### Buses, masters, doubles and choirs
 
-- **Real songs** (50 MUSDB18 test songs with their stems, [report](Research/Reports/music.md)): on the full
-  mix, the time reduced by more than 1 dB without a sung sibilant (cymbals, hi-hats, instruments) is 0.13 %
-  by default and 0.70 % with *Mix Bus Firm* (0.12 % and 0.70 % in 0.4.0). Drums *alone*, without a voice, are
-  taken for sibilance 11 % of the time (−0.5 dB above 2 kHz on average).
+- **Real songs** (50 MUSDB18 test songs with their stems, [report](Research/Reports/music.md)). *False*: time reduced by more
+  than 1 dB while nobody sings a sibilant (cymbals, hi-hats, instruments). *Work*: mean reduction during the sung sibilants.
+
+  | | Classic | Neural | Studio |
+  |---|---|---|---|
+  | Drums alone, taken for sibilance | 11.4 % of the time | **0.8 %** | **0.8 %** |
+  | Drums alone, change above 2 kHz | −0.53 dB | **−0.02 dB** | **−0.01 dB** |
+  | Full mix, default: false / work | 0.13 % / 0.42 dB | 0.17 % / 0.83 dB | **0.10 % / 0.90 dB** |
+  | Full mix, *Mix Bus Firm*: false / work | 0.70 % / 1.20 dB | 0.25 % / 1.68 dB | **0.21 % / 1.88 dB** |
 - **Real compressor** (FabFilter Pro-C 2, 4:1, [report](Research/Reports/ensembles.md)): it brings the
   sibilants 5.5 dB closer to the vowels. After it, the S Leveler puts them back at the level asked for
   (−11.4 dB for −12).
 - **Real reverb** (FabFilter Pro-R 2, 100 % wet): ZYGOTE DEESS on the send lowers the reverb return above
   4 kHz by 2.7 dB (3.1 with the S Leveler).
-- **Real doubles and choirs** (Choral Singing Dataset, one track per singer): almost nothing is reduced away
-  from the sibilants (at most 0.02 % of the time), but the detector is cautious, because one singer's S
-  falls on another singer's vowel: *Doubled Vocals Balanced* treats 20 % of the sibilant time of a double,
-  15 % of a section of four, 2 % of a whole choir.
+- **Real doubles and choirs** (Choral Singing Dataset, one track per singer), where one singer's S falls on another singer's
+  vowel. Share of the sibilant time treated by the preset *Choir Balanced*: Classic 23 % of a double, 17 % of a section of four,
+  2 % of a whole choir; with the Neural engine **60, 53 and 20 %**. Away from the sibilants at most 0.14 % of the time is touched.
 
 ### CPU
 
-**Not measured again for 0.5.0**, which does less work for the same sound: a mono voice on a stereo track, the
-most common case, is analysed once instead of twice, an engine that hears only silence rests, and the STFT modes
-compute their mask only when a frame needs it. The figures below are those of 0.4.0
-([report](Research/Reports/perf.md)): 4.8 % of a core on real speech, in stereo at 48 kHz, with the default
-settings. Classic de-essers use less than 1 %; ZYGOTE DEESS analyses the whole voice spectrum continuously, in
-double precision.
+**Not measured for the Neural and Studio engines.** They cost more than Classic: about 123 and 324 million multiplications for each
+second of sound and each voice analysed, on top of the filters. If a session is short of CPU, use Classic there.
+
+The figures below are those of 0.4.0 ([report](Research/Reports/perf.md)); since then Classic does less work for the same sound (a
+mono voice on a stereo track is analysed once instead of twice, silence costs almost nothing): 4.8 % of a core on real speech, in stereo at
+48 kHz, with the default settings. Classic de-essers use less than 1 %; ZYGOTE DEESS analyses the whole voice spectrum
+continuously, in double precision.
 
 Worst case with 0.4.0 (Intelligent Hybrid, stage 2 on, adaptive-link stereo, 10 ms lookahead clamped per mode,
 vowel-like tones alternating with sibilant-like noise), real-time load of one core:
@@ -317,7 +354,7 @@ vowel-like tones alternating with sibilant-like noise), real-time load of one co
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-DEESS-v0.5.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-DEESS-v0.6.0-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-DEESS/releases).
 2. Extract it and copy the whole **`ZYGOTE DEESS.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -349,6 +386,10 @@ redistributable is needed. It is not code-signed.
 4. Press **LEARN PROFILE** during 20 s of singing or speech to adapt the detector to the voice.
 
 For live use choose **Zero Latency**; for post-production **High Quality** or **Ultra** (linear phase).
+
+**Which engine?** Try **Neural** first on a new session, at any latency, and **Studio** when mixing or in post-production; the threshold means
+the same with all three, so you can switch while you listen. Stay on **Classic** for a session you have already approved, or when the CPU is
+short. A whistle inside an S needs **De-Whistle** with every engine.
 
 **UNDO**, **REDO** (Ctrl+Z, Ctrl+Shift+Z), **A**, **B** and **A>B** are in the header. The edges of the detection
 band can be dragged in the frequency display; a double click puts an edge back to its default.
@@ -384,6 +425,8 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
     vowels left bit-identical, silent switching, no change of latency, every parameter at random while
     playing;
   - two equal channels analysed once with the same output to the last bit, silence, surround layouts;
+  - Neural and Studio: the C++ networks against the answers of the training, the decision against numerical integration, every
+    sample rate, noise gates, long pauses, block sizes, no allocation;
   - plug-in integration, undo and A/B, sessions of earlier versions, presets, every page of the editor, and
     hosting of the built VST3 through JUCE's VST3 host.
 - **A real DAW** (`reaper_test.py`): REAPER renders a voice through the plug-in, on a hidden desktop, and the
@@ -391,7 +434,9 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
   ([report](Research/Reports/reaper.md)).
 - **Measure-by-measure comparison with the previous release** (`quality_gate.py`), each measure with its
   direction and noise margin; and a **bit-exact** one for changes that must not change the sound
-  (`regression_check.py`, 939 cases).
+  (`regression_check.py`, 940 cases).
+- **Neural engines**: plug-in against PyTorch on 200 real recordings, every millisecond, every latency (`neural_same.py`), every
+  mode at equal work (`neural_modes.py`), and 25 kinds of damaged or difficult recordings (`neural_stress.py`).
 - **Other de-essers at equal work** (`benchmark_rivals.py`), through an offline VST3 host (`zygote_host`).
 - **Python research harness** (`Research/Python`) driving the production DSP through
   `zygote_render`: phone labels for real speech, labelled synthetic corpus, classifier fit, effect per
@@ -412,8 +457,11 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
 .venv\Scripts\python.exe Research\Python\validate_ensembles.py      # compressor, reverb, doubles, choirs
 .venv\Scripts\python.exe Research\Python\reaper_test.py             # the plug-in inside REAPER, hidden
 .venv\Scripts\python.exe Presets\Authoring\factory_presets.py       # calibrates and verifies the 200 presets
-.venv\Scripts\python.exe Presets\Authoring\leveler_presets.py       # the 15 presets of the optional stages
+.venv\Scripts\python.exe Presets\Authoring\leveler_presets.py       # the 25 presets of the optional stages and the new engines
 ```
+
+Training the networks needs a Python with PyTorch and an NVIDIA card; every step is described in the
+[formulation](docs/mathematics/neural_formulation.md) (§7, §8).
 
 ## Documentation (Italian)
 
@@ -428,12 +476,15 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
   - [S Leveler](docs/architecture/sibilance_leveler.md) and [De-Whistle](docs/architecture/whistle_suppressor.md);
   - [lookahead engine](docs/architecture/lookahead_engine.md);
   - [consonant preservation](docs/architecture/consonant_preservation.md);
-  - [DSP formulation](docs/mathematics/dsp_formulation.md).
+  - [DSP formulation](docs/mathematics/dsp_formulation.md);
+  - [neural engines: formulation, training, results](docs/mathematics/neural_formulation.md), with the
+    [research](docs/research/neural_research.md) behind them and the [decision](docs/decisions/0018-neural-engine.md).
 - Validation:
   - [benchmark strategy](docs/validation/benchmark_strategy.md);
   - [dataset specification](docs/validation/dataset_specification.md);
   - [preset verification](docs/presets/preset_verification.md);
-  - reports: [rivals](Research/Reports/rivals.md), [no regression](Research/Reports/no_regression.md),
+  - reports: [rivals](Research/Reports/rivals.md), [Neural](Research/Reports/engine_neural.md) and
+    [Studio](Research/Reports/engine_studio.md) against 0.5.0, [Classic, bit for bit](Research/Reports/regression_check.md),
     [songs](Research/Reports/music.md), [compressor, reverb, choirs](Research/Reports/ensembles.md),
     [REAPER](Research/Reports/reaper.md), [CPU](Research/Reports/perf.md).
 - Project:
@@ -446,21 +497,27 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
 
 - **Real material:** the real speech is read English from one microphone, with automatic phone labels;
   other microphones, compression and noise are simulated on it. Sung consonants are still synthetic.
-- **Affricates:** the frication of /ch/ and /j/ is treated (the detector is active in 88 % and 77 % of their
-  loud part); their release burst is not, because it is acoustically a /t/, and catching it would hit the
-  /t/ twice as often.
-- **Doubles and choirs:** cautious, see above; for a big ensemble process the voices before summing them.
-- **Drums alone** are taken for sibilance about 11 % of the time; in a full mix the false reductions are rare.
+- **CPU of the Neural and Studio engines:** not measured; they cost more than Classic.
+- **Whistles inside an S:** with one gain for the whole S (Neural, Studio, S Leveler) its spectrum stays as recorded, whistle
+  included. Switch on De-Whistle: on unseen voices 13–15 % of the long S still whistle, instead of 37–38.
+- **After digital silence** (a noise gate, a pause cut by hand), the first 10 ms of an S pass with the Neural engine: nothing yet tells
+  it from a /t/. The rest is treated; Studio treats it from the start in part.
+- **A voice that suddenly becomes much softer** (30 dB) is followed after about 15 s by Neural and Studio, which take it for the room
+  at first.
+- **Affricates:** the frication of /ch/ and /j/ is treated, their release burst is not: it is acoustically a /t/. At the default settings
+  they lose 1.3 dB with Classic, 1.8 with Neural, 2.2 with Studio, against 3.2–4.2 for an S.
+- **Doubles and choirs:** the Classic engine is cautious there, see above; use Neural, or process the voices before summing them.
+- **Drums alone** are taken for sibilance about 11 % of the time by the Classic engine, 0.8 % by the others.
 - **S Leveler:** needs to hear a vowel before it can compare anything; a raised S brings up the noise
   under it; for the first three S it assumes an average voice.
-- **De-Whistle:** needs about 10 ms of S to see a whistle, so it works best with 10 ms of lookahead (15 %
-  of the long S still whistle; 29 % with no lookahead). It looks between 2.5 and 12 kHz.
+- **De-Whistle:** needs about 10 ms of S to see a whistle, so it works best with 10 ms of lookahead or the Studio engine. It looks
+  between 2.5 and 12 kHz.
 - **Listen Ahead:** 300 ms of latency, so not for live use or while recording. Shorter times were measured and
   made the voices less even, so there is only one.
 - **Not yet done:** listening tests; DAWs other than REAPER. Presets are verified by measurement, not by
   listening.
-- **Lookahead:** without it, the first milliseconds of a sibilant pass, because the detector needs
-  time to be sure. Use 10–30 ms when latency allows.
+- **Lookahead with the Classic engine:** without it, the first milliseconds of a sibilant pass, because the detector needs
+  time to be sure. Use 10–30 ms when latency allows, or the Neural engine.
 - **Stage 2:** a narrow refinement around the event peak, not a separate detector.
 - **Platform:** Windows x64 VST3 only; the binary is not code-signed.
 - **Patents:** the research found patents on de-essing techniques (`docs/decisions/0006-patents.md`).
@@ -471,8 +528,13 @@ Catch2 3.16.1 in `External/` (`scripts\fetch_dependencies.ps1`).
 The classifier coefficients were fitted, and the presets calibrated, on descriptors computed from
 **PTDB-TUG** (Graz University of Technology, ODbL 1.0) and **VocalSet** (Wilkins et al., ISMIR 2018,
 CC BY 4.0). Measurements also use the **MUSDB18 7-second excerpts** (SiSEC 2018, CC BY 4.0) and the
-**Choral Singing Dataset** (Cuesta et al. 2018, CC BY-NC 4.0). No recording or label file is included. Full
-attributions in `THIRD_PARTY_NOTICES.md`.
+**Choral Singing Dataset** (Cuesta et al. 2018, CC BY-NC 4.0), neither of which trained anything.
+
+The networks were trained by this project on the band levels, not the sound, of PTDB-TUG, VocalSet, **CSTR VCTK** 0.92 (CC BY 4.0),
+the **TSP Speech Database** (BSD style), **LibriVox** readings in 17 languages (public domain) and noises under CC0 from the
+**DNS Challenge** and **FSD50K**. The voices and singers of the final reports were never used for training, choosing or tuning.
+
+No recording or label file is included. Full attributions in `THIRD_PARTY_NOTICES.md`.
 
 ## License
 
