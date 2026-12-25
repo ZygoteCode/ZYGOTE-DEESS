@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "name": "S Leveler Vocal Post",
   "category": "S Leveler",
-  "description": "Sung lead in the mix: even S, a little of their difference kept, heard to their end. S Level -12 dB, Evenness 85 %, Lift Soft S 2 dB; De-Whistle 70 %. Mode Singing, Balanced engine, lookahead 10 ms.",
+  "description": "Sung lead in the mix: even S, a little of their difference kept, heard to their end. S Level -12 dB, Evenness 85 %, Lift Soft S 2 dB; De-Whistle 70 %. Mode Singing, performance Balanced, lookahead 10 ms.",
   "intendedSource": "Lead vocal at mixdown, after the compressor",
   "intendedResult": "Sung lead in the mix: even S, a little of their difference kept, heard to their end. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 6.1 dB, the median S of the voices lies between -13.3 and -11.5 dB re the voice, and 17 % of the long S whistle instead of 41 %.",
   "limitations": "300 ms of latency; the real singing available for the measurements contains vowels only. Verified by measurement, not by listening.",

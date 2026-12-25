@@ -1,0 +1,21 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Neural Podcast",
+  "category": "Neural",
+  "description": "Even, slightly soft S for speech. Neural engine; Threshold -12 dB re the voice. Mode Broadcast, performance Balanced, lookahead 5 ms.",
+  "intendedSource": "Podcast, interview and voice-over, one instance per speaker",
+  "intendedResult": "Even, slightly soft S for speech. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 8.2 dB, the median S of the voices lies between -14.8 and -9.3 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "limitations": "One instance on a mix of several speakers follows whoever speaks. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -3.9 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Neural",
+    "mode": "Broadcast",
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "threshold": -12.0
+  }
+}

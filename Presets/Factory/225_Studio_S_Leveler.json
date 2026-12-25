@@ -1,0 +1,25 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Studio S Leveler",
+  "category": "Studio",
+  "description": "Every S heard to its end and brought to the same level, without its whistle. Studio engine; S Level -12 dB, Evenness 100 %, Lift Soft S 3 dB; De-Whistle 100 %. Mode Natural Vocal, performance Balanced, lookahead 10 ms.",
+  "intendedSource": "Mixing and post-production of any voice whose S jump out at random",
+  "intendedResult": "Every S heard to its end and brought to the same level, without its whistle. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 4.7 dB, the median S of the voices lies between -12.8 and -11.7 dB re the voice, and 15 % of the long S whistle instead of 41 %.",
+  "limitations": "About 170 ms of latency; very soft S are raised by 3 dB at most. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "Needs no calibration: the level is set against the voice. Same voices: sibilants -3.3 dB, /f th/ -0.0 dB, /t/ -0.1 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "leveler": true,
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "10 ms",
+    "engine": "Studio",
+    "levelerTarget": -12.0,
+    "levelerEvenness": 100.0,
+    "levelerLift": 3.0,
+    "whistle": true
+  }
+}

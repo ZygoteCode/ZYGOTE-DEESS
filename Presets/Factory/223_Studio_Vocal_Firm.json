@@ -1,0 +1,23 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Studio Vocal Firm",
+  "category": "Studio",
+  "description": "Every S heard to its end: firm control that leaves every other consonant alone. Studio engine; Threshold -20 dB re the voice. Mode Natural Vocal, performance Balanced, lookahead 5 ms.",
+  "intendedSource": "Bright, close or compressed voices with a strong S, at mixdown",
+  "intendedResult": "Every S heard to its end: firm control that leaves every other consonant alone. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 6.6 dB, the median S of the voices lies between -16.6 and -11.5 dB re the voice, and 39 % of the long S whistle instead of 41 %.",
+  "limitations": "About 170 ms of latency: not for live use or monitoring while recording. Verified by measurement, not by listening.",
+  "intensity": "Strong",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -5.9 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Studio",
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "threshold": -20.0,
+    "range": 12.0,
+    "naturalSibilance": -16.0
+  }
+}

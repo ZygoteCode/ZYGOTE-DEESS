@@ -57,7 +57,15 @@ constexpr int kStudioRampMs = 8;
 
 /** Logit that an abrupt attack out of quiet costs at the default Transient Protection (60 %). The live network tells most /t/ from
     an S by itself; a long, breathy one starts like an S for longer than 5 ms of lookahead can wait (neural_tune.py). */
-constexpr double kAttackDoubt = 3.0;
+constexpr double kAttackDoubt = 1.5;
+
+/** Caution of the stages that have to know where a sibilant sounds more than how sure that is: the events, the S Leveler, the gate
+    of the De-Whistle cuts. A cautious answer would break a sibilant in two, and their mistakes cost little: a sound that is no
+    sibilant is softer than the level the S Leveler is asked for. The caution of the threshold is SibilanceEstimate::kCaution. */
+constexpr double kPlaceCaution = -0.8;
+
+/** Reference of the threshold, dB below the mean power of the voice. */
+constexpr double kNeuralVoiceBelowDb = 9.2, kStudioVoiceBelowDb = 10.5;
 
 int studioLookaheadSamples (double fs) noexcept
 {
@@ -266,6 +274,7 @@ void ZydaProcessor::reset() noexcept
         l.whistleCandidate = l.whistleActive = false;
         l.whistleAgeMs = l.whistleStrength = 0.0;
         l.whistleGate = 1.0;
+        l.sounding = 0.0;
         l.peakHz = typicalS;
         l.centreS = l.cutHzS = typicalS;
         l.centreSh = l.cutHzSh = typicalSh;
@@ -273,11 +282,12 @@ void ZydaProcessor::reset() noexcept
         l.over = false;
         l.grS = l.grSh = l.grStage2 = l.grBroadband = 0.0;
         l.levelShaper.reset();
+        l.levelShelf.prepare (fs); // its corner, too: it moves only by steps, so an old one would stay for a while
         l.notchNow = {};
         l.grLevel = 0.0;
         for (auto* d : { &l.postAudio, &l.postProbe, &l.postGate })
             d->reset();
-        l.postShelf.reset();
+        l.postShelf.prepare (fs);
         l.postShelfHz = l.postGain = 0.0;
         l.burstGate = 1.0;
     }
@@ -653,7 +663,7 @@ void ZydaProcessor::listenNeural (Analysis& a) noexcept
     };
     const AttackDetector& attack = a.neural.frontEnd().attack();
     const double caution = ZD_KNOB ("ZD_CAUTION", SibilanceEstimate::kCaution);
-    a.probs = classes (a.neural.now(), c.sensitivityBias + caution - c.attackDoubt * attack.doubt (0), a.compactDelay.read (0));
+    a.probs = classes (a.neural.now(), c.sensitivityBias + ZD_KNOB ("ZD_NOW", kPlaceCaution) - c.attackDoubt * attack.doubt (0), a.compactDelay.read (0));
     a.alignedProbs = classes (a.neural.aligned(), c.neuralShift + caution - c.attackDoubt * attack.doubt (a.neural.alignedMilliseconds()), a.compactDelay.read (ago));
     a.target = a.probs[kClassSibilant];
     a.tracker.update (a.probs, f, c.tracker);
@@ -687,9 +697,10 @@ void ZydaProcessor::controlStep() noexcept
     }
 
     // Voice reference: shared by linked channels, own in Dual Mono. Neural: the mean power, which stays much closer to the
-    // vowels around a sibilant; below it by as much as the average in dB lies, so that a threshold means the same.
-    constexpr double kNeuralVoiceOffsetDb = 6.0;
-    const auto voiceOf = [&c] (const Analysis& a) { return c.neural ? a.neural.frontEnd().voicePowerDb() - kNeuralVoiceOffsetDb : a.features.current().voiceDb; };
+    // vowels around a sibilant; below it by so much that with the default settings the sibilants of ten voices lose as much as with
+    // Classic: a threshold means the same with every engine.
+    const double below = c.studioEngine ? ZD_KNOB ("ZD_BELOW_STUDIO", kStudioVoiceBelowDb) : ZD_KNOB ("ZD_BELOW", kNeuralVoiceBelowDb);
+    const auto voiceOf = [&c, below] (const Analysis& a) { return c.neural ? a.neural.frontEnd().voicePowerDb() - below : a.features.current().voiceDb; };
     const double voice0 = voiceOf (analyses[0]);
     const double voice1 = numAnalyses > 1 ? voiceOf (analyses[1]) : voice0;
     sharedVoice = std::max (voice0, voice1);
@@ -699,7 +710,7 @@ void ZydaProcessor::controlStep() noexcept
         const double voice = (c.p.stereo == StereoMode::DualMono || numAnalyses == 1) ? voiceOf (a) : sharedVoice;
         if (c.neural)
             a.demands = a.dynamics.computeExpected (a.neural.aligned(), a.alignedProbs[kClassSibilant], a.alignedProbs[kClassVoiced],
-                                                    a.tracker.eventPeakHz(), a.alignedVector, a.neural.usualLevel() + kNeuralVoiceOffsetDb, voice,
+                                                    a.tracker.eventPeakHz(), a.alignedVector, a.neural.usualLevel() + below, voice,
                                                     a.features.current().levelDb, c.dynamics);
         else
             a.demands = a.dynamics.compute (a.features.current(), a.probs, a.tracker.eventPeakHz(), a.zcfm.vector(),
@@ -760,6 +771,8 @@ void ZydaProcessor::controlStep() noexcept
         if (c.neural)
         {
             l.presence = std::max (wm, link * wt);
+            const double shift = c.neuralShift + ZD_KNOB ("ZD_WHISTLE", kPlaceCaution);
+            l.sounding = std::max (own.neural.aligned().presence (shift), link * other.neural.aligned().presence (shift));
             l.trans = std::max (own.alignedVector.trans, link * other.alignedVector.trans);
             if (lead.alignedProbs[kClassSibilant] > 0.2)
             {
@@ -952,7 +965,7 @@ void ZydaProcessor::levelerControl() noexcept
             a.leveler.stepStudio (sampleIndex, a.neural.frameSamples(), a.studio.delay(),
                                   { dbToPower (a.neural.frontEnd().highBandDb()), a.leveler.voicedPowerNow(), voicePower,
                                     c.whistle ? lanes[(std::size_t) std::min (ai, numLanes - 1)].whistleLoss : 0.0, 0.0 },
-                                  e.presence (c.neuralShift + ZD_KNOB ("ZD_STUDIO", SibilanceEstimate::kCaution)), e.levelDb, a.shelfHz, c.level);
+                                  e.presence (c.neuralShift + ZD_KNOB ("ZD_STUDIO", kPlaceCaution)), e.levelDb, a.shelfHz, c.level);
         }
         if ((c.neural ? a.alignedProbs : a.probs)[kClassSibilant] > 0.4)
         {
@@ -989,9 +1002,11 @@ void ZydaProcessor::laneLevelerControl (Lane& l, const Analysis& own, const Anal
         {
             // The network says how loud the whole sibilant is: one gain from its first sample. Linked channels follow the
             // one where it is louder; raising it needs certainty; between sibilants the last gain waits behind a closed gate.
-            const double pm = own.alignedProbs[kClassSibilant], pt = other.alignedProbs[kClassSibilant];
             const SibilanceEstimate& em = own.neural.aligned(); const SibilanceEstimate& et = other.neural.aligned();
-            const double kn = &own != &other && pt > 0.3 && (pm <= 0.3 || et.levelDb > em.levelDb) ? link : 0.0;
+            const double shift = config.neuralShift + ZD_KNOB ("ZD_LEVEL", kPlaceCaution);
+            const double pm = em.presence (shift - config.attackDoubt * own.neural.frontEnd().attack().doubt (own.neural.alignedMilliseconds()));
+            const double pt = et.presence (shift - config.attackDoubt * other.neural.frontEnd().attack().doubt (other.neural.alignedMilliseconds()));
+            const double kn = &own != &other && pt > 0.3 && (pm <= 0.3 || et.plainDb > em.plainDb) ? link : 0.0;
             const double p = (1.0 - kn) * pm + kn * pt;
             const bool alone = config.p.stereo == StereoMode::DualMono || numAnalyses == 1;
             const double vm = alone ? mine.voicePowerMean() : std::max (mine.voicePowerMean(), theirs.voicePowerMean());
@@ -1000,7 +1015,7 @@ void ZydaProcessor::laneLevelerControl (Lane& l, const Analysis& own, const Anal
                 // The change wanted for the expected level, split into what may have to come down and what may have to go up:
                 // the more the level is in doubt, the less it is raised, because a sibilant made louder by mistake is worse.
                 const double lost = config.whistle ? l.whistleLossDelay.read (own.neural.alignedMilliseconds() * own.neural.frameSamples() / own.features.controlInterval()) : 0.0;
-                const double wanted = (1.0 - kn) * mine.excessOf (em.levelDb, vm, config.level) + kn * theirs.excessOf (et.levelDb, vm, config.level) - lost;
+                const double wanted = (1.0 - kn) * mine.excessOf (em.plainDb, vm, config.level) + kn * theirs.excessOf (et.plainDb, vm, config.level) - lost;
                 const double doubt = ZD_KNOB ("ZD_DOUBT", 0.5) * ((1.0 - kn) * em.scaleDb + kn * et.scaleDb);
                 const double sure = smoothstep (p, 0.5, 0.9) * (1.0 - smoothstep (doubt, 1.5, 3.0));
                 l.levelGain = std::min (expectedExcess (wanted, doubt, 0.0), config.level.maxReductionDb)
@@ -1082,7 +1097,7 @@ void ZydaProcessor::laneWhistleControl (Lane& l, const Lane& otherLane, const An
     l.whistleLoss = from.whistle.lossDb();
     l.whistleLossDelay.push (l.whistleLoss);
     // The peaks of an /f/ or a long /t/ whistle too: whether a sibilant meets the cuts is for the network to say.
-    l.whistleGate = c.neural ? smoothstep (l.presence, 0.3, 0.7) : 1.0;
+    l.whistleGate = c.neural ? smoothstep (l.sounding, 0.3, 0.7) : 1.0;
     if (! c.whistle)
         for (auto& w : l.notchTarget)
             w.depthDb = 0.0;

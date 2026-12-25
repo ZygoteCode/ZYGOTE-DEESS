@@ -462,7 +462,7 @@ def build_presets():
 def write_library():
     """docs/presets/preset_library.md: the catalogue, from the preset files themselves."""
     presets = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(OUT.glob("*.json"))]
-    others = [p for p in presets if p["parameters"].get("leveler") or p["parameters"].get("whistle")]
+    others = [p for p in presets if any(p["parameters"].get(k) for k in ("leveler", "whistle", "engine"))]
     presets = [p for p in presets if p not in others]
     cats = {}
     for p in presets:
@@ -477,7 +477,7 @@ def write_library():
          "sintetico per quelle cantate, sempre attraverso la catena di ripresa della categoria. L'ultima colonna è la riduzione "
          "misurata su **altre** voci reali, mai usate per tarare. Verifica completa: [`preset_verification.md`](preset_verification.md). "
          "**Nessun preset è stato verificato all'ascolto.**\n",
-         f"Altri {len(others)} preset usano S Leveler e De-Whistle e non hanno soglia: [`leveler_presets.md`](leveler_presets.md).\n",
+         f"Altri {len(others)} preset usano S Leveler, De-Whistle o i motori Neural e Studio: [`leveler_presets.md`](leveler_presets.md).\n",
          "Campi di ogni preset (spec §10): nome, descrizione, modalità e parametri (inclusi lookahead e range), obiettivo "
          "(`intendedResult`), tipologia di sorgente (`intendedSource`), intensità, limitazioni, note operative (soglia e misure).\n"]
     for name, items in cats.items():

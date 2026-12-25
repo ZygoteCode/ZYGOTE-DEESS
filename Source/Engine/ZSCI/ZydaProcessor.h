@@ -151,6 +151,7 @@ private:
         double peakHz = 6000.0, centreS = 7000.0, centreSh = 3400.0, voicing = 0.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0, eventActive = 0.0;
         double releaseScale = 1.0;
         bool over = false;         // Neural: no sibilant any more at the instant the gains are for
+        double sounding = 0.0;     // Neural: probability of a sibilant there, without the caution of the gains
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
         double cutHzS = 7000.0, cutHzSh = 3400.0; // centres of the region cuts, aligned with the lookahead
 

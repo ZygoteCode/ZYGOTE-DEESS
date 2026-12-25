@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "name": "S Leveler Podcast",
   "category": "S Leveler",
-  "description": "The same slightly soft S for every speaker, without whistles. S Level -13 dB, Evenness 100 %, Lift Soft S 4 dB; De-Whistle 100 %. Mode Broadcast, Balanced engine, lookahead 10 ms.",
+  "description": "The same slightly soft S for every speaker, without whistles. S Level -13 dB, Evenness 100 %, Lift Soft S 4 dB; De-Whistle 100 %. Mode Broadcast, performance Balanced, lookahead 10 ms.",
   "intendedSource": "Podcast and interview voices, one instance per speaker with the same setting",
   "intendedResult": "The same slightly soft S for every speaker, without whistles. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 5.3 dB, the median S of the voices lies between -14.4 and -12.5 dB re the voice, and 14 % of the long S whistle instead of 41 %.",
   "limitations": "One instance on a mix of several speakers follows whoever speaks. Verified by measurement, not by listening.",

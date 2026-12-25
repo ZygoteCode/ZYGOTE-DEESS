@@ -63,7 +63,7 @@ def summary(res):
 
 
 def report():
-    """Research/Reports/music.md: the 50 test songs, the previous release against this build."""
+    """Research/Reports/music.md: the 50 test songs, with every engine (Classic is the previous release, bit for bit)."""
     import json
     from zd.render import ROOT, exe
     spec = {x["id"]: x for x in json.loads((ROOT / "build" / "params_now.json").read_text(encoding="utf-8"))}
@@ -75,16 +75,15 @@ def report():
     import subprocess
     subprocess.run([str(exe()), "--list-params", str(ROOT / "build" / "params_now.json")], check=True)
     spec = {x["id"]: x for x in json.loads((ROOT / "build" / "params_now.json").read_text(encoding="utf-8"))}
-    ref = str(ROOT / "build" / "baseline_v0.4.0" / "zygote_render.exe")
     L = ["# ZYGOTE DEESS su canzoni vere: bus e master\n",
          f"{len(M.tracks('test'))} canzoni di prova di MUSDB18 (estratti di 7 s, tracce separate), mai usate per progettare. Le sibilanti del cantante "
          "vengono dalla sua traccia isolata. *Batteria da sola*: tempo trattato come sibilanza e variazione sopra 2 kHz. *Mix*: tempo ridotto di "
          "più di 1 dB senza una sibilante cantata (piatti, hi-hat, strumenti) e riduzione media durante le sibilanti del cantante.\n",
-         "| Versione, impostazione | Batteria da sola: tempo trattato | Batteria: sopra 2 kHz | Mix: ridotto senza S cantate | Mix: lavoro sulle S |", "|---|---|---|---|---|"]
+         "| Motore, impostazione | Batteria da sola: tempo trattato | Batteria: sopra 2 kHz | Mix: ridotto senza S cantate | Mix: lavoro sulle S |", "|---|---|---|---|---|"]
     for setting, st in (("di serie", {}), ("Mix Bus Balanced", preset("Mix_Bus_Balanced")), ("Mix Bus Firm", preset("Mix_Bus_Firm"))):
-        for version, prog in (("0.4.0", ref), ("0.5.0", None)):
-            s = summary(run("test", st, prog))
-            L.append(f"| {version}, {setting} | {s['drums_active']:.2f} % | {s['drums_change']:+.2f} dB | {s['false']:.2f} % | {s['work']:.2f} dB |")
+        for number, engine in enumerate(("Classic", "Neural", "Studio")):
+            s = summary(run("test", dict(st, engine=number)))
+            L.append(f"| {engine}, {setting} | {s['drums_active']:.2f} % | {s['drums_change']:+.2f} dB | {s['false']:.2f} % | {s['work']:.2f} dB |")
     (ROOT / "Research" / "Reports" / "music.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
 

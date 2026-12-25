@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "name": "De-Whistle Only",
   "category": "De-Whistle",
-  "description": "Takes the whistle out of the S and leaves everything else as it is. De-Whistle 100 %. Mode Natural Vocal, Balanced engine, lookahead 10 ms.",
+  "description": "Takes the whistle out of the S and leaves everything else as it is. De-Whistle 100 %. Mode Natural Vocal, performance Balanced, lookahead 10 ms.",
   "intendedSource": "A voice that whistles on S and needs no other de-essing",
   "intendedResult": "Takes the whistle out of the S and leaves everything else as it is. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 10.0 dB, the median S of the voices lies between -13.0 and -5.1 dB re the voice, and 15 % of the long S whistle instead of 41 %.",
   "limitations": "Whistles below 2.5 kHz or above 12 kHz are out of reach. Verified by measurement, not by listening.",

@@ -1,0 +1,21 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Studio Dialogue",
+  "category": "Studio",
+  "description": "Film and TV dialogue: even, slightly soft S, every one heard to its end. Studio engine; Threshold -12 dB re the voice. Mode Broadcast, performance Balanced, lookahead 5 ms.",
+  "intendedSource": "Dialogue editing and mixing, one instance per character or per microphone",
+  "intendedResult": "Film and TV dialogue: even, slightly soft S, every one heard to its end. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 7.7 dB, the median S of the voices lies between -15.0 and -9.4 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "limitations": "About 170 ms of latency; a mix of several voices is treated as one voice. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -4.2 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Studio",
+    "mode": "Broadcast",
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "threshold": -12.0
+  }
+}

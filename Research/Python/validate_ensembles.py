@@ -152,7 +152,8 @@ def main():
             groups.append((f"section {song} {part}", [CSD / f"CSD_{song}_{part}_{k}.wav" for k in (1, 2, 3, 4)]))
         groups.append((f"choir {song}", [CSD / f"CSD_{song}_{part}_{k}.wav" for part in ("soprano", "alto", "tenor", "bass") for k in (1, 2, 3, 4)]))
     settings = {"default": {}, "Doubled Vocals Balanced": preset("Doubled_Vocals_Balanced"), "Choir Balanced": preset("Choir_Balanced"),
-                "S Leveler": {"leveler": 1}}
+                "S Leveler": {"leveler": 1}, "Neural": {"engine": 1}, "Studio": {"engine": 2}, "Doubled Vocals Balanced, Neural": dict(preset("Doubled_Vocals_Balanced"), engine=1),
+                "Choir Balanced, Neural": dict(preset("Choir_Balanced"), engine=1), "Choir Balanced, Studio": dict(preset("Choir_Balanced"), engine=2)}
     with ProcessPoolExecutor(6) as pool:
         vfut = [pool.submit(voice_job, (s,)) for s in speakers]
         refs = dict(pool.map(reference, sorted({f for g, fs in groups for f in fs})))

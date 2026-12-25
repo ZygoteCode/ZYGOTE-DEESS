@@ -1,0 +1,23 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Neural Vocal Firm",
+  "category": "Neural",
+  "description": "Firm control of the S with /t/, /k/ and /f/ left alone. Neural engine; Threshold -20 dB re the voice. Mode Natural Vocal, performance Balanced, lookahead 5 ms.",
+  "intendedSource": "Bright, close or compressed voices with a strong S",
+  "intendedResult": "Firm control of the S with /t/, /k/ and /f/ left alone. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 7.5 dB, the median S of the voices lies between -16.9 and -10.5 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "limitations": "For a voice whose S are loud and soft at random the S Leveler is the better tool. Verified by measurement, not by listening.",
+  "intensity": "Strong",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -5.6 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Neural",
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "threshold": -20.0,
+    "range": 12.0,
+    "naturalSibilance": -16.0
+  }
+}

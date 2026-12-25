@@ -141,7 +141,7 @@ $$G^*=g\cdot\sigma\!\left(\frac{\text{logit}\,p+\ln(c_1/c_0)}{q-1}\right)$$
 $\big(\tfrac{G}{g-G}\big)^{q-1}=\tfrac{p\,c_1}{(1-p)\,c_0}$, cioè $\ln\tfrac{G/g}{1-G/g}=\tfrac{1}{q-1}\big(\text{logit}\,p+\ln\tfrac{c_1}{c_0}\big)$. ∎
 
 - **Sensitivity e Confidence Threshold** sommano al logit proprio $\ln(c_1/c_0)$: hanno un significato esatto.
-- **$q=4/3$ e $c_1/c_0=e^{-1{,}6}=0{,}2$.** Un errore doppio pesa 2,5 volte, e spegnere altro costa 5 volte più che lasciare un po' di
+- **$q=4/3$ e $c_1/c_0=e^{-2{,}4}=0{,}09$.** Un errore doppio pesa 2,5 volte, e spegnere altro costa 11 volte più che lasciare un po' di
   sibilante. Con $q=2$ e costi uguali la quota è $p$ stesso: un dubbio del 10 % toglie già il 10 % della riduzione a una vocale o a una
   /t/. Prudenza ed esponente si scelgono su voci mai usate per addestrare con [`zn/judge.py`](../../Research/Python/zn/judge.py) `--tune`, che applica
   le regole del motore ai livelli di banda.
@@ -149,34 +149,33 @@ $\big(\tfrac{G}{g-G}\big)^{q-1}=\tfrac{p\,c_1}{(1-p)\,c_0}$, cioè $\ln\tfrac{G/
   valore. Per ogni ritardo una retta adattata su voci ordinarie, $\text{logit}'=\alpha\,\text{logit}+\beta$ (Platt 1999), le trasforma in vere
   probabilità, e all'esportazione entra nei pesi. Così una sola prudenza vale per ogni ritardo e per ogni rete.
 
-### 4.1 Una stima prudente va allargata
+### 4.1 L'inizio di una S
 
-Il livello atteso è la stima migliore in media quadratica, e una stima così è **timida**: meno sa, più resta vicina alla media. Se i
-livelli delle S di una voce hanno varianza $\sigma_v^2$ e la stima ha errore $\sigma_e^2$, le stime hanno varianza solo
-$\sigma_v^2-\sigma_e^2$. Le S forti risultano troppo piano, quelle deboli troppo forte, e il de-esser le uniforma meno di quanto
-dovrebbe. Con $u$ = livello solito delle S di questa voce (media bayesiana, §2) si usa
+Il livello atteso è la stima migliore in media quadratica. Con $u$ = livello solito delle S di questa voce (media bayesiana, §2), nei primi 12–30 ms, se la presenza
+è netta, non scende sotto $u+2$ dB: una S appena cominciata vale almeno quanto una S solita di quella voce, e un po' di più, perché finché la presenza è ancora in dubbio
+della riduzione ne arriva solo una quota.
 
-$$\mu'=u+\min\!\Big(2,\ \frac{1}{1-\sigma_e^2/\sigma_v^2}\Big)\,(\mu-u),\qquad \sigma_e=\frac{\pi}{\sqrt3}\,s,\quad\sigma_v=3{,}9\ \text{dB}$$
+Il margine si sceglie **S per S**, non sulla media dei primi 10 ms: la media premia anche un margine che schiaccia l'inizio delle S deboli. La misura è lo scarto rms tra primi 10 ms e
+resto della stessa S: 3,23 dB con Classic, 1,91 con Neural, 1,36 con Studio. [`neural_tune.py`](../../Research/Python/neural_tune.py) sceglie insieme prudenza, dubbio e margine per ogni rete.
+Vale solo per la soglia: S Leveler vuole la stima com'è.
 
-Il fattore dipende dall'incertezza dichiarata dalla rete: una rete più sicura viene corretta meno, da sola. Nei primi 12–30 ms, se la
-presenza è netta, il livello non scende sotto $u+2$ dB: una S appena cominciata vale almeno quanto una S solita di quella voce, e un po' di più, perché finché la
-presenza è ancora in dubbio della riduzione ne arriva solo una quota. Il margine si sceglie **S per S**, non sulla media: con le reti di prova 3 dB porterebbero la media dei
-primi 10 ms pari al resto (nel giudizio sui livelli di banda da −2,15 a −2,90 dB), ma le S deboli, che nel resto perdono 0,3 dB, all'inizio ne perderebbero 1,8. La misura è lo scarto rms tra
-primi 10 ms e resto della stessa S: sull'audio 2,32 dB senza margine, 2,23 con 2 dB (primi 10 ms da −2,05 a −2,24; a latenza zero da −1,75 a −1,99); Classic 3,23.
-`neural_tune.py` lo sceglie di nuovo per ogni rete, insieme a prudenza e dubbio.
+**Una regola tolta.** Una stima prudente è timida: meno sa, più resta vicina alla media, quindi le S forti risultano troppo piano e quelle deboli troppo forte. Con le reti di prova conveniva
+allargarla attorno a $u$ di $1/(1-\sigma_e^2/\sigma_v^2)$. Le reti vere sbagliano il livello di 2,7 dB dopo 10 ms, 1,9 dopo 30 e 1,3 dopo 50; allargate sbagliavano di 4,2, 3,1 e 2,1.
+Senza la regola aumentano l'energia delle S trattata (92,2 % contro 90,7) e l'uniformità di S Leveler (4,5 dB contro 5,1 di Classic).
 
 ### 4.2 Il riferimento di voce
 
 "Quanto è forte una S" si misura contro le vocali attorno. Su 1136 sibilanti di 10 voci di validazione (`zn/judge.py --voice`) la media in dB se
 ne discosta di 2,8 dB (PTDB) e 3,1 dB (VCTK) rms; la media di **potenza** dell'ultimo secondo di 1,8 e 2,4 dB. Una pausa non dice nulla sulla voce: il
 livello sentito per ultimo resta, con il peso di 30 ms, finché la voce non torna. Prima che si senta una voce vale la media in dB più 1,5 dB, di quanto le due medie
-differiscono sulle stesse voci. S Leveler ha una misura sua; con Neural e Studio, dopo 300 ms in cui nulla arriva a 22 dB sotto la voce, smette di ascoltare (numeri in §2).
+differiscono sulle stesse voci. La soglia si misura da 9,2 dB sotto quella media con Neural e da 10,5 con Studio: così, con le impostazioni di serie, le sibilanti di dieci voci
+perdono quanto con Classic (4,1 dB), e una soglia vuol dire lo stesso con ogni motore. S Leveler ha una misura sua; con Neural e Studio, dopo 300 ms in cui nulla arriva a 22 dB sotto la voce, smette di ascoltare (numeri in §2).
 
 ### 4.3 Gli attacchi secchi
 
 Una /t/ lunga e soffiata assomiglia a una S per spettro e livello. Ciò che la tradisce è come comincia: silenzio prima (25–6 ms prima, oltre
 18 dB sotto la voce) e una salita di oltre 14 dB in 4 ms. Non è una prova, quindi vale un **dubbio**: il logit perde $D\,a\,e^{-t/30\,\text{ms}}$, con
-$a\in[0,1]$ la forza dell'attacco, $t$ il tempo trascorso e $D$ regolato da Transient Protection (3 al valore di serie, 60 %; 0 a zero). La rete distingue da sola
+$a\in[0,1]$ la forza dell'attacco, $t$ il tempo trascorso e $D$ regolato da Transient Protection (1,5 al valore di serie, 60 %; 0 a zero). La rete distingue da sola
 quasi tutte le /t/; il danno che resta viene da poche /t/ lunghe e soffiate (6 su 58 fanno il 99 % del totale), che cominciano come una S più a lungo dei 5 ms che
 si possono aspettare. Con la rete Studio, che le sente finire, il problema non esiste. Se prima dell'attacco c'è il nulla digitale (oltre 70–85 dB sotto la voce) il suono è
 stato tagliato lì, e l'attacco non dice niente: nessun dubbio. Prudenza e dubbio si scelgono **sull'audio** dopo ogni nuova rete
@@ -187,29 +186,9 @@ stato tagliato lì, e l'attacco non dice niente: nessun dubbio. Prudenza e dubbi
 De-Whistle cerca picchi stretti, e ne trovano anche le /f/ e le /t/ soffiate. Con Neural i tagli si aprono solo quanto la rete sente una sibilante nell'istante che li
 incontra.
 
-**Verifica prima dell'addestramento vero**, con reti di prova da pochi minuti di processore ([`neural_modes.py`](../../Research/Python/neural_modes.py)): 4 voci mai usate per
-addestrarle, una per traccia, 12 frasi ciascuna, audio elaborato dal motore vero, soglia cercata perché le sibilanti perdano 3 dB in ogni caso.
-
-| | primi 10 ms | /t/ | /f th/ | vocali | S forti e deboli |
-|---|---|---|---|---|---|
-| Classic, 5 ms | −0,96 dB | −0,065 dB | −0,074 dB | −0,045 dB | 6,8 dB |
-| Neural, 5 ms | −2,34 | −0,032 | −0,065 | −0,053 | 5,7 |
-| Classic, Zero Latency | −0,55 | −0,058 | −0,074 | −0,042 | 6,8 |
-| Neural, Zero Latency | −2,06 | −0,039 | −0,067 | −0,050 | 6,2 |
-| Classic, 15 ms | −1,47 | −0,069 | −0,074 | −0,052 | 6,9 |
-| Neural, 15 ms | −2,16 | −0,029 | −0,030 | −0,053 | 5,4 |
-| Studio | −2,62 | −0,025 | −0,031 | −0,059 | 5,1 |
-| Classic, High Quality | −0,96 | −0,065 | −0,065 | −0,045 | 6,6 |
-| Neural, High Quality | −2,20 | −0,032 | −0,053 | −0,054 | 5,7 |
-| Classic, S Leveler + De-Whistle | −1,41 | −0,098 | −0,050 | −0,075 | 5,1 |
-| Neural, S Leveler + De-Whistle | −2,76 | −0,006 | −0,067 | −0,078 | 4,7 |
-| Studio, S Leveler + De-Whistle | −2,50 | −0,002 | −0,003 | −0,072 | 4,3 |
-| Classic, Listen Ahead | −1,60 | −0,112 | −0,056 | −0,074 | 5,0 |
-| Neural, Listen Ahead | −2,00 | −0,034 | −0,015 | −0,080 | 4,6 |
-
-Su 81 misure in 9 modi, contro Classic: 41 migliori, 36 uguali entro il rumore, 4 peggiori, nessuna a 5 ms, 15 ms, High Quality e Zero Latency senza S Leveler. Con S Leveler a
-latenza zero: /f th/ −0,090 contro −0,067 dB, distanza tra le voci 2,4 contro 1,6 dB, 1,4 % delle S troppo piano contro nessuna. Con Studio e S Leveler fischia il 15 contro l'11 % delle S
-lunghe (6 sibilanti su 132).
+Chi deve sapere *dove* suona una S (eventi, De-Whistle, S Leveler) usa una prudenza minore, $e^{-0{,}8}$: con quella della soglia un attimo di dubbio spezza la S in due, e un errore lì
+costa poco, perché un suono che non è una S è più debole del livello chiesto a S Leveler. Su 14 voci, con S Leveler e De-Whistle: S di una voce più vicine tra loro (5,0 dB contro 5,3) e, con
+Listen Ahead, il 10,5 % di S lunghe che fischiano invece del 14,9.
 
 Tutto il resto della catena è quella di sempre: adattività, guardia dell'intelligibilità in forma chiusa (ZIG), limiti.
 
@@ -302,10 +281,18 @@ Listen Ahead e fa da insegnante alla rete dal vivo.
 | Le finestre si scelgono attorno a sibilanti, scoppi e fricative | quasi ogni millisecondo visto insegna qualcosa |
 | La rete Studio, che sente il futuro, dice che cosa ha sentito nelle voci senza trascrizione, dubbi compresi | un migliaio di voci in 17 lingue |
 
-**Misurato sulla RTX 2060** (24 dicembre 2026, codice definitivo): 68 ms a passo la rete Studio, 110 ms quella dal vivo (prima delle tre righe sul calcolo
-erano 172 e 229; i gate delle scene non costano nulla di misurabile). In 21 minuti fanno circa 7800 e 6600 passi, 130 e 270 ore di scene. Attorno, 58 secondi: caricamento 6,
-ascolto delle voci senza etichette 10, quattro giudizi per rete 42. In tutto 21 minuti e 58 secondi, più i 42 della prova generale che li precede: **22 minuti e 40 secondi**. Al massimo
-4,1 GB di memoria della scheda.
+**L'addestramento ufficiale** (25 dicembre 2026, RTX 2060): 22 minuti e 36 secondi, prova generale di 42 secondi compresa. Rete Studio 7443 passi da 71 ms, rete dal vivo 6631 da 110 ms:
+127 e 272 ore di scene (prima delle tre righe sul calcolo un passo durava 172 e 229 ms). Al massimo 4,1 GB di memoria della scheda.
+
+| Voci di validazione | F1 | errore sul livello dopo 10 e 30 ms |
+|---|---|---|
+| Studio | 0,965 (PTDB), 0,954 (VCTK) | 1,6 e 1,4 dB; 1,8 e 1,9 |
+| Dal vivo, latenza zero | 0,943, 0,926 | 3,0 e 2,1; 2,9 e 2,3 |
+| Dal vivo, 5 ms | 0,948, 0,930 | 2,7 e 2,0; 2,7 e 2,1 |
+| Dal vivo, 15 ms | 0,957, 0,938 | 2,3 e 1,6; 2,4 e 1,7 |
+
+**La scelta della rete.** Il punteggio dei controlli premiava la media dei primi 10 ms senza limite, e preferiva la rete dal vivo del passo 4976 a quella finale, che riconosce meglio (F1 +0,011), stima
+meglio il livello e tocca meno la vocale prima della S. Ora conta lo scarto S per S tra inizio e resto (§4.1): la finale vince a tutte le latenze, ed è quella nel plugin.
 
 **Contro le sorprese.** Un solo giudice ([`zn/judge.py`](../../Research/Python/zn/judge.py)) applica le regole del motore e sceglie i pesi durante l'addestramento; l'ultimo giudizio
 cade sempre sull'ultimo passo. Prima di ogni giudizio le statistiche delle normalizzazioni si rimisurano per i pesi mediati. Un gradiente corrotto salta un
@@ -357,12 +344,38 @@ di addestramento; le frasi PTDB sono diverse).
 la banda da 3 kHz in su passa a metà strada, in dB, tra il corpo della sibilante e ciò che la circonda, seguendola dal corpo verso l'esterno
 ([`sharpen_labels.py`](../../Research/Python/sharpen_labels.py)); vicino a un altro rumore (uno scoppio, una /f/) si sposta al massimo di 8 ms.
 
-## 9. Limiti
+## 9. Risultati sulle voci di prova
 
-- **Affricate.** Una /ch/ o una /j/ comincia come una /t/ soffiata: le reti di prova ne riconoscono metà o poco più (Classic quattro quinti), ma a pari lavoro le riducono
-  quanto o più di Classic (−1,1 e −1,4 dB con Neural e Studio contro −0,9).
-- **Fischi dentro una S.** Con un guadagno solo per tutta la S lo spettro resta com'era: fischia il 44 % delle S lunghe (46 % nell'originale, 38 % con Classic, che segue il
-  livello istante per istante e ne attenua qualcuno). De-Whistle le porta al 17,5 % con entrambi. Provato senza effetto: centro dei tagli sullo spettro misurato.
+Sei parlanti e sei cantanti mai usati per addestrare, scegliere o tarare; 12 frasi per voce, impostazioni di serie, contro la 0.5.0
+([Neural](../../Research/Reports/engine_neural.md), [Studio](../../Research/Reports/engine_studio.md)).
+
+| dB, salvo dove indicato | 0.5.0 (Classic) | Neural | Studio |
+|---|---|---|---|
+| Primi 10 ms di una S | −0,97 | **−3,01** | **−3,48** |
+| Energia delle S che perde almeno 1 dB | 73 % | 82 % | **87 %** |
+| /t/ | −0,058 | −0,067 | −0,050 |
+| /f th/ | −0,055 | −0,021 | **−0,001** |
+| Vocali sopra 3 kHz | −0,062 | −0,055 | −0,088 |
+| S forti e deboli della stessa voce, distanza | 7,3 | 7,1 | **6,1** |
+| Voci diverse, distanza tra le mediane | 6,2 | 5,1 | 5,1 |
+| S lunghe che fischiano | 36 % | 37 % | 38 % |
+| *S Leveler + De-Whistle*: S forti e deboli | 6,5 | 5,7 | **5,3** |
+| *S Leveler + De-Whistle*: /t/ | −0,153 | −0,039 | −0,047 |
+| *S Leveler + De-Whistle*: S che fischiano | 19 % | 15 % | **13 %** |
+
+Su 109 misure che possono migliorare o peggiorare, in sei impostazioni: Neural 55 migliori, 49 uguali, 5 peggiori; Studio 59, 44 e 6. Neural non ne ha di peggiori con le impostazioni di serie. Le
+peggiori: /t/ a latenza zero (−0,059 contro −0,034 dB), S Leveler a 5 ms e a latenza zero tra voci diverse (1 dB in più), fischi in High Quality (+2 punti); con Studio, vocali (−0,088
+contro −0,062) e fischi (+2 punti). Per questo il motore di serie resta Classic.
+
+Batteria da sola: tempo cambiato di oltre 1 dB 0,00 % con Neural e 0,01 con Studio (Classic 2,3).
+
+## 10. Limiti
+
+- **Affricate.** Una /ch/ o una /j/ comincia come una /t/ soffiata. Con le impostazioni di serie perde 1,8 dB con Neural e 2,2 con Studio (Classic 1,3), contro i 4 di una S.
+- **Fischi dentro una S.** Con un guadagno solo per tutta la S lo spettro resta com'era: su 296 S lunghe di 14 voci ne fischia il 39 %, come nell'originale; Classic, che segue il livello
+  istante per istante, scende al 34. De-Whistle le porta al 13 % con Neural e al 10 con Studio (Classic 17). Provati senza effetto: centro dei tagli sullo spettro misurato, riduzione che segue
+  i picchi interni della S.
+- **Dopo il silenzio digitale** (pause tagliate, gate) i primi 10 ms di una S passano con Neural: niente la distingue ancora da una /t/. Poi viene trattata.
 
 - Prove d'ascolto non fatte: qui si parla di misure.
 - Le etichette vengono da un allineamento automatico, rimesso sul suono. Dopo una vocale nove inizi su dieci cadono entro 10 ms da quello acustico; dentro un

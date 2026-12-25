@@ -1,0 +1,21 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Neural Live",
+  "category": "Neural",
+  "description": "Control of the S with no latency at all, already in their first 10 ms. Neural engine; Threshold -10 dB re the voice. Mode Natural Vocal, performance Zero Latency, lookahead Off.",
+  "intendedSource": "Live voice and monitoring while recording",
+  "intendedResult": "Control of the S with no latency at all, already in their first 10 ms. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 7.8 dB, the median S of the voices lies between -13.9 and -8.6 dB re the voice, and 41 % of the long S whistle instead of 41 %.",
+  "limitations": "After digital silence the first 10 ms of an S pass: nothing tells it from a T yet. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -3.2 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Neural",
+    "mode": "Natural Vocal",
+    "performance": "Zero Latency",
+    "lookahead": "Off",
+    "threshold": -10.0
+  }
+}

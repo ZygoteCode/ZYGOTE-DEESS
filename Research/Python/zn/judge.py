@@ -24,8 +24,8 @@ from .loss import Q
 
 HIGH, LOW = slice(12, 22), slice(0, 11)
 KNEE = 6.0 / (2 * np.pi)
-CAUTION = -1.6              # SibilanceEstimate::kCaution
-DOUBT, FALL = 3.0, 30.0     # kAttackDoubt of ZydaProcessor.cpp; AttackDetector::kFallMs
+CAUTION = -2.4              # SibilanceEstimate::kCaution
+DOUBT, FALL = 1.5, 30.0     # kAttackDoubt of ZydaProcessor.cpp; AttackDetector::kFallMs
 POWER_OVER_MEAN = 1.5       # NeuralFrontEnd::kPowerOverMeanDb
 START = 2.0                 # NeuralEstimator::kStartMarginDb
 
@@ -161,14 +161,14 @@ def law(relative, scale, T, usual):
     return np.minimum(np.where(g > nat, (g + 6.24 * nat) / 7.24, g), 8)
 
 
-def settle(p, relative, scale, k, first):
+def settle(p, relative, k, first):
     """settle_one() on every recording, each from a fresh start as the plug-in's."""
-    parts = [settle_one(p[a:b], relative[a:b], scale[a:b], k) for a, b in zip(first[:-1], first[1:])]
+    parts = [settle_one(p[a:b], relative[a:b], k) for a, b in zip(first[:-1], first[1:])]
     return tuple(np.concatenate(v) for v in zip(*parts))
 
 
-def settle_one(p, relative, scale, k):
-    """Usual level of this voice, and the expected level freed from its timidity (NeuralEstimator::settleLevel)."""
+def settle_one(p, relative, k):
+    """Usual level of the sibilants of this voice, and the expected one with the rule for their start (NeuralEstimator::settleLevel)."""
     n = p.size
     usual = np.empty(n)
     u, seen, at = -8.0, 0.0, 0
@@ -184,10 +184,8 @@ def settle_one(p, relative, scale, k):
     alive = idx - last <= 4
     begins = on & ~np.concatenate([[False], alive[:-1]])
     sounding = idx - np.maximum.accumulate(np.where(begins, idx, 0)) + k + 1
-    doubt = scale * np.pi / np.sqrt(3) / 3.9
-    out = usual + np.minimum(2.0, 1 / np.maximum(1e-3, 1 - doubt ** 2)) * (relative - usual)
     early = np.where(alive, 1 - step(sounding, 12, 30), 0)
-    return out + early * np.clip((p - 0.6) / 0.35, 0, 1) * np.maximum(0, usual + START - out), usual
+    return relative + early * np.clip((p - 0.6) / 0.35, 0, 1) * np.maximum(0, usual + START - relative), usual
 
 
 def engine(v, o, k, line=(1.0, 0.0), caution=CAUTION, strength=DOUBT, q=Q):
@@ -201,7 +199,7 @@ def engine(v, o, k, line=(1.0, 0.0), caution=CAUTION, strength=DOUBT, q=Q):
     scale = 0.35 + 3 * np.log1p(np.exp(np.minimum(o[:, 2], 30)))
     # Against the level of the voice as it is known when this is said, not when the sibilant sounded: with the studio network a sixth
     # of a second lies between the two, and after a pause the voice may have come in meanwhile.
-    relative, usual = settle(1 / (1 + np.exp(-logit)), 10 * o[:, 1] - 10 + v.r - v.voice[newest], scale, k, v.first)
+    relative, usual = settle(1 / (1 + np.exp(-logit)), 10 * o[:, 1] - 10 + v.r - v.voice[newest], k, v.first)
     return share, relative, scale, usual
 
 
@@ -218,8 +216,11 @@ def judge(v, share, relative, scale, usual, target=-3.0):
         d = np.mean(db((wh[v.e] - wh[v.s]) / (ch[v.e] - ch[v.s])))
         lo, hi = (T, hi) if d < target else (lo, T)
     wt = cum(v.top * w)
-    m = lambda cw, cx, a, b: float(np.mean(db((cw[b] - cw[a] + 1e-15) / (cx[b] - cx[a] + 1e-15))))
-    out = {"threshold": T, "sibilants": d, "first10": m(wt, ct, v.s, v.s + 10), "body": m(wt, ct, np.minimum(v.s + 20, v.e - 1), v.e), "before": m(wt, ct, v.s - 10 - EARLY, v.s - EARLY)}
+    each = lambda cw, cx, a, b: db((cw[b] - cw[a] + 1e-15) / (cx[b] - cx[a] + 1e-15))
+    m = lambda *q: float(np.mean(each(*q)))
+    first, rest = each(wt, ct, v.s, v.s + 10), each(wt, ct, np.minimum(v.s + 20, v.e - 1), v.e)
+    out = {"threshold": T, "sibilants": d, "first10": float(np.mean(first)), "body": float(np.mean(rest)), "start": float(np.sqrt(np.mean((first - rest) ** 2))),
+           "before": m(wt, ct, v.s - 10 - EARLY, v.s - EARLY)}
     for name, (a, b) in v.others.items():
         out[name] = m(wh, ch, a, b)
     # Evenness inside each voice: distance of every sibilant from the vowels around it.
@@ -300,15 +301,17 @@ def report(v, o, k, line_=(1.0, 0.0)):
 def line(r):
     tail = (f" | p 0/5/10 ms {r['p@0']:.2f} {r['p@5']:.2f} {r['p@10']:.2f} | level error {r['level@0']:.1f} {r['level@10']:.1f} {r['level@30']:.1f} | F1 {r['f1']:.3f}"
             f" | logit x {r['slope']:.2f} {r['offset']:+.2f}") if "f1" in r else ""
-    return (f"first10 {r['first10']:+.2f} body {r['body']:+.2f} before {r['before']:+.2f} | bursts {r['bursts']:+.3f} soft {r['soft']:+.3f} vowels {r['vowels']:+.3f} | spread {r['spread']:.2f}" + tail)
+    return (f"first10 {r['first10']:+.2f} body {r['body']:+.2f} start {r['start']:.2f} before {r['before']:+.2f} | bursts {r['bursts']:+.3f} soft {r['soft']:+.3f} vowels {r['vowels']:+.3f} | spread {r['spread']:.2f}" + tail)
 
 
 def score(rows):
-    """Smaller is better. One tenth is worth: 0.3 dB in the first 10 ms, 0.02 dB on bursts or vowels, 0.05 dB on soft
-    fricatives, half a dB of the 10 ms of vowel that end just before the noise begins to rise, half a dB of evenness. A network
-    that cannot take 3 dB from the sibilants at any threshold does no harm because it does nothing: it is no candidate."""
+    """Smaller is better. One tenth is worth: 0.1 dB between the first 10 ms of a sibilant and the rest of it (rms over the
+    sibilants), 0.02 dB on bursts or vowels, 0.05 dB on soft fricatives, half a dB of the 10 ms of vowel that end just before the
+    noise begins to rise, half a dB of evenness. A network that cannot take 3 dB from the sibilants at any threshold does no harm
+    because it does nothing: it is no candidate. Until the official training of 2026-12-25 the mean of the first 10 ms stood in the
+    first place: it went on praising a network for starts that lost more than the rest, and chose an older one than the best."""
     rows = list(rows)
-    return float(np.average([r["first10"] / 3 - 5 * (r["bursts"] + r["vowels"]) - 2 * r["soft"] - 0.2 * r["before"] + 0.2 * r["spread"] + 3 * max(0.0, r["sibilants"] + 2.9)
+    return float(np.average([r["start"] - 5 * (r["bursts"] + r["vowels"]) - 2 * r["soft"] - 0.2 * r["before"] + 0.2 * r["spread"] + 3 * max(0.0, r["sibilants"] + 2.9)
                              for r in rows], weights=[r["n"] for r in rows]))
 
 

@@ -1,0 +1,21 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Studio Vocal Natural",
+  "category": "Studio",
+  "description": "Every S heard to its end before it is treated: natural control, start and end to the millisecond. Studio engine; Threshold -10 dB re the voice. Mode Natural Vocal, performance Balanced, lookahead 5 ms.",
+  "intendedSource": "Any voice at mixdown; the place to start from with the Studio engine",
+  "intendedResult": "Every S heard to its end before it is treated: natural control, start and end to the millisecond. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 6.7 dB, the median S of the voices lies between -14.0 and -9.4 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "limitations": "About 170 ms of latency: not for live use or monitoring while recording. Verified by measurement, not by listening.",
+  "intensity": "Moderate",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -3.6 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Studio",
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "threshold": -10.0
+  }
+}

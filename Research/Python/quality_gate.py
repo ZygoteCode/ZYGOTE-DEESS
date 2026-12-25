@@ -4,8 +4,10 @@ Every measure of the reference release against this build, on training material 
 speakers and singers are kept for the final reports). For each measure a direction and a noise
 margin decide: better, same or WORSE. A change is accepted only with no WORSE line.
 
-  detection   share of the energy above 2 kHz of each sound that comes while the engine treats it as a sibilant, by phone (time would
-              count the silence before the burst of an affricate as much as its noise); in the pauses, share of the time
+  reduced     share of the energy above 2 kHz of each sound that loses 1 dB or more, by phone (time would count the silence before
+              the burst of an affricate as much as its noise); in the pauses, share of the time. Measured on the audio, over 4 ms
+  detection   the same while the engine says that it hears a sibilant: judged only between two builds of the same engine (an event
+              of Classic is open, also while it does little; Neural answers with a share of the reduction)
   effect      change above 2 kHz (vowels above 3 kHz) of each sound, default settings and three others
   onset       change above 3 kHz in the first 10 ms of each sibilant
   evenness    sibilant level against the vowels within 1.5 s: spread in a voice, range of the medians
@@ -99,6 +101,13 @@ def voice_job(args):
         out[("detected", g)] = [float(np.sum(energy[k] * active[k]) / (np.sum(energy[k]) + 1e-20)) for k in inner]
     pause = [(i, j) for u, t, w, i, j in st.phones if u in ("SIL", "BR") and j - i > 960]
     out[("detected", "pauses")] = [float(np.mean(active[i // 48: j // 48])) for i, j in pause]
+    four = lambda c: c[4:] - c[:-4]
+    lost = 10 * np.log10((four(h2y[:: 48]) + 1e-14) / (four(h2x[:: 48]) + 1e-14)) <= -1.0
+    lost = np.concatenate([lost[:1], lost, lost[-2:]])[: energy.size]       # the 4 ms around each millisecond
+    for g, units in GROUPS:
+        inner = [slice((i + 240) // 48, max((i + 240) // 48 + 1, (j - 240) // 48)) for u, t, w, i, j in st.phones if u in units and not t and j - i > 480]
+        out[("reduced", g)] = [float(np.sum(energy[k] * lost[k]) / (np.sum(energy[k]) + 1e-20)) for k in inner]
+    out[("reduced", "pauses")] = [float(np.mean(lost[i // 48: j // 48])) for i, j in pause]
     sib = [(i, j) for u, t, w, i, j in st.phones if u in {"S", "Z", "SH"} and not t and j - i > 1900]
     out[("onset", "")] = [ch(h3x, h3y, i, i + 480) for i, j in sib]
     vow = st.labels == C.VOWEL
@@ -184,8 +193,12 @@ def main():
         for g, _ in GROUPS:
             # An affricate begins as a stop: how much of it counts as a sibilant is a choice, and its change in dB is reported.
             better = {"/s z sh/": +1, "/ch j/": 0}.get(g, -1)
-            add(f"{name}: detected {g} (%)", (name, "detected", g), lambda d: 100 * pooled(d), better, 0.5, "{:.2f}")
-        add(f"{name}: detected pauses (%)", (name, "detected", "pauses"), lambda d: 100 * pooled(d), -1, 0.2, "{:.2f}")
+            # The S Leveler leaves a sibilant that is right as it is: how much of them it reduces says nothing about how well.
+            levels = SETTINGS[name].get("leveler") and g == "/s z sh/"
+            add(f"{name}: reduced {g} (%)", (name, "reduced", g), lambda d: 100 * pooled(d), 0 if levels else better, 0.5, "{:.2f}")
+            add(f"{name}: detected {g} (%)", (name, "detected", g), lambda d: 100 * pooled(d), 0 if a.engine else better, 0.5, "{:.2f}")
+        add(f"{name}: reduced pauses (%)", (name, "reduced", "pauses"), lambda d: 100 * pooled(d), -1, 0.2, "{:.2f}")
+        add(f"{name}: detected pauses (%)", (name, "detected", "pauses"), lambda d: 100 * pooled(d), 0 if a.engine else -1, 0.2, "{:.2f}")
         for g, _ in GROUPS:
             better = 0 if g in ("/s z sh/", "/ch j/") else +1   # the work on sibilants is reported, the cost elsewhere judged
             add(f"{name}: change {g} (dB)", (name, "effect", g), pooled, better, 0.02)
@@ -201,7 +214,8 @@ def main():
     for name in [n for n in ("default", "easy") if n in SETTINGS]:
         add(f"{name}: singing, time treated as sibilant (%)", (name, "singing", "active"), lambda d: 100 * pooled(d), -1, 0.02, "{:.3f}")
         add(f"{name}: singing, time changed by more than 1 dB (%)", (name, "singing", "changed"), lambda d: 100 * pooled(d), -1, 0.02, "{:.3f}")
-    L = [f"# Controllo anti-regressione: v{a.reference} contro questa build\n",
+    engine = ("Classic", "Neural", "Studio")[a.engine]
+    L = [f"# v{a.reference} contro il motore {engine} di questa build\n",
          (f"{len(speakers)} voci di prova ({', '.join(speakers)}) × {count} frasi e {len(singers)} cantanti di prova, mai usati per progettare né "
           "per tarare. Ogni misura ha una direzione e un margine di rumore." if a.test else
           f"{len(speakers)} voci di addestramento × {count} frasi, {len(singers)} cantanti di addestramento. Solo materiale di progetto.") + "\n",
@@ -213,7 +227,8 @@ def main():
     (ROOT / "Research" / "Generated").mkdir(parents=True, exist_ok=True)
     (ROOT / "Research" / "Generated" / "quality_gate.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     if a.test and not a.only and not a.quick:
-        (ROOT / "Research" / "Reports" / "no_regression.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+        name = "no_regression.md" if a.engine == 0 else f"engine_{engine.lower()}.md"
+        (ROOT / "Research" / "Reports" / name).write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
     sys.exit(1 if worse else 0)
 

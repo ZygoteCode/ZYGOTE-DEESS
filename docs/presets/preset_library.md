@@ -4,7 +4,7 @@
 
 La soglia di ogni preset è tarata per misura: su voci reali per le categorie parlate, metà su voci reali e metà su canto sintetico per quelle cantate, sempre attraverso la catena di ripresa della categoria. L'ultima colonna è la riduzione misurata su **altre** voci reali, mai usate per tarare. Verifica completa: [`preset_verification.md`](preset_verification.md). **Nessun preset è stato verificato all'ascolto.**
 
-Altri 15 preset usano S Leveler e De-Whistle e non hanno soglia: [`leveler_presets.md`](leveler_presets.md).
+Altri 25 preset usano S Leveler, De-Whistle o i motori Neural e Studio: [`leveler_presets.md`](leveler_presets.md).
 
 Campi di ogni preset (spec §10): nome, descrizione, modalità e parametri (inclusi lookahead e range), obiettivo (`intendedResult`), tipologia di sorgente (`intendedSource`), intensità, limitazioni, note operative (soglia e misure).
 

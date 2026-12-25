@@ -1,7 +1,8 @@
-"""Factory presets 201 and up: S Leveler and De-Whistle.
+"""Factory presets 201 and up: S Leveler, De-Whistle and the two neural engines (0.6.0).
 
-They add to the 200 presets of factory_presets.py, which stay as they are (both stages off). There is
-no threshold to calibrate: the wanted level is the setting itself. Each preset is measured on the 6
+They add to the 200 presets of factory_presets.py, which stay as they are (both stages off, Classic
+engine). There is no threshold to calibrate: the wanted level is the setting itself, and with the neural
+engines one threshold suits every voice well enough to start from. Each preset is measured on the 6
 test voices (PTDB-TUG, as recorded, never used to train the detector or to design the two stages) with
 the same measures as Research/Python/validate_leveler.py; the figures go into the preset's own text and
 into docs/presets/leveler_presets.md. NOT verified by listening.
@@ -30,6 +31,8 @@ from zd import ptdb as R  # noqa: E402
 FIRST = 201
 LEVELER = {"leveler": True, "mode": "Natural Vocal", "performance": "Balanced", "lookahead": "10 ms"}
 WHISTLE = {"whistle": True, "mode": "Natural Vocal", "performance": "Balanced", "lookahead": "10 ms"}
+NEURAL = {"engine": "Neural", "mode": "Natural Vocal", "performance": "Balanced", "lookahead": "5 ms"}
+STUDIO = dict(NEURAL, engine="Studio")
 
 # name, category, what it does, source, limits, parameters
 PRESETS = [
@@ -94,6 +97,37 @@ PRESETS = [
      "Lead vocal at mixdown, after the compressor",
      "300 ms of latency; the real singing available for the measurements contains vowels only",
      dict(LEVELER, mode="Singing", levelerTarget=-12, levelerEvenness=85, levelerLift=2, whistle=True, whistleAmount=70, levelerLookahead="300 ms")),
+    # 0.6.0: the engines whose sibilants are found by a network.
+    ("Neural Vocal Gentle", "Neural", "Takes the loudest S down a little, each with one gain from its first millisecond",
+     "Any voice, spoken or sung, that needs little", "A whistle inside an S stays as it is: add De-Whistle",
+     dict(NEURAL, threshold=-4)),
+    ("Neural Vocal Natural", "Neural", "Clear, natural control of the S, the same from the first millisecond to the last",
+     "Any voice, spoken or sung; the place to start from with the Neural engine", "A whistle inside an S stays as it is: add De-Whistle",
+     dict(NEURAL, threshold=-10)),
+    ("Neural Vocal Firm", "Neural", "Firm control of the S with /t/, /k/ and /f/ left alone",
+     "Bright, close or compressed voices with a strong S", "For a voice whose S are loud and soft at random the S Leveler is the better tool",
+     dict(NEURAL, threshold=-20, range=12, naturalSibilance=-16)),
+    ("Neural Live", "Neural", "Control of the S with no latency at all, already in their first 10 ms",
+     "Live voice and monitoring while recording", "After digital silence the first 10 ms of an S pass: nothing tells it from a T yet",
+     dict(NEURAL, performance="Zero Latency", lookahead="Off", threshold=-10)),
+    ("Neural Podcast", "Neural", "Even, slightly soft S for speech",
+     "Podcast, interview and voice-over, one instance per speaker", "One instance on a mix of several speakers follows whoever speaks",
+     dict(NEURAL, mode="Broadcast", threshold=-12)),
+    ("Neural S Leveler", "Neural", "Every S at the same level against the voice, without its whistle",
+     "Any voice whose S jump out at random", "10 ms of latency; very soft S are raised by 3 dB at most",
+     dict(LEVELER, engine="Neural", levelerTarget=-12, levelerEvenness=100, levelerLift=3, whistle=True)),
+    ("Studio Vocal Natural", "Studio", "Every S heard to its end before it is treated: natural control, start and end to the millisecond",
+     "Any voice at mixdown; the place to start from with the Studio engine", "About 170 ms of latency: not for live use or monitoring while recording",
+     dict(STUDIO, threshold=-10)),
+    ("Studio Vocal Firm", "Studio", "Every S heard to its end: firm control that leaves every other consonant alone",
+     "Bright, close or compressed voices with a strong S, at mixdown", "About 170 ms of latency: not for live use or monitoring while recording",
+     dict(STUDIO, threshold=-20, range=12, naturalSibilance=-16)),
+    ("Studio Dialogue", "Studio", "Film and TV dialogue: even, slightly soft S, every one heard to its end",
+     "Dialogue editing and mixing, one instance per character or per microphone", "About 170 ms of latency; a mix of several voices is treated as one voice",
+     dict(STUDIO, mode="Broadcast", threshold=-12)),
+    ("Studio S Leveler", "Studio", "Every S heard to its end and brought to the same level, without its whistle",
+     "Mixing and post-production of any voice whose S jump out at random", "About 170 ms of latency; very soft S are raised by 3 dB at most",
+     dict(LEVELER, engine="Studio", levelerTarget=-12, levelerEvenness=100, levelerLift=3, whistle=True)),
 ]
 
 
@@ -132,30 +166,32 @@ def main():
         q = {}
         for pid, v in params.items():
             q[pid] = v if S[pid]["kind"] == "choice" else bool(v) if S[pid]["kind"] == "switch" else float(v)
-        how = []
+        how = [f"{params['engine']} engine"] if "engine" in params else []
+        if "threshold" in params:
+            how.append(f"Threshold {params['threshold']:+.0f} dB re the voice")
         if params.get("leveler"):
             how.append(f"S Level {params['levelerTarget']:+.0f} dB, Evenness {params['levelerEvenness']:.0f} %, Lift Soft S {params['levelerLift']:.0f} dB")
         if params.get("whistle"):
             how.append(f"De-Whistle {params.get('whistleAmount', 100):.0f} %")
         doc = {
             "schema": "zygote-deess-preset", "schemaVersion": 1, "name": name, "category": category,
-            "description": f"{what}. {'; '.join(how)}. Mode {params['mode']}, {params['performance']} engine, lookahead {params['lookahead']}.",
+            "description": f"{what}. {'; '.join(how)}. Mode {params['mode']}, performance {params['performance']}, lookahead {params['lookahead']}.",
             "intendedSource": source,
             "intendedResult": f"{what}. On 6 real voices never used to design it the S of a voice go from a spread of {m['before']:.1f} dB to {m['after']:.1f} dB, "
                               f"the median S of the voices lies between {m['low']:.1f} and {m['high']:.1f} dB re the voice, and "
                               f"{m['whistling']:.0f} % of the long S whistle instead of {m['whistling0']:.0f} %.",
             "limitations": limits + ". Verified by measurement, not by listening.",
             "intensity": intensity,
-            "notes": f"Needs no calibration: the level is set against the voice. Same voices: sibilants {m['sib']:+.1f} dB, /f th/ {m['fth']:+.1f} dB, "
+            "notes": f"{'The threshold is' if 'threshold' in params else 'Needs no calibration: the level is'} set against the voice. Same voices: sibilants {m['sib']:+.1f} dB, /f th/ {m['fth']:+.1f} dB, "
                      f"/t/ {m['t']:+.1f} dB, vowels above 2 kHz {m['vowel']:+.1f} dB.",
             "author": "ZygoteCode", "version": "1.0.0", "parameters": q,
         }
         if not train:
             (OUT / (f"{FIRST + k:03d}_" + "".join(ch if ch.isalnum() else "_" for ch in name) + ".json")).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    L = ["# Preset S Leveler e De-Whistle\n",
+    L = ["# Preset S Leveler, De-Whistle e motori neurali\n",
          f"{len(PRESETS)} preset ({FIRST}–{FIRST + len(PRESETS) - 1}), generati e misurati da `Presets/Authoring/leveler_presets.py`. Si aggiungono ai 200 di "
-         "[`preset_library.md`](preset_library.md), rimasti identici (entrambi gli stadi spenti). Non c'è una soglia da tarare: il livello voluto è "
-         "l'impostazione stessa, uguale per ogni voce.\n",
+         "[`preset_library.md`](preset_library.md), rimasti identici (entrambi gli stadi spenti, motore Classic). Non c'è una soglia da tarare: il livello voluto è "
+         "l'impostazione stessa, uguale per ogni voce; quelli con i motori Neural e Studio e una soglia partono da un valore che va bene per quasi tutte.\n",
          f"Misure su {count} sibilanti di {len(speakers)} voci reali {'di addestramento' if train else 'mai usate per addestrare il rilevatore né per progettare i due stadi'} "
          f"({', '.join(speakers)}), come registrate; livelli sopra 2 kHz rispetto alle vocali vicine. *Dentro una voce*: distanza tra il 10° e il 90° percentile. "
          "**Nessun preset è stato verificato all'ascolto.**\n",

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "name": "De-Whistle Live",
   "category": "De-Whistle",
-  "description": "Lowers the whistle with no latency at all. De-Whistle 100 %. Mode Natural Vocal, Zero Latency engine, lookahead Off.",
+  "description": "Lowers the whistle with no latency at all. De-Whistle 100 %. Mode Natural Vocal, performance Zero Latency, lookahead Off.",
   "intendedSource": "Live voice and monitoring while recording",
   "intendedResult": "Lowers the whistle with no latency at all. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 9.9 dB, the median S of the voices lies between -12.8 and -5.0 dB re the voice, and 30 % of the long S whistle instead of 41 %.",
   "limitations": "Without lookahead the first milliseconds of a whistle pass before the cut opens: about half as effective as De-Whistle Only. Verified by measurement, not by listening.",

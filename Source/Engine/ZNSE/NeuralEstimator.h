@@ -9,7 +9,6 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <numbers>
 
 namespace zygote::dsp
 {
@@ -22,6 +21,7 @@ struct SibilanceEstimate
     double logit = -8.0;                     // of the probability that a sibilant sounds
     double levelDb = kFloorDb;               // level above 2 kHz of the whole sibilant the instant belongs to: a logistic
     double scaleDb = 2.0;                    //   distribution with this centre and this scale
+    double plainDb = kFloorDb;               // aligned(): the same centre before the rule for the start of a sibilant
     std::array<double, kBands> bandDb {};    // its mean spectrum
     std::array<double, kKinds> kind {};      // what sounds if it is not a sibilant (probabilities, sum 1)
     std::array<double, kBands> share {};     // how much of the power of each band is the sibilant's
@@ -35,7 +35,7 @@ struct SibilanceEstimate
         voices no network is trained on (Research/Python/zn/judge.py --tune). The logits are calibrated when the weights are
         written: they are the log-odds of a sibilant in ordinary recordings, so one caution serves every lag and network. */
     static constexpr double kCostExponent = 4.0 / 3.0;
-    static constexpr double kCaution = -1.6;
+    static constexpr double kCaution = -2.4;
     [[nodiscard]] double presence (double shift = 0.0) const noexcept { return 1.0 / (1.0 + std::exp (-(logit + shift) / (kCostExponent - 1.0))); }
 };
 
@@ -218,14 +218,12 @@ public:
     [[nodiscard]] int frameSamples() const noexcept { return front.frameSamples(); }
 
 private:
-    /** The level a network expects is the best guess in the mean square, and a best guess is timid: the less it knows, the
-        closer it stays to the average. If the levels of a voice spread by sigma_v and the guess is uncertain by sigma_e, the
-        guesses spread only by sigma_v^2 - sigma_e^2: loud sibilants come out too soft and soft ones too loud, and the
-        reduction evens them less than it should. Dividing the distance from the usual level of this voice by
-        1 - sigma_e^2 / sigma_v^2 undoes that; a network that is sure is left as it is. And a sibilant that has only just
-        begun counts as a usual one at least, until it has been heard for some 30 ms, and as one kStartMarginDb louder: while
-        its presence is still a little in doubt, less than the whole reduction arrives. More than some dB would crush the starts of
-        soft sibilants: Research/Python/neural_tune.py chooses it sibilant by sibilant, not by the mean of the first 10 ms. */
+    /** A sibilant that has only just begun counts as a usual one of this voice at least, until it has been heard for some 30 ms, and
+        as one kStartMarginDb louder: while its presence is still a little in doubt, less than the whole reduction arrives. More than
+        some dB would crush the starts of soft sibilants: Research/Python/neural_tune.py chooses it sibilant by sibilant, not by the
+        mean of the first 10 ms. Only for the threshold: the S Leveler wants the best guess, plainDb.
+        (The trial networks were timid, and stretching their guesses away from the usual level made the sibilants more even. The
+        trained ones are 2.7 dB wrong after 10 ms and 1.9 dB after 30; stretched they were 4.2 and 3.1 dB wrong.) */
     void settleLevel() noexcept
     {
         const double p = ahead.probability(), voice = front.voicePowerDb();
@@ -242,13 +240,9 @@ private:
         const double relative = ahead.levelDb - voice;
         if (p > 0.7)
             usual.add (relative, 1.0, 60.0, ZD_KNOB ("ZD_USUAL", 600.0));
-        constexpr double kVoiceSpreadDb = 3.9;
-        const double doubt = ahead.scaleDb * (kPi / std::numbers::sqrt3) / kVoiceSpreadDb;
-        const double stretch = std::min (ZD_KNOB ("ZD_STRETCH", 2.0), 1.0 / std::max (1.0e-3, 1.0 - doubt * doubt));
-        double settled = usual.value + stretch * (relative - usual.value);
         const double early = silentMs <= 4.0 ? 1.0 - smoothstep (soundingMs, ZD_KNOB ("ZD_FROM", 12.0), ZD_KNOB ("ZD_TO", 30.0)) : 0.0;
-        settled += early * clamp01 ((p - 0.6) / 0.35) * std::max (0.0, usual.value + ZD_KNOB ("ZD_START", kStartMarginDb) - settled);
-        const double shift = settled - relative;
+        const double shift = early * clamp01 ((p - 0.6) / 0.35) * std::max (0.0, usual.value + ZD_KNOB ("ZD_START", kStartMarginDb) - relative);
+        ahead.plainDb = ahead.levelDb;
         ahead.levelDb += shift;
         for (auto& v : ahead.bandDb)
             v += shift;

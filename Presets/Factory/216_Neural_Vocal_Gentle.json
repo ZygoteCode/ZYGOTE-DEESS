@@ -1,0 +1,21 @@
+{
+  "schema": "zygote-deess-preset",
+  "schemaVersion": 1,
+  "name": "Neural Vocal Gentle",
+  "category": "Neural",
+  "description": "Takes the loudest S down a little, each with one gain from its first millisecond. Neural engine; Threshold -4 dB re the voice. Mode Natural Vocal, performance Balanced, lookahead 5 ms.",
+  "intendedSource": "Any voice, spoken or sung, that needs little",
+  "intendedResult": "Takes the loudest S down a little, each with one gain from its first millisecond. On 6 real voices never used to design it the S of a voice go from a spread of 10.5 dB to 8.0 dB, the median S of the voices lies between -12.9 and -7.5 dB re the voice, and 40 % of the long S whistle instead of 41 %.",
+  "limitations": "A whistle inside an S stays as it is: add De-Whistle. Verified by measurement, not by listening.",
+  "intensity": "Gentle",
+  "notes": "The threshold is set against the voice. Same voices: sibilants -1.9 dB, /f th/ -0.0 dB, /t/ -0.0 dB, vowels above 2 kHz -0.0 dB.",
+  "author": "ZygoteCode",
+  "version": "1.0.0",
+  "parameters": {
+    "engine": "Neural",
+    "mode": "Natural Vocal",
+    "performance": "Balanced",
+    "lookahead": "5 ms",
+    "threshold": -4.0
+  }
+}

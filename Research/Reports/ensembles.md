@@ -21,8 +21,8 @@ Energia sopra 4 kHz del segnale bagnato, con ZYGOTE DEESS sulla mandata, rispett
 
 | De-esser sulla mandata | Ritorno sopra 4 kHz |
 |---|---|
-| default | -2.72 dB |
-| S Leveler | -3.14 dB |
+| default | -2.70 dB |
+| S Leveler | -3.11 dB |
 
 ## Voci doppie, sezioni e coro (Choral Singing Dataset)
 
@@ -42,5 +42,20 @@ Primi 60 s di ogni brano (3 brani). *Lavoro*: riduzione media mentre almeno un c
 | S Leveler | double (12) | 0.09 | 4 % | 0.01 % |
 | S Leveler | section (12) | 0.03 | 1 % | 0.00 % |
 | S Leveler | choir (3) | 0.02 | 1 % | 0.00 % |
+| Neural | double (12) | 0.94 | 34 % | 0.05 % |
+| Neural | section (12) | 0.72 | 26 % | 0.01 % |
+| Neural | choir (3) | 0.18 | 7 % | 0.00 % |
+| Studio | double (12) | 0.89 | 32 % | 0.03 % |
+| Studio | section (12) | 0.69 | 26 % | 0.00 % |
+| Studio | choir (3) | 0.18 | 6 % | 0.00 % |
+| Doubled Vocals Balanced, Neural | double (12) | 2.24 | 52 % | 0.09 % |
+| Doubled Vocals Balanced, Neural | section (12) | 1.79 | 45 % | 0.01 % |
+| Doubled Vocals Balanced, Neural | choir (3) | 0.49 | 15 % | 0.00 % |
+| Choir Balanced, Neural | double (12) | 2.58 | 60 % | 0.14 % |
+| Choir Balanced, Neural | section (12) | 2.08 | 53 % | 0.03 % |
+| Choir Balanced, Neural | choir (3) | 0.66 | 20 % | 0.00 % |
+| Choir Balanced, Studio | double (12) | 2.35 | 58 % | 0.14 % |
+| Choir Balanced, Studio | section (12) | 1.95 | 52 % | 0.03 % |
+| Choir Balanced, Studio | choir (3) | 0.66 | 22 % | 0.01 % |
 
-134 s
+202 s

@@ -1,6 +1,6 @@
-# Preset S Leveler e De-Whistle
+# Preset S Leveler, De-Whistle e motori neurali
 
-15 preset (201–215), generati e misurati da `Presets/Authoring/leveler_presets.py`. Si aggiungono ai 200 di [`preset_library.md`](preset_library.md), rimasti identici (entrambi gli stadi spenti). Non c'è una soglia da tarare: il livello voluto è l'impostazione stessa, uguale per ogni voce.
+25 preset (201–225), generati e misurati da `Presets/Authoring/leveler_presets.py`. Si aggiungono ai 200 di [`preset_library.md`](preset_library.md), rimasti identici (entrambi gli stadi spenti, motore Classic). Non c'è una soglia da tarare: il livello voluto è l'impostazione stessa, uguale per ogni voce; quelli con i motori Neural e Studio e una soglia partono da un valore che va bene per quasi tutte.
 
 Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore né per progettare i due stadi (F03, M03, F06, M06, F09, M09), come registrate; livelli sopra 2 kHz rispetto alle vocali vicine. *Dentro una voce*: distanza tra il 10° e il 90° percentile. **Nessun preset è stato verificato all'ascolto.**
 
@@ -19,8 +19,18 @@ Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore n
 | 211 | De-Whistle Gentle | — | — | — | 50 % | Natural Vocal, Balanced, 10 ms | 10.5 → 10.0 | -12.9 … -5.0 | 41 % → 20 % | -1.0 | -0.01 | -0.07 | -0.00 |
 | 212 | De-Whistle Live | — | — | — | 100 % | Natural Vocal, Zero Latency, Off | 10.5 → 9.9 | -12.8 … -5.0 | 41 % → 30 % | -0.7 | -0.02 | -0.03 | -0.01 |
 | 213 | S Leveler Post Production | -12 dB | 100 % | 3 dB | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 5.8 | -13.4 … -11.7 | 41 % → 15 % | -3.7 | -0.10 | -0.19 | -0.05 |
-| 214 | S Leveler Dialogue Post | -13 dB | 100 % | 3 dB | 100 % | Broadcast, Balanced, 10 ms | 10.5 → 5.4 | -14.1 … -12.5 | 41 % → 16 % | -4.4 | -0.11 | -0.22 | -0.06 |
+| 214 | S Leveler Dialogue Post | -13 dB | 100 % | 3 dB | 100 % | Broadcast, Balanced, 10 ms | 10.5 → 5.4 | -14.1 … -12.5 | 41 % → 16 % | -4.3 | -0.11 | -0.22 | -0.06 |
 | 215 | S Leveler Vocal Post | -12 dB | 85 % | 2 dB | 70 % | Singing, Balanced, 10 ms | 10.5 → 6.1 | -13.3 … -11.5 | 41 % → 17 % | -3.7 | -0.10 | -0.20 | -0.05 |
+| 216 | Neural Vocal Gentle | — | — | — | — | Natural Vocal, Balanced, 5 ms | 10.5 → 8.0 | -12.9 … -7.5 | 41 % → 40 % | -1.9 | -0.01 | -0.00 | -0.01 |
+| 217 | Neural Vocal Natural | — | — | — | — | Natural Vocal, Balanced, 5 ms | 10.5 → 7.5 | -14.1 … -8.9 | 41 % → 41 % | -3.4 | -0.01 | -0.00 | -0.02 |
+| 218 | Neural Vocal Firm | — | — | — | — | Natural Vocal, Balanced, 5 ms | 10.5 → 7.5 | -16.9 … -10.5 | 41 % → 40 % | -5.6 | -0.01 | -0.01 | -0.03 |
+| 219 | Neural Live | — | — | — | — | Natural Vocal, Zero Latency, Off | 10.5 → 7.8 | -13.9 … -8.6 | 41 % → 41 % | -3.2 | -0.02 | -0.00 | -0.02 |
+| 220 | Neural Podcast | — | — | — | — | Broadcast, Balanced, 5 ms | 10.5 → 8.2 | -14.8 … -9.3 | 41 % → 40 % | -3.9 | -0.01 | -0.00 | -0.03 |
+| 221 | Neural S Leveler | -12 dB | 100 % | 3 dB | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 5.1 | -13.5 … -11.8 | 41 % → 15 % | -3.6 | -0.02 | -0.02 | -0.03 |
+| 222 | Studio Vocal Natural | — | — | — | — | Natural Vocal, Balanced, 5 ms | 10.5 → 6.7 | -14.0 … -9.4 | 41 % → 40 % | -3.6 | -0.00 | -0.01 | -0.03 |
+| 223 | Studio Vocal Firm | — | — | — | — | Natural Vocal, Balanced, 5 ms | 10.5 → 6.6 | -16.6 … -11.5 | 41 % → 39 % | -5.9 | -0.00 | -0.01 | -0.04 |
+| 224 | Studio Dialogue | — | — | — | — | Broadcast, Balanced, 5 ms | 10.5 → 7.7 | -15.0 … -9.4 | 41 % → 40 % | -4.2 | -0.00 | -0.01 | -0.03 |
+| 225 | Studio S Leveler | -12 dB | 100 % | 3 dB | 100 % | Natural Vocal, Balanced, 10 ms | 10.5 → 4.7 | -12.8 … -11.7 | 41 % → 15 % | -3.3 | -0.01 | -0.06 | -0.04 |
 
 ## Per chi sono e limiti
 
@@ -39,3 +49,13 @@ Misure su 364 sibilanti di 6 voci reali mai usate per addestrare il rilevatore n
 - **S Leveler Post Production** — Mixing and post-production of any voice, when 300 ms of latency do not matter. 300 ms of latency: not for live use or monitoring while recording.
 - **S Leveler Dialogue Post** — Dialogue editing and mixing, one instance per character or per microphone. 300 ms of latency; a mix of several voices is levelled as one voice.
 - **S Leveler Vocal Post** — Lead vocal at mixdown, after the compressor. 300 ms of latency; the real singing available for the measurements contains vowels only.
+- **Neural Vocal Gentle** — Any voice, spoken or sung, that needs little. A whistle inside an S stays as it is: add De-Whistle.
+- **Neural Vocal Natural** — Any voice, spoken or sung; the place to start from with the Neural engine. A whistle inside an S stays as it is: add De-Whistle.
+- **Neural Vocal Firm** — Bright, close or compressed voices with a strong S. For a voice whose S are loud and soft at random the S Leveler is the better tool.
+- **Neural Live** — Live voice and monitoring while recording. After digital silence the first 10 ms of an S pass: nothing tells it from a T yet.
+- **Neural Podcast** — Podcast, interview and voice-over, one instance per speaker. One instance on a mix of several speakers follows whoever speaks.
+- **Neural S Leveler** — Any voice whose S jump out at random. 10 ms of latency; very soft S are raised by 3 dB at most.
+- **Studio Vocal Natural** — Any voice at mixdown; the place to start from with the Studio engine. About 170 ms of latency: not for live use or monitoring while recording.
+- **Studio Vocal Firm** — Bright, close or compressed voices with a strong S, at mixdown. About 170 ms of latency: not for live use or monitoring while recording.
+- **Studio Dialogue** — Dialogue editing and mixing, one instance per character or per microphone. About 170 ms of latency; a mix of several voices is treated as one voice.
+- **Studio S Leveler** — Mixing and post-production of any voice whose S jump out at random. About 170 ms of latency; very soft S are raised by 3 dB at most.
