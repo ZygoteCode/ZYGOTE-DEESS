@@ -5,7 +5,9 @@ REAPER runs on a profile of its own in build/reaper_profile (-cfgfile): the user
 projects are never written, no audio device is opened. It runs on a Windows desktop of its own that is never
 shown, so no window, question or focus change reaches the person at the computer; what REAPER asks there
 is answered by this script. The plug-in under test is found through that profile's VST3 path. To spare a scan
-of every installed plug-in the profile starts from a copy of the user's VST cache. Each job runs as the
+of every installed plug-in the profile starts from a copy of the user's VST cache. REAPER always scans the system
+VST3 folder too, and of two files with the same name it may take the released version installed there: the copy
+under test has a file name of its own, the installed one is hidden, and the file really loaded is checked. Each job runs as the
 profile's Scripts/__startup.lua, which REAPER executes when it starts:
   1. it builds a project: one track, the voice, the plug-in, its parameters, optionally the automation of
      one parameter; it saves the project and renders it (REAPER compensates the plug-in latency);
@@ -41,6 +43,7 @@ ARTEFACTS = ROOT / "build" / "release" / "Source" / "ZygoteDeess_artefacts" / "R
 PROFILE = ROOT / "build" / "reaper_profile"
 RUNS = ROOT / "build" / "reaper_runs"
 PLUGIN = "VST3:ZYGOTE DEESS"
+BUNDLE, UNDER_TEST = "ZYGOTE DEESS.vst3", "ZYGOTE DEESS under test.vst3"
 AUTOMATE_AT = 4.0
 # name -> plug-in parameter: (normalised value for the host, (offline id, value)); "automate": switched on at AUTOMATE_AT
 JOBS = {
@@ -174,6 +177,43 @@ kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
+class Module(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("id", wintypes.DWORD), ("pid", wintypes.DWORD), ("u1", wintypes.DWORD), ("u2", wintypes.DWORD),
+                ("base", ctypes.c_void_p), ("bytes", wintypes.DWORD), ("handle", wintypes.HMODULE), ("name", wintypes.WCHAR * 256),
+                ("path", wintypes.WCHAR * 260)]
+
+
+kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+kernel32.Module32FirstW.argtypes = kernel32.Module32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Module)]
+
+
+def plugin_files(pid):
+    """The files of ZYGOTE DEESS, installed or under test, that the process has loaded."""
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x18, pid)  # TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32
+    module, found = Module(size=ctypes.sizeof(Module)), set()
+    more = kernel32.Module32FirstW(snapshot, ctypes.byref(module))
+    while more:
+        if Path(module.path).name in (BUNDLE, UNDER_TEST):
+            found.add(module.path)
+        more = kernel32.Module32NextW(snapshot, ctypes.byref(module))
+    kernel32.CloseHandle(snapshot)
+    return found
+
+
+def hide_installed(cache):
+    """Enters the installed ZYGOTE DEESS in the profile's VST cache as a file already seen that holds no plug-in."""
+    lines = cache.read_text(encoding="utf-8", errors="surrogateescape").splitlines() if cache.exists() else ["[vstcache]"]
+    lines = [line for line in lines if not line.startswith("ZYGOTE_DEESS")]
+    system = Path(os.environ["COMMONPROGRAMFILES"]) / "VST3"
+    for bundle in [b for depth in ("", "*/", "*/*/") for b in system.glob(depth + BUNDLE)]:
+        dll = bundle / "Contents" / "x86_64-win" / BUNDLE
+        if dll.exists():
+            stamp = dll.stat().st_mtime_ns // 100 + 116444736000000000  # as a FILETIME
+            lines.insert(lines.index("[vstcache]") + 1, f"ZYGOTE_DEESS.vst3={stamp.to_bytes(8, 'little').hex().upper()}")
+    cache.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
+
+
 def on_screen(pid):
     """True if the process has a visible window on the desktop of the person at the computer. It never should."""
     found = []
@@ -229,7 +269,7 @@ def run_reaper(reaper, body, values, job_dir, timeout=240):
         [reaper, "-cfgfile", str(PROFILE / "reaper.ini"), "-nosplash", "-newinst", "-new", "-ignoreerrors"]))
     if not kernel32.CreateProcessW(None, line, None, None, False, 0x400, block, None, ctypes.byref(si), ctypes.byref(pi)):
         raise RuntimeError(f"REAPER did not start: error {ctypes.get_last_error()}")
-    seen, stop = [], threading.Event()
+    seen, stop, files = [], threading.Event(), set()
     watcher = threading.Thread(target=answer_dialogs, args=(desk, stop, seen), daemon=True)
     watcher.start()
 
@@ -239,6 +279,7 @@ def run_reaper(reaper, body, values, job_dir, timeout=240):
     try:
         end = time.time() + timeout
         while kernel32.WaitForSingleObject(pi.process, 250) != 0:
+            files |= plugin_files(pi.pid)
             if on_screen(pi.pid):
                 close("REAPER showed a window on the visible desktop: stopped")
             if time.time() > end:
@@ -252,6 +293,8 @@ def run_reaper(reaper, body, values, job_dir, timeout=240):
         user32.CloseDesktop(desk)
     if (job_dir / "error.txt").exists():
         raise RuntimeError("script error: " + (job_dir / "error.txt").read_text(encoding="utf-8", errors="replace"))
+    if not files or any(PROFILE not in Path(f).parents for f in files):
+        raise RuntimeError(f"REAPER did not load the copy under test but {sorted(files) or 'nothing'}")
     return seen
 
 
@@ -320,7 +363,9 @@ def main():
     if cache.exists() and not (PROFILE / cache.name).exists():
         shutil.copyfile(cache, PROFILE / cache.name)
     shutil.rmtree(PROFILE / "VST3", ignore_errors=True)
-    shutil.copytree(Path(a.artefacts) / "VST3", PROFILE / "VST3")
+    copy = shutil.copytree(Path(a.artefacts) / "VST3" / BUNDLE, PROFILE / "VST3" / UNDER_TEST)
+    (copy / "Contents" / "x86_64-win" / BUNDLE).rename(copy / "Contents" / "x86_64-win" / UNDER_TEST)
+    hide_installed(PROFILE / cache.name)
     nothing = PROFILE / "nothing"  # the other kinds of plug-in REAPER would look for at every start
     nothing.mkdir(exist_ok=True)
     (PROFILE / "reaper.ini").write_text(
